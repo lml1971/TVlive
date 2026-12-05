@@ -1,11 +1,14 @@
 package com.tvlive;
 
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.ArrayAdapter;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -51,6 +54,10 @@ public class MainActivity extends Activity {
     private Group currentGroup;
     private int groupIndex = 0, channelIndex = 0;
     private boolean resumeOnStart = false;
+
+    /** 触摸手势相关 */
+    private int touchSlop;
+    private float touchDownX, touchDownY;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideTitleRunnable = () -> title.setVisibility(View.GONE);
@@ -129,6 +136,10 @@ public class MainActivity extends Activity {
             hidePanel();
         });
 
+        // 手机触屏：点击视频区域开关面板，上下滑动换台，左右滑动换源
+        touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        playerView.setOnTouchListener((v, ev) -> handleTouch(ev));
+
         setTitleText("正在加载直播源…", false);
         loadSource();
     }
@@ -172,6 +183,9 @@ public class MainActivity extends Activity {
                 } else {
                     selectGroup(0);
                     playCurrent();
+                    if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+                        toast("点击屏幕选台，上下滑动换台，左右滑动换源");
+                    }
                 }
             });
         }).start();
@@ -433,6 +447,15 @@ public class MainActivity extends Activity {
                     if (!repeat) stepChannel(-1);
                     return true;
                 }
+                // 面板未打开时，左右键切换当前频道的播放源
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (!repeat) stepSource(-1);
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (!repeat) stepSource(1);
+                    return true;
+                }
             }
         }
         return super.dispatchKeyEvent(event);
@@ -461,6 +484,51 @@ public class MainActivity extends Activity {
             channelList.setSelection(channelIndex);
         }
         playCurrent();
+    }
+
+    /** 左右切换当前频道的播放源（线路）。 */
+    private void stepSource(int delta) {
+        Channel c = currentChannel();
+        if (c == null) return;
+        if (c.urls.size() <= 1) {
+            toast("当前频道只有一个播放源");
+            return;
+        }
+        c.urlIndex = (c.urlIndex + delta + c.urls.size()) % c.urls.size();
+        toast("切换播放源 " + (c.urlIndex + 1) + "/" + c.urls.size());
+        playChannel(c);
+    }
+
+    /**
+     * 手机触摸手势：
+     * 点击 -> 显示/隐藏节目面板
+     * 上滑/下滑 -> 上/下一个频道
+     * 左滑/右滑 -> 上/下一个播放源
+     */
+    private boolean handleTouch(MotionEvent ev) {
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                touchDownX = ev.getX();
+                touchDownY = ev.getY();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                return true;
+            case MotionEvent.ACTION_UP:
+                float dx = ev.getX() - touchDownX;
+                float dy = ev.getY() - touchDownY;
+                if (Math.abs(dx) < touchSlop && Math.abs(dy) < touchSlop) {
+                    togglePanel();
+                } else if (Math.abs(dx) > Math.abs(dy)) {
+                    stepSource(dx > 0 ? 1 : -1);
+                } else {
+                    stepChannel(dy < 0 ? 1 : -1);
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                return true;
+            default:
+                return true;
+        }
     }
 
     @Override
