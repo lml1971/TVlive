@@ -40,6 +40,7 @@
         android:layout_gravity="end"
         android:orientation="horizontal"
         android:background="#CC101010"
+        android:clickable="true"
         android:padding="12dp"
         android:visibility="gone">
 
