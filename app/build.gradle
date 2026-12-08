@@ -25,11 +25,19 @@ android {
     }
 }
 
+// 关键段：统一 Kotlin 标准库版本，消除 duplicate class
+configurations.all {
+    resolutionStrategy {
+        force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
+        force 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22'
+        force 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+    }
+}
+
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
-    implementation 'androidx.activity:activity:1.9.0'
 
-    // Media3（ExoPlayer）：提供 PlayerView 及其 use_controller / resize_mode 属性
+    // Media3（ExoPlayer）：PlayerView 的 use_controller / resize_mode 属性来源
     implementation 'androidx.media3:media3-exoplayer:1.4.1'
     implementation 'androidx.media3:media3-ui:1.4.1'
 }
