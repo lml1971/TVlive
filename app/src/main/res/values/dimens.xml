@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="detail_pad_h">28dp</dimen>
+    <dimen name="detail_box_height">300dp</dimen>
+    <dimen name="detail_poster_width">200dp</dimen>
+    <dimen name="detail_poster_height">280dp</dimen>
+    <dimen name="detail_gap">26dp</dimen>
+    <dimen name="detail_title_size">28sp</dimen>
+</resources>

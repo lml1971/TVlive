@@ -1,4 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">TV直播</string>
+    <string name="app_name">茂哥影视</string>
+    <string name="app_slogan">直播 · 点播 · 一机搞定</string>
+    <string name="live">直播</string>
+    <string name="vod">点播</string>
+    <string name="settings">设置</string>
+    <string name="search">搜索</string>
+    <string name="search_hint">输入片名，按搜索</string>
+    <string name="loading">加载中…</string>
+    <string name="retry">重试</string>
+    <string name="channel_list">频道列表</string>
+    <string name="switch_source">换源</string>
+    <string name="screen_mode">画面</string>
+    <string name="back">返回</string>
+    <string name="no_data">暂无数据</string>
+    <string name="all">全部</string>
+    <string name="site">站点</string>
+    <string name="refresh">刷新</string>
+    <string name="aggregate_search">聚合搜索</string>
+    <string name="live_source">直播源接口</string>
+    <string name="vod_source">点播聚合接口</string>
+    <string name="extra_live">追加直播源（每行一个）</string>
+    <string name="extra_vod">追加点播配置（每行一个）</string>
+    <string name="save">保存</string>
+    <string name="restore_default">恢复默认</string>
+    <string name="clear_cache">清空缓存</string>
+    <string name="about_text">茂哥影视 1.0\n\n内置直播 + TVBox 点播聚合。\n支持 TXT / M3U / MP4 直播源，支持 CMS 点播接口与实验性 JS 爬虫。\n\n遥控器：上下换台，左右换源，OK 打开列表，菜单重新加载。\n手机：上下滑动换台，左右滑动换源，轻点呼出列表。</string>
 </resources>

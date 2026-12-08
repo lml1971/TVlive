@@ -1,0 +1,79 @@
+name: 构建并发布 茂哥影视
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 配置 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 构建签名 Release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: 检查 APK（含 32 位兼容信息）
+        run: |
+          ls -lh app/build/outputs/apk/release/
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt2"
+          "$AAPT" dump badging app/build/outputs/apk/release/app-release.apk | head -25
+          echo "native libs:"
+          unzip -l app/build/outputs/apk/release/app-release.apk | grep -c '\.so$' || true
+
+      - name: 准备发布文件
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/MaogeTV-v1.0.${GITHUB_RUN_NUMBER}.apk"
+          cd dist
+          sha256sum *.apk > SHA256.txt
+          cat SHA256.txt
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaogeTV-apk
+          path: dist/*
+
+      - name: 发布到 Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: 茂哥影视 v1.0.${{ github.run_number }}
+          make_latest: true
+          body: |
+            ## 茂哥影视 v1.0.${{ github.run_number }}
+
+            直播 + 点播电视/手机播放器，无原生 so，32 位电视盒子可安装（Android 5.0+）。
+
+            ### 内置源
+            - 直播：`tv.txt`（TXT / M3U / MP4 自动识别）
+            - 点播：`maoge.txt`（TVBox 配置聚合，CMS 接口自动汇集）
+
+            ### 操作
+            - 遥控器：上下换台，左右换源，OK 频道列表，菜单重新加载
+            - 手机：上下滑换台，左右滑换源，轻点呼出列表
+            - 卡顿自动换源，无源自动换台
+
+            ### 安装
+            下载下方 APK 安装即可；升级请覆盖安装（同一签名）。
+          files: |
+            dist/*.apk
+            dist/SHA256.txt

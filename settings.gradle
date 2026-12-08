@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TVLive"
+rootProject.name = "MaogeTV"
 include ':app'

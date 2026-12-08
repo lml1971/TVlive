@@ -1,0 +1,203 @@
+package com.maoge.tv;
+
+import androidx.annotation.NonNull;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+public final class Net {
+
+    public static final String UA = "Mozilla/5.0 (Linux; Android 9; SmartTV) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
+
+    private static volatile OkHttpClient apiClient;
+    private static volatile OkHttpClient playerClient;
+    private static volatile OkHttpClient quickClient;
+
+    private Net() {
+    }
+
+    public static OkHttpClient api() {
+        if (apiClient == null) {
+            synchronized (Net.class) {
+                if (apiClient == null) {
+                    apiClient = new OkHttpClient.Builder()
+                            .connectTimeout(9, TimeUnit.SECONDS)
+                            .readTimeout(18, TimeUnit.SECONDS)
+                            .writeTimeout(18, TimeUnit.SECONDS)
+                            .callTimeout(30, TimeUnit.SECONDS)
+                            .followRedirects(true)
+                            .followSslRedirects(true)
+                            .retryOnConnectionFailure(true)
+                            .build();
+                }
+            }
+        }
+        return apiClient;
+    }
+
+    public static OkHttpClient player() {
+        if (playerClient == null) {
+            synchronized (Net.class) {
+                if (playerClient == null) {
+                    playerClient = api().newBuilder()
+                            .callTimeout(0, TimeUnit.MILLISECONDS)
+                            .readTimeout(20, TimeUnit.SECONDS)
+                            .build();
+                }
+            }
+        }
+        return playerClient;
+    }
+
+    public static String get(String url) throws IOException {
+        return get(url, null);
+    }
+
+    public static String getQuick(String url) throws IOException {
+        if (quickClient == null) {
+            synchronized (Net.class) {
+                if (quickClient == null) {
+                    quickClient = api().newBuilder()
+                            .callTimeout(13, TimeUnit.SECONDS)
+                            .readTimeout(13, TimeUnit.SECONDS)
+                            .connectTimeout(7, TimeUnit.SECONDS)
+                            .build();
+                }
+            }
+        }
+        return GET(quickClient, url, null);
+    }
+
+    public static String get(String url, String referer) throws IOException {
+        return GET(api(), url, referer);
+    }
+
+    private static String GET(OkHttpClient client, String url, String referer) throws IOException {
+        Request.Builder b = new Request.Builder()
+                .url(url)
+                .header("User-Agent", UA)
+                .header("Accept", "*/*")
+                .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6");
+        if (referer != null && !referer.isEmpty()) b.header("Referer", referer);
+        try (Response resp = client.newCall(b.build()).execute()) {
+            if (!resp.isSuccessful()) {
+                throw new IOException("HTTP " + resp.code());
+            }
+            ResponseBody body = resp.body();
+            if (body == null) return "";
+            return decode(body.bytes(), body.contentType());
+        }
+    }
+
+    /** Try several mirrors for gh-proxy style urls. */
+    public static String getSmart(String url) throws IOException {
+        return smart(url, false);
+    }
+
+    public static String getSmartQuick(String url) throws IOException {
+        return smart(url, true);
+    }
+
+    private static String smart(String url, boolean quick) throws IOException {
+        List<String> candidates = new ArrayList<>();
+        candidates.add(url);
+        String m = stripProxy(url);
+        if (!m.equals(url)) candidates.add(m);
+        IOException last = null;
+        for (String u : candidates) {
+            try {
+                return quick ? getQuick(u) : get(u);
+            } catch (IOException e) {
+                last = e;
+            }
+        }
+        throw last == null ? new IOException("empty url") : last;
+    }
+
+    private static String stripProxy(String url) {
+        String[] prefixes = {
+                "https://gh-proxy.com/", "http://gh-proxy.com/",
+                "https://gh-proxy.org/", "http://gh-proxy.org/",
+                "https://github.moeyy.xyz/", "https://ghproxy.net/"
+        };
+        for (String p : prefixes) {
+            if (url.startsWith(p)) return url.substring(p.length());
+        }
+        return url;
+    }
+
+    public static JSONObject getJson(String url) throws IOException, JSONException {
+        String text = getSmart(url);
+        text = JsonUtil.clean(text);
+        return new JSONObject(text);
+    }
+
+    private static String decode(byte[] data, MediaType type) {
+        if (data == null) return "";
+        Charset cs = null;
+        if (type != null) cs = type.charset(StandardCharsets.UTF_8);
+        String text;
+        if (cs != null) {
+            text = new String(data, cs);
+        } else {
+            text = decodeUtf8OrGbk(data);
+        }
+        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') text = text.substring(1);
+        return text;
+    }
+
+    private static String decodeUtf8OrGbk(byte[] data) {
+        CharsetDecoder dec = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        try {
+            return dec.decode(ByteBuffer.wrap(data)).toString();
+        } catch (CharacterCodingException e) {
+            try {
+                return new String(data, Charset.forName("GB18030"));
+            } catch (Exception ex) {
+                return new String(data, StandardCharsets.UTF_8);
+            }
+        }
+    }
+
+    public static Request.Builder request(String url, Map<String, String> headers) {
+        Request.Builder b = new Request.Builder().url(url).header("User-Agent", UA);
+        if (headers != null) {
+            for (Map.Entry<String, String> e : headers.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null) {
+                    b.header(e.getKey(), e.getValue());
+                }
+            }
+        }
+        return b;
+    }
+
+    @NonNull
+    public static String encode(String s) {
+        try {
+            return java.net.URLEncoder.encode(s, "UTF-8");
+        } catch (Exception e) {
+            return s;
+        }
+    }
+}
