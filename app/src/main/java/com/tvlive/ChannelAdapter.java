@@ -1,65 +1,46 @@
 package com.tvlive;
 
+import android.content.Context;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.BaseAdapter;
 import android.widget.TextView;
-
-import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.List;
 
-/** 频道列表适配器：单选高亮，点击回调。 */
-public class ChannelAdapter extends RecyclerView.Adapter<ChannelAdapter.Holder> {
+public class ChannelAdapter extends BaseAdapter {
 
-    public interface OnPick {
-        void onPick(int position);
-    }
+    private final Context context;
+    private final List<Channel> channels;
 
-    private final List<Channel> data;
-    private final OnPick onPick;
-    private int selected = 0;
-
-    public ChannelAdapter(List<Channel> data, OnPick onPick) {
-        this.data = data;
-        this.onPick = onPick;
-    }
-
-    public void setSelected(int position) {
-        selected = position;
+    public ChannelAdapter(Context context, List<Channel> channels) {
+        this.context = context;
+        this.channels = channels;
     }
 
     @Override
-    public Holder onCreateViewHolder(ViewGroup parent, int viewType) {
-        View v = LayoutInflater.from(parent.getContext())
-                .inflate(R.layout.item_channel, parent, false);
-        return new Holder(v);
+    public int getCount() {
+        return channels.size();
     }
 
     @Override
-    public void onBindViewHolder(Holder h, int position) {
-        Channel c = data.get(position);
-        h.name.setText(c.name);
-        h.itemView.setSelected(position == selected);
-        h.itemView.setOnClickListener(v -> {
-            int p = h.getBindingAdapterPosition();
-            if (p != RecyclerView.NO_POSITION && onPick != null) {
-                onPick.onPick(p);
-            }
-        });
+    public Object getItem(int position) {
+        return channels.get(position);
     }
 
     @Override
-    public int getItemCount() {
-        return data.size();
+    public long getItemId(int position) {
+        return position;
     }
 
-    static class Holder extends RecyclerView.ViewHolder {
-        final TextView name;
-
-        Holder(View v) {
-            super(v);
-            name = (TextView) v.findViewById(R.id.tv_name);
+    @Override
+    public View getView(int position, View convertView, ViewGroup parent) {
+        if (convertView == null) {
+            convertView = LayoutInflater.from(context).inflate(R.layout.item_channel, parent, false);
         }
+        TextView tv = convertView.findViewById(R.id.channel_name);
+        tv.setText(channels.get(position).name);
+        return convertView;
     }
 }
