@@ -14,16 +14,33 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+/**
+ * 点播目录：线路（配置）与站点（源）分开缓存。
+ * 启动时只读缓存、不扫描；只有切换线路或手动刷新时才扫描该线路。
+ */
 public final class VodCatalog {
+
+    public static final class Line {
+        public final String name;
+        public final String url;
+
+        public Line(String name, String url) {
+            this.name = name;
+            this.url = url;
+        }
+    }
+
+    public interface LinesCallback {
+        void onDone(List<Line> lines, String error);
+    }
 
     public interface Listener {
         void onProgress(int done, int total, List<VodSite> sites);
@@ -32,145 +49,221 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
-    private static final String FILE = "vod_sites.json";
+    private static final String LINES_FILE = "vod_lines.json";
+    private static final String SITES_PREFIX = "vod_sites_";
 
-    private static volatile List<VodSite> memory;
-    private static volatile long memoryTime;
-    private static volatile boolean loading;
-    private static final List<Listener> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static volatile List<Line> linesMemory;
+    private static volatile long linesTime;
+    private static final Map<String, List<VodSite>> sitesMemory = new ConcurrentHashMap<>();
+    private static final Map<String, Long> sitesTime = new ConcurrentHashMap<>();
+
+    private static volatile boolean linesLoading;
+    private static final List<LinesCallback> linesCallbacks = new CopyOnWriteArrayList<>();
+    private static final Set<String> sitesLoading = Collections.synchronizedSet(new HashSet<String>());
+    private static final Map<String, List<Listener>> sitesCallbacks = new ConcurrentHashMap<>();
 
     private VodCatalog() {
     }
 
-    public static List<VodSite> peek(Context c) {
-        List<VodSite> m = memory;
+    // ---------------- 线路 ----------------
+
+    public static List<Line> peekLines(Context c) {
+        List<Line> m = linesMemory;
         if (m != null) return m;
         long[] ts = new long[1];
-        List<VodSite> list = readCache(c, ts);
+        List<Line> list = readLines(c, ts);
         if (list != null) {
-            memory = list;
-            memoryTime = ts[0];
+            linesMemory = list;
+            linesTime = ts[0];
         }
         return list;
     }
 
-    public static boolean isFresh(Context c) {
-        List<VodSite> m = memory;
-        long t = m != null ? memoryTime : readTime(c);
+    public static boolean isLinesFresh(Context c) {
+        List<Line> m = linesMemory;
+        long t = m != null ? linesTime : readLinesTime(c);
         return t > 0 && System.currentTimeMillis() - t < TTL;
     }
 
-    public static boolean isLoading() {
-        return loading;
-    }
-
-    public static void load(Context c, boolean force, Listener l) {
-        Context app = c.getApplicationContext();
-        List<VodSite> cached = peek(app);
-        if (!force && cached != null && !cached.isEmpty() && isFresh(app)) {
-            l.onDone(cached, null);
+    public static void loadLines(Context c, boolean force, LinesCallback cb) {
+        final Context app = c.getApplicationContext();
+        List<Line> cached = peekLines(app);
+        if (!force && cached != null && !cached.isEmpty() && isLinesFresh(app)) {
+            cb.onDone(cached, null);
             return;
         }
-        listeners.add(l);
-        if (loading) return;
-        loading = true;
+        linesCallbacks.add(cb);
+        if (linesLoading) return;
+        linesLoading = true;
         new Thread(() -> {
-            List<VodSite> out;
+            List<Line> out = new ArrayList<>();
             String error = null;
             try {
-                List<VodSite> fresh = scan(app, new Listener() {
-                    @Override
-                    public void onProgress(int done, int total, List<VodSite> sites) {
-                        broadcastProgress(done, total, sites);
-                    }
-
-                    @Override
-                    public void onDone(List<VodSite> sites, String err) {
-                    }
-                });
-                if (fresh.isEmpty()) {
-                    List<VodSite> stale = readCache(app, new long[1]);
+                out = fetchLines(app);
+                if (out.isEmpty()) {
+                    List<Line> stale = readLines(app, new long[1]);
                     if (stale != null && !stale.isEmpty()) {
                         out = stale;
-                        error = "本次刷新没有拿到可用站点，已使用缓存";
+                        error = "本次没有拿到线路，已使用缓存";
                     } else {
-                        out = new ArrayList<>();
-                        error = "没有解析到可用的点播站点";
+                        error = "点播聚合里没有可用的线路";
                     }
                 } else {
-                    saveCache(app, fresh);
-                    memory = fresh;
-                    memoryTime = System.currentTimeMillis();
-                    out = fresh;
+                    saveLines(app, out);
+                    linesMemory = out;
+                    linesTime = System.currentTimeMillis();
                 }
             } catch (Exception e) {
-                List<VodSite> stale = readCache(app, new long[1]);
+                List<Line> stale = readLines(app, new long[1]);
                 if (stale != null && !stale.isEmpty()) {
                     out = stale;
-                    error = "刷新失败，已用缓存：" + e.getMessage();
+                    error = "线路刷新失败，已用缓存：" + e.getMessage();
                 } else {
-                    out = new ArrayList<>();
-                    error = "点播聚合加载失败：" + e.getMessage();
+                    error = "线路加载失败：" + e.getMessage();
                 }
             } finally {
-                loading = false;
+                linesLoading = false;
             }
-            for (Listener x : listeners) {
+            for (LinesCallback x : linesCallbacks) {
                 try {
                     x.onDone(out, error);
                 } catch (Exception ignored) {
                 }
             }
-            listeners.clear();
-        }, "vod-catalog").start();
+            linesCallbacks.clear();
+        }, "vod-lines").start();
     }
 
-    private static void broadcastProgress(int done, int total, List<VodSite> sites) {
-        for (Listener x : listeners) {
-            try {
-                x.onProgress(done, total, sites);
-            } catch (Exception ignored) {
-            }
-        }
-    }
-
-    private static List<VodSite> scan(Context app, Listener l) throws Exception {
-        List<Config> configs = loadConfigs(app);
-        if (configs.isEmpty()) throw new IOException("点播聚合里没有配置地址");
-
-        final int total = configs.size();
-        final List<VodSite> sites = Collections.synchronizedList(new ArrayList<>());
-        final AtomicInteger done = new AtomicInteger();
-        final CountDownLatch latch = new CountDownLatch(total);
-        ExecutorService pool = Executors.newFixedThreadPool(8);
-        l.onProgress(0, total, new ArrayList<>());
-
-        for (Config cfg : configs) {
-            pool.execute(() -> {
-                try {
-                    String text = Net.getSmartQuick(cfg.url);
-                    List<VodSite> part = parseConfig(text, cfg);
-                    if (!part.isEmpty()) sites.addAll(part);
-                } catch (Exception ignored) {
-                } finally {
-                    int d = done.incrementAndGet();
-                    if (d % 2 == 0 || d == total) {
-                        l.onProgress(d, total, new ArrayList<>(sites));
-                    }
-                    latch.countDown();
+    private static List<Line> fetchLines(Context app) throws Exception {
+        List<Line> out = new ArrayList<>();
+        String text = Net.getSmart(Prefs.vodUrl(app));
+        JSONObject root = new JSONObject(JsonUtil.clean(text));
+        JSONArray urls = root.optJSONArray("urls");
+        if (urls != null) {
+            for (int i = 0; i < urls.length(); i++) {
+                Object o = urls.opt(i);
+                if (o instanceof JSONObject) {
+                    JSONObject j = (JSONObject) o;
+                    String u = JsonUtil.optString(j, "url", "api", "config");
+                    String n = JsonUtil.optString(j, "name", "title");
+                    if (!u.isEmpty()) out.add(new Line(n.isEmpty() ? ("配置" + (i + 1)) : n, u));
+                } else if (o instanceof String) {
+                    String u = ((String) o).trim();
+                    if (!u.isEmpty()) out.add(new Line("配置" + (i + 1), u));
                 }
-            });
-        }
-        latch.await(9, TimeUnit.MINUTES);
-        pool.shutdownNow();
-
-        LinkedHashMap<String, VodSite> dedup = new LinkedHashMap<>();
-        synchronized (sites) {
-            for (VodSite s : sites) {
-                String key = s.kind + "|" + s.api + "|" + s.ext;
-                if (s.isCsp() || s.isJar()) key += "|" + s.spiderJar + "|" + s.jar;
-                if (!dedup.containsKey(key)) dedup.put(key, s);
             }
+        }
+        if (out.isEmpty() && (root.has("sites") || root.has("lives"))) {
+            out.add(new Line("自定义点播", Prefs.vodUrl(app)));
+        }
+        int idx = 1;
+        for (String line : Prefs.extraVods(app)) {
+            String name = "追加" + idx;
+            String url = line;
+            int comma = line.indexOf(',');
+            if (comma > 0) {
+                String left = line.substring(0, comma).trim();
+                String right = line.substring(comma + 1).trim();
+                if (right.startsWith("http")) {
+                    name = left.isEmpty() ? name : left;
+                    url = right;
+                }
+            }
+            if (url.startsWith("http")) out.add(new Line(name, url));
+            idx++;
+        }
+        return out;
+    }
+
+    // ---------------- 站点 ----------------
+
+    public static List<VodSite> peekSites(Context c, String lineUrl) {
+        if (lineUrl == null || lineUrl.isEmpty()) return null;
+        List<VodSite> m = sitesMemory.get(lineUrl);
+        if (m != null) return m;
+        long[] ts = new long[1];
+        List<VodSite> list = readSites(c, lineUrl, ts);
+        if (list != null) {
+            sitesMemory.put(lineUrl, list);
+            sitesTime.put(lineUrl, ts[0]);
+        }
+        return list;
+    }
+
+    public static boolean isSitesFresh(Context c, String lineUrl) {
+        List<VodSite> m = sitesMemory.get(lineUrl);
+        Long mt = sitesTime.get(lineUrl);
+        long t = m != null && mt != null ? mt : readSitesTime(c, lineUrl);
+        return t > 0 && System.currentTimeMillis() - t < TTL;
+    }
+
+    /** 只加载/扫描这一条线路，缓存命中时同步回调。 */
+    public static void loadSites(Context c, Line line, boolean force, Listener l) {
+        final Context app = c.getApplicationContext();
+        final String url = line.url;
+        List<VodSite> cached = peekSites(app, url);
+        if (!force && cached != null && !cached.isEmpty() && isSitesFresh(app, url)) {
+            l.onDone(cached, null);
+            return;
+        }
+        List<Listener> pend = sitesCallbacks.get(url);
+        if (pend == null) {
+            pend = new CopyOnWriteArrayList<>();
+            sitesCallbacks.put(url, pend);
+        }
+        pend.add(l);
+        if (sitesLoading.contains(url)) return;
+        sitesLoading.add(url);
+        new Thread(() -> {
+            List<VodSite> out;
+            String error = null;
+            try {
+                out = scanLine(app, line);
+                if (out.isEmpty()) {
+                    List<VodSite> stale = readSites(app, url, new long[1]);
+                    if (stale != null && !stale.isEmpty()) {
+                        out = stale;
+                        error = "本线路没有扫描到可用站点，已使用缓存";
+                    } else {
+                        error = "本线路没有可用站点，换条线路试试";
+                    }
+                } else {
+                    saveSites(app, url, out);
+                    sitesMemory.put(url, out);
+                    sitesTime.put(url, System.currentTimeMillis());
+                }
+            } catch (Exception e) {
+                List<VodSite> stale = readSites(app, url, new long[1]);
+                if (stale != null && !stale.isEmpty()) {
+                    out = stale;
+                    error = "扫描失败，已用缓存：" + e.getMessage();
+                } else {
+                    out = new ArrayList<>();
+                    error = "扫描失败：" + e.getMessage();
+                }
+            } finally {
+                sitesLoading.remove(url);
+            }
+            List<Listener> callbacks = sitesCallbacks.remove(url);
+            if (callbacks != null) {
+                for (Listener x : callbacks) {
+                    try {
+                        x.onDone(out, error);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }, "vod-sites").start();
+    }
+
+    private static List<VodSite> scanLine(Context app, Line line) throws Exception {
+        String text = Net.getSmartQuick(line.url);
+        List<VodSite> part = parseConfig(text, line);
+        Map<String, VodSite> dedup = new java.util.LinkedHashMap<>();
+        for (VodSite s : part) {
+            String key = s.kind + "|" + s.api + "|" + s.ext;
+            if (s.isCsp() || s.isJar()) key += "|" + s.spiderJar + "|" + s.jar;
+            if (!dedup.containsKey(key)) dedup.put(key, s);
         }
         List<VodSite> out = new ArrayList<>(dedup.values());
         Collections.sort(out, new Comparator<VodSite>() {
@@ -194,58 +287,7 @@ public final class VodCatalog {
         return 6;
     }
 
-    static class Config {
-        String name;
-        String url;
-
-        Config(String name, String url) {
-            this.name = name;
-            this.url = url;
-        }
-    }
-
-    private static List<Config> loadConfigs(Context app) throws Exception {
-        List<Config> out = new ArrayList<>();
-        String text = Net.getSmart(Prefs.vodUrl(app));
-        JSONObject root = new JSONObject(JsonUtil.clean(text));
-        JSONArray urls = root.optJSONArray("urls");
-        if (urls != null) {
-            for (int i = 0; i < urls.length(); i++) {
-                Object o = urls.opt(i);
-                if (o instanceof JSONObject) {
-                    JSONObject j = (JSONObject) o;
-                    String u = JsonUtil.optString(j, "url", "api", "config");
-                    String n = JsonUtil.optString(j, "name", "title");
-                    if (!u.isEmpty()) out.add(new Config(n.isEmpty() ? ("配置" + (i + 1)) : n, u));
-                } else if (o instanceof String) {
-                    String u = (String) o;
-                    if (!u.trim().isEmpty()) out.add(new Config("配置" + (i + 1), u.trim()));
-                }
-            }
-        }
-        if (out.isEmpty() && (root.has("sites") || root.has("lives"))) {
-            out.add(new Config("自定义点播", Prefs.vodUrl(app)));
-        }
-        int idx = 1;
-        for (String line : Prefs.extraVods(app)) {
-            String name = "追加" + idx;
-            String url = line;
-            int comma = line.indexOf(',');
-            if (comma > 0) {
-                String left = line.substring(0, comma).trim();
-                String right = line.substring(comma + 1).trim();
-                if (right.startsWith("http")) {
-                    name = left.isEmpty() ? name : left;
-                    url = right;
-                }
-            }
-            if (url.startsWith("http")) out.add(new Config(name, url));
-            idx++;
-        }
-        return out;
-    }
-
-    private static List<VodSite> parseConfig(String text, Config cfg) {
+    private static List<VodSite> parseConfig(String text, Line line) {
         List<VodSite> out = new ArrayList<>();
         try {
             JSONObject root = new JSONObject(JsonUtil.clean(text));
@@ -254,7 +296,7 @@ public final class VodCatalog {
             String spiderMd5 = "";
             if (!spiderRaw.isEmpty()) {
                 String[] parts = spiderRaw.split(";");
-                if (parts.length > 0) spiderUrl = resolveUrl(cfg.url, parts[0]);
+                if (parts.length > 0) spiderUrl = resolveUrl(line.url, parts[0]);
                 for (int i = 1; i < parts.length; i++) {
                     if ("md5".equalsIgnoreCase(parts[i].trim()) && i + 1 < parts.length) {
                         spiderMd5 = parts[i + 1].trim();
@@ -288,7 +330,7 @@ public final class VodCatalog {
                 }
             }
             for (JSONObject s : arr) {
-                VodSite site = toSite(s, cfg, spiderUrl, spiderMd5);
+                VodSite site = toSite(s, line, spiderUrl, spiderMd5);
                 if (site != null) out.add(site);
             }
         } catch (Exception ignored) {
@@ -319,11 +361,10 @@ public final class VodCatalog {
 
     private static boolean isDrpyRef(String apiLow, String extLow, int type) {
         if (apiLow.contains("drpy")) return true;
-        if (!extLow.isEmpty() && extLow.endsWith(".js") && !extLow.equals(apiLow)) return true;
-        return false;
+        return !extLow.isEmpty() && extLow.endsWith(".js") && !extLow.equals(apiLow);
     }
 
-    private static VodSite toSite(JSONObject s, Config cfg, String spiderUrl, String spiderMd5) {
+    private static VodSite toSite(JSONObject s, Line line, String spiderUrl, String spiderMd5) {
         String name = JsonUtil.optString(s, "name", "title");
         String key = JsonUtil.optString(s, "key", "id");
         String apiRaw = JsonUtil.optString(s, "api", "api_url");
@@ -332,9 +373,9 @@ public final class VodCatalog {
         int type = s.optInt("type", -1);
         if (apiRaw.isEmpty()) return null;
 
-        String api = resolveUrl(cfg.url, apiRaw);
-        String ext = resolveUrl(cfg.url, extRaw);
-        String jarField = resolveUrl(cfg.url, jarRaw);
+        String api = resolveUrl(line.url, apiRaw);
+        String ext = resolveUrl(line.url, extRaw);
+        String jarField = resolveUrl(line.url, jarRaw);
 
         String lowApi = api.toLowerCase(Locale.US);
         String lowRaw = apiRaw.toLowerCase(Locale.US);
@@ -349,7 +390,7 @@ public final class VodCatalog {
             kind = VodSite.KIND_JAR;
             int semi = apiRaw.indexOf(';');
             if (semi > 0) {
-                jarUrl = resolveUrl(cfg.url, apiRaw.substring(0, semi));
+                jarUrl = resolveUrl(line.url, apiRaw.substring(0, semi));
                 jarClass = apiRaw.substring(semi + 1).trim();
             } else if (lowRaw.contains(".jar")) {
                 jarUrl = api;
@@ -376,7 +417,7 @@ public final class VodCatalog {
 
         VodSite site = new VodSite();
         site.name = VodSite.cleanName(name.isEmpty() ? key : name);
-        if (site.name.isEmpty()) site.name = cfg.name;
+        if (site.name.isEmpty()) site.name = line.name;
         site.key = Util.md5(kind + "|" + api + "|" + ext);
         site.type = String.valueOf(type);
         site.api = api;
@@ -387,30 +428,81 @@ public final class VodCatalog {
         site.spiderMd5 = spiderMd5;
         if (VodSite.KIND_JAR.equals(kind) && site.jar.isEmpty()) site.jar = jarUrl;
         if (VodSite.KIND_CSP.equals(kind) && !jarField.isEmpty()) site.jar = jarField;
-        site.configName = cfg.name;
-        site.configUrl = cfg.url;
+        site.configName = line.name;
+        site.configUrl = line.url;
         site.kind = kind;
         site.searchable = s.optInt("searchable", 1) != 0;
         return site;
     }
 
-    private static File cacheFile(Context c) {
-        return new File(c.getCacheDir(), FILE);
+    // ---------------- 缓存文件 ----------------
+
+    private static File linesFile(Context c) {
+        return new File(c.getCacheDir(), LINES_FILE);
     }
 
-    private static long readTime(Context c) {
+    private static File sitesFile(Context c, String lineUrl) {
+        return new File(c.getCacheDir(), SITES_PREFIX + Util.md5(lineUrl) + ".json");
+    }
+
+    private static long readLinesTime(Context c) {
         try {
-            JSONObject o = new JSONObject(readText(cacheFile(c)));
+            JSONObject o = new JSONObject(readText(linesFile(c)));
             return o.optLong("time", 0);
         } catch (Exception e) {
             return 0;
         }
     }
 
-    private static List<VodSite> readCache(Context c, long[] timeOut) {
+    private static List<Line> readLines(Context c, long[] timeOut) {
         try {
-            JSONObject root = new JSONObject(readText(cacheFile(c)));
-            long time = root.optLong("time", 0);
+            JSONObject root = new JSONObject(readText(linesFile(c)));
+            JSONArray arr = root.optJSONArray("lines");
+            if (arr == null) return null;
+            List<Line> out = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String url = o.optString("url");
+                if (url.isEmpty()) continue;
+                out.add(new Line(o.optString("name", "线路" + (i + 1)), url));
+            }
+            if (timeOut != null) timeOut[0] = root.optLong("time", 0);
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void saveLines(Context c, List<Line> lines) {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("time", System.currentTimeMillis());
+            JSONArray arr = new JSONArray();
+            for (Line l : lines) {
+                JSONObject o = new JSONObject();
+                o.put("name", l.name);
+                o.put("url", l.url);
+                arr.put(o);
+            }
+            root.put("lines", arr);
+            writeText(linesFile(c), root.toString());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static long readSitesTime(Context c, String lineUrl) {
+        try {
+            JSONObject o = new JSONObject(readText(sitesFile(c, lineUrl)));
+            return o.optLong("time", 0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static List<VodSite> readSites(Context c, String lineUrl, long[] timeOut) {
+        try {
+            JSONObject root = new JSONObject(readText(sitesFile(c, lineUrl)));
             JSONArray arr = root.optJSONArray("sites");
             if (arr == null) return null;
             List<VodSite> out = new ArrayList<>();
@@ -433,14 +525,14 @@ public final class VodCatalog {
                 s.searchable = o.optBoolean("searchable", true);
                 if (!s.api.isEmpty()) out.add(s);
             }
-            if (timeOut != null) timeOut[0] = time;
+            if (timeOut != null) timeOut[0] = root.optLong("time", 0);
             return out;
         } catch (Exception e) {
             return null;
         }
     }
 
-    private static void saveCache(Context c, List<VodSite> sites) {
+    private static void saveSites(Context c, String lineUrl, List<VodSite> sites) {
         try {
             JSONObject root = new JSONObject();
             root.put("time", System.currentTimeMillis());
@@ -463,20 +555,7 @@ public final class VodCatalog {
                 arr.put(o);
             }
             root.put("sites", arr);
-            File f = cacheFile(c);
-            File tmp = new File(f.getParentFile(), FILE + ".tmp");
-            try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                fos.write(root.toString().getBytes(StandardCharsets.UTF_8));
-            }
-            if (!tmp.renameTo(f)) {
-                try {
-                    if (f.exists()) //noinspection ResultOfMethodCallIgnored
-                        f.delete();
-                    //noinspection ResultOfMethodCallIgnored
-                    tmp.renameTo(f);
-                } catch (Exception ignored) {
-                }
-            }
+            writeText(sitesFile(c, lineUrl), root.toString());
         } catch (Exception ignored) {
         }
     }
@@ -492,11 +571,45 @@ public final class VodCatalog {
         }
     }
 
+    private static void writeText(File f, String text) {
+        try {
+            File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(text.getBytes(StandardCharsets.UTF_8));
+            }
+            if (!tmp.renameTo(f)) {
+                //noinspection ResultOfMethodCallIgnored
+                if (f.exists()) f.delete();
+                //noinspection ResultOfMethodCallIgnored
+                tmp.renameTo(f);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     public static void clear(Context c) {
-        memory = null;
-        memoryTime = 0;
-        File f = cacheFile(c);
-        if (f.exists()) //noinspection ResultOfMethodCallIgnored
-            f.delete();
+        linesMemory = null;
+        linesTime = 0;
+        sitesMemory.clear();
+        sitesTime.clear();
+        File dir = c.getCacheDir();
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                String n = f.getName();
+                if (n.startsWith(SITES_PREFIX) || n.equals(LINES_FILE)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+        }
+    }
+
+    public static void clearSites(Context c, String lineUrl) {
+        if (lineUrl == null) return;
+        sitesMemory.remove(lineUrl);
+        sitesTime.remove(lineUrl);
+        //noinspection ResultOfMethodCallIgnored
+        sitesFile(c, lineUrl).delete();
     }
 }

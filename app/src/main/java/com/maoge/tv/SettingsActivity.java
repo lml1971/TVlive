@@ -12,6 +12,7 @@ import com.bumptech.glide.Glide;
 public class SettingsActivity extends AppCompatActivity {
 
     private EditText etLive;
+    private EditText etLiveScript;
     private EditText etVod;
     private EditText etExtraLive;
     private EditText etExtraVod;
@@ -22,6 +23,7 @@ public class SettingsActivity extends AppCompatActivity {
         setContentView(R.layout.activity_settings);
 
         etLive = findViewById(R.id.etLive);
+        etLiveScript = findViewById(R.id.etLiveScript);
         etVod = findViewById(R.id.etVod);
         etExtraLive = findViewById(R.id.etExtraLive);
         etExtraVod = findViewById(R.id.etExtraVod);
@@ -35,6 +37,7 @@ public class SettingsActivity extends AppCompatActivity {
         save.setOnClickListener(v -> saveAndExit());
         def.setOnClickListener(v -> {
             etLive.setText("");
+            etLiveScript.setText("");
             etVod.setText("");
             etExtraLive.setText("");
             etExtraVod.setText("");
@@ -46,12 +49,13 @@ public class SettingsActivity extends AppCompatActivity {
             JarSpider.clear(this);
             Glide.get(this).clearMemory();
             new Thread(() -> Glide.get(getApplicationContext()).clearDiskCache()).start();
-            Util.toast(this, "缓存已清空，重新进入点播会自动扫描");
+            Util.toast(this, "缓存已清空，下次进入点播会重新扫描当前线路");
         });
     }
 
     private void fill() {
         etLive.setText(Prefs.customLiveUrl(this));
+        etLiveScript.setText(Prefs.liveScript(this));
         etVod.setText(Prefs.customVodUrl(this));
         etExtraLive.setText(join(Prefs.extraLives(this)));
         etExtraVod.setText(join(Prefs.extraVods(this)));
@@ -68,6 +72,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void saveAndExit() {
         String live = etLive.getText().toString().trim();
+        String liveScript = etLiveScript.getText().toString().trim();
         String vod = etVod.getText().toString().trim();
         if (!live.isEmpty() && !live.startsWith("http")) {
             Util.toast(this, "直播源地址需要以 http 开头，或留空使用内置源");
@@ -77,7 +82,15 @@ public class SettingsActivity extends AppCompatActivity {
             Util.toast(this, "点播聚合地址需要以 http 开头，或留空使用内置源");
             return;
         }
+        if (!liveScript.isEmpty()) {
+            String low = liveScript.toLowerCase();
+            if (!low.startsWith("http") || !(low.contains(".js") || low.contains(".py"))) {
+                Util.toast(this, "直播脚本需要是 .js 或 .py 的 http 地址");
+                return;
+            }
+        }
         Prefs.setLiveUrl(this, live);
+        Prefs.setLiveScript(this, liveScript);
         Prefs.setVodUrl(this, vod);
         Prefs.setExtraLives(this, etExtraLive.getText().toString());
         Prefs.setExtraVods(this, etExtraVod.getText().toString());

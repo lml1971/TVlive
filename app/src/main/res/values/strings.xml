@@ -24,6 +24,9 @@
     <string name="vod_hint">内置点播聚合已隐藏，留空即用内置；也可粘贴自定义地址</string>
     <string name="extra_live">追加直播源（每行一个）</string>
     <string name="extra_vod">追加点播配置（每行一个）</string>
+    <string name="live_script">直播脚本（JS / PY，可选）</string>
+    <string name="live_script_hint">粘贴 .js 或 .py 脚本地址，脚本返回直播源文本或频道 JSON；留空不启用</string>
+    <string name="vod_memory_hint">已按线路缓存源列表：开机直接读取，只有切换线路或点刷新时才重新扫描</string>
     <string name="save">保存</string>
     <string name="restore_builtin">恢复内置源</string>
     <string name="clear_cache">清空缓存</string>

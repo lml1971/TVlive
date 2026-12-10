@@ -27,19 +27,20 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 public class VodActivity extends AppCompatActivity {
 
     private final List<VodSite> allSites = new ArrayList<>();
     private final List<VodCategory> categories = new ArrayList<>();
     private final List<VodItem> items = new ArrayList<>();
+    private final List<VodCatalog.Line> lines = new ArrayList<>();
+
+    private VodCatalog.Line line;
+    private boolean pendingPicker = false;
+    private int lineSeq = 0;
 
     private VodSite site;
     private String tid = "";
@@ -100,35 +101,82 @@ public class VodActivity extends AppCompatActivity {
             return false;
         });
 
-        List<VodSite> peek = VodCatalog.peek(this);
-        if (peek != null && !peek.isEmpty()) {
-            applySites(peek);
+        List<VodCatalog.Line> peekLines = VodCatalog.peekLines(this);
+        if (peekLines != null && !peekLines.isEmpty()) {
+            applyLines(peekLines);
         } else {
-            tvStatus.setText("正在扫描点播聚合配置，请稍候…");
+            tvStatus.setText("正在读取点播线路…");
+            loadLines(false);
         }
-        loadCatalog(false);
     }
 
-    private void loadCatalog(boolean force) {
-        VodCatalog.load(this, force, new VodCatalog.Listener() {
+    private void loadLines(boolean force) {
+        VodCatalog.loadLines(this, force, (result, error) -> runOnUiThread(() -> {
+            if (result != null && !result.isEmpty()) {
+                applyLines(result);
+                if (error != null) Util.toast(VodActivity.this, error);
+            } else if (error != null) {
+                tvStatus.setText(error);
+            }
+        }));
+    }
+
+    private void applyLines(List<VodCatalog.Line> result) {
+        lines.clear();
+        lines.addAll(result);
+        if (line == null) {
+            String last = Prefs.lastVodLine(this);
+            for (VodCatalog.Line l : lines) {
+                if (last != null && last.equals(l.url)) {
+                    line = l;
+                    break;
+                }
+            }
+            if (line == null) line = lines.get(0);
+        } else {
+            for (VodCatalog.Line l : lines) {
+                if (l.url.equals(line.url)) {
+                    line = l;
+                    break;
+                }
+            }
+        }
+        Prefs.setLastVodLine(this, line.url);
+        loadSitesFor(line, false);
+    }
+
+    private void loadSitesFor(VodCatalog.Line target, boolean force) {
+        line = target;
+        Prefs.setLastVodLine(this, target.url);
+        List<VodSite> cached = VodCatalog.peekSites(this, target.url);
+        if (cached != null && !cached.isEmpty()) {
+            applySites(cached);
+            if (!force) return;
+        }
+        final int seq = ++lineSeq;
+        tvStatus.setText("正在加载线路「" + target.name + "」…");
+        VodCatalog.loadSites(this, target, force, new VodCatalog.Listener() {
             @Override
             public void onProgress(int done, int total, List<VodSite> sites) {
                 runOnUiThread(() -> {
-                    if (site == null) {
-                        tvStatus.setText("正在扫描点播配置 " + done + "/" + total
-                                + "，已发现 " + sites.size() + " 个站点…");
-                    }
+                    if (seq != lineSeq) return;
+                    tvStatus.setText("正在扫描线路「" + target.name + "」…");
                 });
             }
 
             @Override
             public void onDone(List<VodSite> sites, String error) {
                 runOnUiThread(() -> {
+                    if (seq != lineSeq) return;
                     if (sites != null && !sites.isEmpty()) {
                         applySites(sites);
                         if (error != null) Util.toast(VodActivity.this, error);
                     } else if (error != null) {
                         tvStatus.setText(error);
+                    }
+                    if (pendingPicker) {
+                        pendingPicker = false;
+                        if (!allSites.isEmpty()) showSitePicker(target.name, allSites);
                     }
                 });
             }
@@ -136,20 +184,19 @@ public class VodActivity extends AppCompatActivity {
     }
 
     private void refreshCatalog() {
-        if (VodCatalog.isLoading()) {
-            Util.toast(this, "正在扫描中，请稍候…");
+        if (line == null) {
+            loadLines(true);
             return;
         }
-        Util.toast(this, "重新扫描点播聚合…");
-        VodCatalog.clear(this);
+        Util.toast(this, "重新扫描线路「" + line.name + "」…");
+        VodCatalog.clearSites(this, line.url);
         allSites.clear();
         site = null;
         items.clear();
         adapter.notifyDataSetChanged();
         catBar.removeAllViews();
         tvSite.setText("");
-        tvStatus.setText("正在重新扫描点播聚合配置…");
-        loadCatalog(true);
+        loadSitesFor(line, true);
     }
 
     private void applySites(List<VodSite> sites) {
@@ -169,23 +216,31 @@ public class VodActivity extends AppCompatActivity {
             if (pick == null && !allSites.isEmpty()) pick = allSites.get(0);
             if (pick != null) selectSite(pick);
         } else {
+            boolean found = false;
             for (VodSite s : sites) {
                 if (s.key.equals(site.key)) {
                     site = s;
+                    found = true;
                     break;
                 }
             }
-            tvSite.setText(site.name + "  [" + site.kindLabel() + "]");
+            if (found) {
+                tvSite.setText((line != null ? line.name + " · " : "") + site.name
+                        + "  [" + site.kindLabel() + "]");
+            } else {
+                selectSite(sites.get(0));
+            }
         }
         if (allSites.isEmpty()) {
-            tvStatus.setText("没有解析到可用站点，可到设置里更换点播聚合接口");
+            tvStatus.setText("该线路没有可用站点，可切换其它线路");
         }
     }
 
     private void selectSite(VodSite s) {
         site = s;
         Prefs.setLastVodSite(this, s.key);
-        tvSite.setText(s.name + "  [" + s.kindLabel() + "]");
+        tvSite.setText((line != null ? line.name + " · " : "") + s.name
+                + "  [" + s.kindLabel() + "]");
         keyword = "";
         tid = "";
         selectedCat = 0;
@@ -198,11 +253,6 @@ public class VodActivity extends AppCompatActivity {
         hasMore = false;
         requestSeq++;
         catSeq++;
-
-        if (s.isJs()) {
-            tvStatus.setText("JS 站点：输入片名后点“搜索”");
-            return;
-        }
         loadCategories(s);
     }
 
@@ -295,45 +345,11 @@ public class VodActivity extends AppCompatActivity {
         adapter.showSite = false;
         page = 1;
         hasMore = false;
-        if (site.isJs()) {
-            runJsSearch(site, word);
-            return;
-        }
         loadItems(false);
     }
 
-    private void runJsSearch(VodSite s, String word) {
-        final int seq = ++requestSeq;
-        tvStatus.setText("JS 爬虫执行中…");
-        items.clear();
-        adapter.notifyDataSetChanged();
-        executor.execute(() -> {
-            String err = null;
-            List<VodItem> found = new ArrayList<>();
-            try {
-                found = SpiderHub.search(s, word, 1);
-            } catch (Exception e) {
-                err = e.getMessage();
-            }
-            final List<VodItem> r = found;
-            final String error = err;
-            runOnUiThread(() -> {
-                if (seq != requestSeq) return;
-                if (error != null) {
-                    tvStatus.setText(error);
-                    return;
-                }
-                items.clear();
-                items.addAll(r);
-                adapter.showSite = false;
-                adapter.notifyDataSetChanged();
-                tvStatus.setText("JS 站点 · " + r.size() + " 条结果");
-            });
-        });
-    }
-
     private void loadItems(boolean append) {
-        if (site == null || site.isJs()) return;
+        if (site == null) return;
         if (loading && append) return;
         final VodSite curSite = site;
         final int seq = ++requestSeq;
@@ -404,30 +420,46 @@ public class VodActivity extends AppCompatActivity {
 
     /** 先选线路（配置），再选源（站点）。 */
     private void showSiteDialog() {
-        if (allSites.isEmpty()) {
-            Util.toast(this, "站点还在扫描，请稍候…");
+        if (lines.isEmpty()) {
+            Util.toast(this, "线路正在读取，请稍候…");
             return;
         }
-        LinkedHashMap<String, List<VodSite>> byConfig = new LinkedHashMap<>();
-        for (VodSite s : allSites) {
-            List<VodSite> group = byConfig.get(s.configName);
-            if (group == null) {
-                group = new ArrayList<>();
-                byConfig.put(s.configName, group);
-            }
-            group.add(s);
-        }
-        final List<String> names = new ArrayList<>(byConfig.keySet());
-        final String[] labels = new String[names.size()];
-        for (int i = 0; i < names.size(); i++) {
-            labels[i] = names.get(i) + "  (" + byConfig.get(names.get(i)).size() + " 个源)";
+        final String[] labels = new String[lines.size()];
+        for (int i = 0; i < lines.size(); i++) {
+            VodCatalog.Line l = lines.get(i);
+            List<VodSite> cached = VodCatalog.peekSites(this, l.url);
+            String mark = line != null && line.url.equals(l.url) ? "● " : "";
+            labels[i] = mark + l.name + "  (" + (cached == null ? "未扫描" : cached.size() + " 个源") + ")";
         }
         new AlertDialog.Builder(this)
                 .setTitle("选择线路（配置）")
-                .setItems(labels, (d, which) ->
-                        showSitePicker(names.get(which), byConfig.get(names.get(which))))
+                .setItems(labels, (d, which) -> {
+                    VodCatalog.Line target = lines.get(which);
+                    if (line != null && line.url.equals(target.url) && !allSites.isEmpty()) {
+                        showSitePicker(target.name, allSites);
+                    } else {
+                        switchLine(target, true);
+                    }
+                })
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    private void switchLine(VodCatalog.Line target, boolean openPicker) {
+        if (line != null && line.url.equals(target.url) && !allSites.isEmpty()) {
+            if (openPicker) showSitePicker(target.name, allSites);
+            return;
+        }
+        pendingPicker = openPicker;
+        site = null;
+        allSites.clear();
+        categories.clear();
+        items.clear();
+        adapter.notifyDataSetChanged();
+        catBar.removeAllViews();
+        tvSite.setText(target.name);
+        tvStatus.setText("正在加载线路「" + target.name + "」…");
+        loadSitesFor(target, false);
     }
 
     private void showSitePicker(String configName, List<VodSite> pool) {
@@ -590,6 +622,7 @@ public class VodActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         requestSeq++;
+        lineSeq++;
         executor.shutdownNow();
     }
 }

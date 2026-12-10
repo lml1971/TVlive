@@ -20,6 +20,20 @@ public final class LiveRepository {
         new Thread(() -> {
             List<LiveGroup> all = new ArrayList<>();
             StringBuilder err = new StringBuilder();
+
+            String script = Prefs.liveScript(app);
+            if (script != null && !script.isEmpty()) {
+                try {
+                    String text = LiveScript.fetch(app, script);
+                    if (text != null && !text.trim().isEmpty()) {
+                        merge(all, LiveParser.parse(text, script));
+                    }
+                } catch (Exception e) {
+                    if (err.length() > 0) err.append("；");
+                    err.append("直播脚本 ").append(e.getMessage());
+                }
+            }
+
             List<String> urls = new ArrayList<>();
             urls.add(Prefs.liveUrl(app));
             urls.addAll(Prefs.extraLives(app));

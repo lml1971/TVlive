@@ -94,6 +94,23 @@ public final class Prefs {
         sp(c).edit().putString("last_vod_site", key).apply();
     }
 
+    public static String lastVodLine(Context c) {
+        return sp(c).getString("last_vod_line", "");
+    }
+
+    public static void setLastVodLine(Context c, String url) {
+        sp(c).edit().putString("last_vod_line", url == null ? "" : url).apply();
+    }
+
+    public static String liveScript(Context c) {
+        String v = sp(c).getString("live_script", "");
+        return v == null ? "" : v.trim();
+    }
+
+    public static void setLiveScript(Context c, String v) {
+        sp(c).edit().putString("live_script", v == null ? "" : v.trim()).apply();
+    }
+
     private static List<String> lines(String raw) {
         List<String> out = new ArrayList<>();
         if (raw == null) return out;

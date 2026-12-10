@@ -99,6 +99,8 @@ public class PlayerActivity extends AppCompatActivity {
         findViewById(R.id.btnBackTop).setOnClickListener(v -> finish());
         findViewById(R.id.btnPrev).setOnClickListener(v -> step(-1));
         findViewById(R.id.btnNext).setOnClickListener(v -> step(1));
+        findViewById(R.id.btnRewind).setOnClickListener(v -> seekBy(-10000));
+        findViewById(R.id.btnForward).setOnClickListener(v -> seekBy(10000));
         findViewById(R.id.btnPlayPause).setOnClickListener(v -> togglePlay());
         findViewById(R.id.btnRetry).setOnClickListener(v -> playCurrent());
         findViewById(R.id.btnScreen).setOnClickListener(v -> toggleResize());
@@ -136,11 +138,25 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            if (bottomBar == null || bottomBar.getVisibility() != View.VISIBLE) {
+            int kc = event.getKeyCode();
+            if (kc == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                seekBy(-10000);
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                seekBy(10000);
+                return true;
+            }
+            boolean hidden = bottomBar == null || bottomBar.getVisibility() != View.VISIBLE;
+            if (hidden && (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                seekBy(kc == KeyEvent.KEYCODE_DPAD_LEFT ? -10000 : 10000);
+                return true;
+            }
+            if (hidden) {
                 showControls();
-                if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
-                        || event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                        || event.getKeyCode() == KeyEvent.KEYCODE_SPACE) {
+                if (kc == KeyEvent.KEYCODE_DPAD_CENTER
+                        || kc == KeyEvent.KEYCODE_ENTER
+                        || kc == KeyEvent.KEYCODE_SPACE) {
                     return true;
                 }
             } else {
@@ -149,6 +165,30 @@ public class PlayerActivity extends AppCompatActivity {
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    private void seekBy(long deltaMs) {
+        if (player == null) {
+            Util.toast(this, "播放器未就绪");
+            return;
+        }
+        long dur = player.getDuration();
+        long pos = player.getCurrentPosition() + deltaMs;
+        if (pos < 0) pos = 0;
+        if (dur > 0 && pos > dur) pos = dur;
+        player.seekTo(pos);
+        showControls();
+        Util.toast(this, (deltaMs > 0 ? "快进 " : "快退 ")
+                + Math.abs(deltaMs) / 1000 + " 秒 · " + clock(pos));
+    }
+
+    private String clock(long ms) {
+        long total = Math.max(0, ms) / 1000;
+        long h = total / 3600;
+        long m = (total % 3600) / 60;
+        long s = total % 60;
+        if (h > 0) return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s);
+        return String.format(java.util.Locale.US, "%02d:%02d", m, s);
     }
 
     private void showQuality() {
