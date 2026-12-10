@@ -34,16 +34,21 @@ android {
         }
         python {
             // Chaquopy 15 运行时为 Python 3.8，构建期用同版本才能把 .py 编译为 .pyc
-            def py38 = ["/usr/bin/python3.8", "/usr/local/bin/python3.8",
-                        "/root/.pyenv/versions/3.8.20/bin/python3.8",
-                        "/root/.pyenv/versions/3.8.18/bin/python3.8"]
-            def buildPy = py38.find { new File(it).exists() }
-            if (buildPy != null) {
-                buildPython buildPy
+            def envPy = System.getenv("CHAQUOPY_BUILD_PYTHON")
+            if (envPy != null && !envPy.trim().isEmpty() && new File(envPy).exists()) {
+                buildPython envPy
             } else {
-                def localPy = "/root/.pyenv/versions/3.11.17/bin/python3.11"
-                if (file(localPy).exists()) {
-                    buildPython localPy
+                def py38 = ["/usr/bin/python3.8", "/usr/local/bin/python3.8",
+                            "/root/.pyenv/versions/3.8.20/bin/python3.8",
+                            "/root/.pyenv/versions/3.8.18/bin/python3.8"]
+                def buildPy = py38.find { new File(it).exists() }
+                if (buildPy != null) {
+                    buildPython buildPy
+                } else {
+                    def localPy = "/root/.pyenv/versions/3.11.17/bin/python3.11"
+                    if (file(localPy).exists()) {
+                        buildPython localPy
+                    }
                 }
             }
             pip {

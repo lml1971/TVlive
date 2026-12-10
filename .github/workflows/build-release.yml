@@ -23,9 +23,14 @@ jobs:
           java-version: '17'
 
       - name: 安装 Python 3.8（Chaquopy 构建并编译 pyc）
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.8'
+        uses: astral-sh/setup-uv@v6
+
+      - name: 定位 Python 3.8
+        run: |
+          uv python install 3.8
+          PY38="$(uv python find 3.8)"
+          echo "Chaquopy buildPython: $PY38"
+          echo "CHAQUOPY_BUILD_PYTHON=$PY38" >> "$GITHUB_ENV"
 
       - name: 配置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v4
