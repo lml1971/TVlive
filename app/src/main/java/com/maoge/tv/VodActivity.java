@@ -151,7 +151,13 @@ public class VodActivity extends AppCompatActivity {
         List<VodSite> cached = VodCatalog.peekSites(this, target.url);
         if (cached != null && !cached.isEmpty()) {
             applySites(cached);
-            if (!force) return;
+            if (!force) {
+                if (pendingPicker) {
+                    pendingPicker = false;
+                    if (!allSites.isEmpty()) showSitePicker(target.name, allSites);
+                }
+                return;
+            }
         }
         final int seq = ++lineSeq;
         tvStatus.setText("正在加载线路「" + target.name + "」…");
