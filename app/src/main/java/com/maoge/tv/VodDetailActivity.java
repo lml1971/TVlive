@@ -78,7 +78,7 @@ public class VodDetailActivity extends AppCompatActivity {
         tvTitle.setText(item.name);
         tvMeta.setText(metaOf(item.remarks, item.year, item.area, site.name, null));
         tvDesc.setText("正在加载详情…");
-        Glide.with(this).load(item.pic)
+        Glide.with(this).load(Util.imageUrl(item.pic))
                 .placeholder(R.drawable.bg_poster)
                 .error(R.drawable.bg_poster)
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
@@ -172,7 +172,7 @@ public class VodDetailActivity extends AppCompatActivity {
         tvTitle.setText(name);
         String pic = detail.pic.isEmpty() ? item.pic : detail.pic;
         if (!pic.isEmpty()) {
-            Glide.with(this).load(pic)
+            Glide.with(this).load(Util.imageUrl(pic))
                     .placeholder(R.drawable.bg_poster)
                     .error(R.drawable.bg_poster)
                     .diskCacheStrategy(DiskCacheStrategy.ALL)

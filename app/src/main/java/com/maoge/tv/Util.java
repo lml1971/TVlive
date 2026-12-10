@@ -6,6 +6,9 @@ import android.text.TextUtils;
 import android.util.Base64;
 import android.widget.Toast;
 
+import com.bumptech.glide.load.model.GlideUrl;
+import com.bumptech.glide.load.model.LazyHeaders;
+
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -31,6 +34,19 @@ public final class Util {
         PackageManager pm = c.getPackageManager();
         return pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
                 || pm.hasSystemFeature("android.hardware.type.television");
+    }
+
+    /** 豆瓣图床校验 Referer，缺失会返回 418，需要带请求头加载。 */
+    public static Object imageUrl(String url) {
+        if (url == null || url.isEmpty()) return "";
+        String low = url.toLowerCase(Locale.US);
+        if (low.contains("doubanio.com") || low.contains("douban.com")) {
+            return new GlideUrl(url, new LazyHeaders.Builder()
+                    .addHeader("Referer", "https://movie.douban.com/")
+                    .addHeader("User-Agent", Net.UA)
+                    .build());
+        }
+        return url;
     }
 
     public static String md5(String s) {

@@ -682,7 +682,7 @@ public class VodActivity extends AppCompatActivity {
             holder.name.setText(item.name);
             holder.remark.setText(item.subtitle(showSite));
             Glide.with(holder.poster.getContext())
-                    .load(item.pic)
+                    .load(Util.imageUrl(item.pic))
                     .placeholder(R.drawable.bg_poster)
                     .error(R.drawable.bg_poster)
                     .centerCrop()
