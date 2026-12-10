@@ -65,6 +65,17 @@ public final class NanoHost {
 
     private static volatile NanoHost instance;
 
+    /** 插件内部日志（host.log）监听，用于把解析阶段实时展示到播放页，便于定位卡点。 */
+    public interface PluginLogger {
+        void onLog(String line);
+    }
+
+    private static volatile PluginLogger pluginLogger;
+
+    public static void setPluginLogger(PluginLogger logger) {
+        pluginLogger = logger;
+    }
+
     public static final class Resolved {
         public final String sessionId;
         public final String url;
@@ -205,7 +216,7 @@ public final class NanoHost {
         JSONObject req = new JSONObject();
         req.put("channelID", channelId);
         req.put("query", new JSONObject());
-        String json = invoke("resolve", "[" + req + "]", 90000);
+        String json = invoke("resolve", "[" + req + "]", 45000);
         JSONObject obj;
         try {
             obj = new JSONObject(json);
@@ -491,7 +502,15 @@ public final class NanoHost {
 
         @JavascriptInterface
         public void log(String s) {
-            if (s != null) Log.i(TAG, s.length() > 1000 ? s.substring(0, 1000) : s);
+            if (s == null) return;
+            Log.i(TAG, s.length() > 1000 ? s.substring(0, 1000) : s);
+            PluginLogger l = pluginLogger;
+            if (l != null) {
+                try {
+                    l.onLog(s);
+                } catch (Exception ignored) {
+                }
+            }
         }
 
         @JavascriptInterface
@@ -844,7 +863,10 @@ public final class NanoHost {
         },
         storage: { get: storageGet, set: storageSet },
         scheduler: {
-            sleep: function (ms) { __nb.sleep(Math.max(0, ms | 0)); return Promise.resolve(); },
+            // 用 JS 原生 setTimeout 实现异步 sleep，避免 __nb.sleep 在主线程同步冻结 UI。
+            sleep: function (ms) {
+                return new Promise(function (res) { setTimeout(res, Math.max(0, ms | 0)); });
+            },
             every: function (id, ms, fn) {
                 tfns[String(id)] = fn;
                 __nb.startTimer(String(id), Math.max(50, ms | 0));

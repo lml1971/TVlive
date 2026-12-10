@@ -334,14 +334,23 @@ public class LiveActivity extends AppCompatActivity {
     private void playNano() {
         final String channelId = NanoHost.channelIdOf(playingRaw);
         final int token = ++playToken;
+        final String name = current == null ? "" : current.name;
         releasePlayerOnly();
         loadingBox.setVisibility(View.VISIBLE);
-        loadingText.setText("正在解析 " + (current == null ? "" : current.name));
+        loadingText.setText("正在解析 " + name);
         errorBox.setVisibility(View.GONE);
+        // 把插件内部阶段日志实时显示出来，便于定位卡在哪一步。
+        NanoHost.setPluginLogger(line -> {
+            if (isFinishing()) return;
+            runOnUiThread(() -> {
+                if (token == playToken) loadingText.setText("正在解析 " + name + "\n" + line);
+            });
+        });
         new Thread(() -> {
             try {
                 NanoHost.Resolved r = NanoHost.resolve(getApplicationContext(), channelId);
                 runOnUiThread(() -> {
+                    NanoHost.setPluginLogger(null);
                     if (isFinishing() || token != playToken) {
                         NanoHost.mediaActivity(LiveActivity.this, r.sessionId, "closed");
                         return;
@@ -355,9 +364,10 @@ public class LiveActivity extends AppCompatActivity {
                 final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
                     if (token != playToken) return;
+                    loadingText.setText("解析失败 " + name + "\n" + msg);
                     handler.postDelayed(() -> {
                         if (token == playToken) onSourceFailed("解析失败：" + msg);
-                    }, 1200);
+                    }, 2500);
                 });
             }
         }, "nano-play").start();
@@ -1035,6 +1045,7 @@ public class LiveActivity extends AppCompatActivity {
         handler.removeCallbacksAndMessages(null);
         releasePlayerOnly();
         closeNanoSession();
+        NanoHost.setPluginLogger(null);
         if (isFinishing()) NanoHost.stop(this);
     }
 
