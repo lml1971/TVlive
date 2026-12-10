@@ -31,7 +31,7 @@ final class AutoSource {
     private static final int MAX_SITES = 16;
     private static final int SAME_LINE_LIMIT = 10;
     private static final int OTHER_CACHED_LIMIT = 6;
-    private static final int LINE_SCAN_LIMIT = 2;
+    private static final int LINE_SCAN_LIMIT = 3;
     private static final long LINE_SCAN_WAIT_MS = 7000L;
 
     private AutoSource() {
@@ -226,16 +226,18 @@ final class AutoSource {
         if (hits == null || hits.isEmpty()) return null;
         String target = norm(title);
         if (target.isEmpty()) return null;
-        VodItem partial = null;
+        VodItem prefix = null;
+        VodItem contain = null;
         for (VodItem item : hits) {
             if (item == null || item.name == null) continue;
             String n = norm(item.name);
             if (n.isEmpty()) continue;
-            if (n.equals(target)) return item;
-            if (partial == null && (n.contains(target) || target.contains(n))) partial = item;
-            else if (partial == null && target.length() >= 4 && n.startsWith(target)) partial = item;
+            if (n.equals(target)) return item;               // 精确命中（年份已归一）
+            if (prefix == null && target.length() >= 2 && n.startsWith(target)) prefix = item;
+            else if (contain == null && (n.contains(target) || target.contains(n))) contain = item;
         }
-        return partial;
+        // 关键字匹配：优先前缀，再退到包含，让“故土”能命中站点里的“故土2026”
+        return prefix != null ? prefix : contain;
     }
 
     private static int pickSource(VodDetail detail, String episodeName, int episodeIndex,
@@ -284,6 +286,9 @@ final class AutoSource {
         s = s.replaceAll("第0*(\\d+)", "第$1");
         s = s.replaceAll("(高清|超清|蓝光|完整版|国语版?|粤语版?|中字|hd|4k|1080p|720p)", "");
         s = s.replaceAll("[\\s\\p{P}\\p{S}]", "");
+        // 去掉片名末尾的年份（带“年”也可），让“故土”与站点“故土2026/故土2026年”归一为同一片名；
+        // 用非数字前缀的后顾，避免纯数字片名（如“2012”）被误删。
+        s = s.replaceAll("(?<=\\D)(?:19|20)\\d{2}年?$", "");
         return s;
     }
 
