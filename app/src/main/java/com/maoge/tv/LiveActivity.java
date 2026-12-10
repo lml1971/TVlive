@@ -335,15 +335,21 @@ public class LiveActivity extends AppCompatActivity {
         final String channelId = NanoHost.channelIdOf(playingRaw);
         final int token = ++playToken;
         final String name = current == null ? "" : current.name;
+        String v = "";
+        try {
+            v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        final String ver = "  v" + v;
         releasePlayerOnly();
         loadingBox.setVisibility(View.VISIBLE);
-        loadingText.setText("正在解析 " + name);
+        loadingText.setText("正在解析 " + name + ver);
         errorBox.setVisibility(View.GONE);
         // 把插件内部阶段日志实时显示出来，便于定位卡在哪一步。
         NanoHost.setPluginLogger(line -> {
             if (isFinishing()) return;
             runOnUiThread(() -> {
-                if (token == playToken) loadingText.setText("正在解析 " + name + "\n" + line);
+                if (token == playToken) loadingText.setText("正在解析 " + name + ver + "\n" + line);
             });
         });
         new Thread(() -> {

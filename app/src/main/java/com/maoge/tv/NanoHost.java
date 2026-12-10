@@ -528,16 +528,18 @@ public final class NanoHost {
                 String result;
                 try {
                     result = http(json);
-                } catch (Exception e) {
-                    String m = e.getMessage() == null ? "http error" : e.getMessage().replace("\"", "'");
-                    result = "{\"error\":\"" + m + "\"}";
+                } catch (Throwable t) {
+                    // 连 Error 也捕获，确保回调一定执行，避免 JS Promise 永久挂起。
+                    String m = t.getMessage() == null ? t.toString() : t.getMessage();
+                    result = "{\"error\":\"" + m.replace("\\", "/").replace("\"", "'") + "\"}";
                 }
-                final String payload = result;
+                // Base64 编码回传，避免结果中的特殊字符（引号/反斜杠/U+2028 等）破坏 evaluateJavascript 的 JS 语法。
+                final String b64 = Base64.encodeToString(result.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
                 main.post(() -> {
                     WebView w = webView;
                     if (w != null) {
                         w.evaluateJavascript("window.__nanoHttpDone(" + JSONObject.quote(id)
-                                + "," + JSONObject.quote(payload) + ")", null);
+                                + "," + JSONObject.quote(b64) + ")", null);
                     }
                 });
             }, "nano-http").start();
@@ -820,13 +822,16 @@ public final class NanoHost {
     window.__nanoInvoke = function (id, name, argsJson) {
         var args;
         try { args = JSON.parse(argsJson || '[]'); } catch (e) { args = []; }
+        try { __nb.log('invoke ' + name); } catch (e) {}
         try {
             Promise.resolve(call(name, args)).then(function (v) {
+                try { __nb.log('ok ' + name); } catch (e) {}
                 var s;
                 try { s = JSON.stringify(v === undefined ? null : v); }
                 catch (e) { s = JSON.stringify({ error: '返回值无法序列化: ' + e }); }
                 __nb.result(id, true, s || 'null');
             }, function (e) {
+                try { __nb.log('err ' + name + ': ' + String((e && e.message) || e)); } catch (x) {}
                 __nb.result(id, false, JSON.stringify({ error: String((e && e.message) || e) }));
             });
         } catch (e) {
@@ -861,6 +866,7 @@ public final class NanoHost {
         return new Promise(function (resolve, reject) {
             var id = 'h' + (++__httpSeq);
             __httpCbs[id] = { resolve: resolve, reject: reject };
+            try { __nb.log('req ' + id + ' ' + String(o.url || '').substring(0, 45)); } catch (e) {}
             try {
                 __nb.httpAsync(id, JSON.stringify(o));
             } catch (e) {
@@ -869,11 +875,17 @@ public final class NanoHost {
             }
         });
     }
-    window.__nanoHttpDone = function (id, resultJson) {
+    window.__nanoHttpDone = function (id, b64) {
         var cb = __httpCbs[id];
         delete __httpCbs[id];
         if (!cb) return;
+        try { __nb.log('done ' + id); } catch (e) {}
         try {
+            // Base64 解码（atob 转字节再按 UTF-8 解码），避免特殊字符破坏 JS。
+            var bin = atob(b64 || '');
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            var resultJson = new TextDecoder('utf-8').decode(bytes);
             var r = JSON.parse(resultJson || '{}');
             if (r && r.error) cb.reject(new Error(r.error));
             else cb.resolve(r);
