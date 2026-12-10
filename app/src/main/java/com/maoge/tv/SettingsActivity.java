@@ -45,6 +45,7 @@ public class SettingsActivity extends AppCompatActivity {
         });
         clear.setOnClickListener(v -> {
             VodCatalog.clear(this);
+            Prefs.clearBadSites(this);
             PySpider.clear();
             JarSpider.clear(this);
             Glide.get(this).clearMemory();

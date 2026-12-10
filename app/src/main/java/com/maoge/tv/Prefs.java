@@ -111,6 +111,37 @@ public final class Prefs {
         sp(c).edit().putString("live_script", v == null ? "" : v.trim()).apply();
     }
 
+    // ---- 当日失效源记忆，避免每次开机都先撞一遍 ----
+
+    private static String today() {
+        return new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                .format(new java.util.Date());
+    }
+
+    public static void markBadSite(Context c, String key) {
+        if (key == null || key.isEmpty()) return;
+        java.util.Set<String> old = sp(c).getStringSet("bad_sites",
+                java.util.Collections.<String>emptySet());
+        java.util.Set<String> set = new java.util.HashSet<>(old);
+        java.util.Iterator<String> it = set.iterator();
+        while (it.hasNext()) {
+            if (!it.next().startsWith(today() + "|")) it.remove();
+        }
+        set.add(today() + "|" + key);
+        sp(c).edit().putStringSet("bad_sites", set).apply();
+    }
+
+    public static boolean isBadSite(Context c, String key) {
+        if (key == null || key.isEmpty()) return false;
+        java.util.Set<String> set = sp(c).getStringSet("bad_sites",
+                java.util.Collections.<String>emptySet());
+        return set.contains(today() + "|" + key);
+    }
+
+    public static void clearBadSites(Context c) {
+        sp(c).edit().remove("bad_sites").apply();
+    }
+
     private static List<String> lines(String raw) {
         List<String> out = new ArrayList<>();
         if (raw == null) return out;

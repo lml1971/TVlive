@@ -49,6 +49,7 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
+    private static final int SCHEMA = 2;
     private static final String LINES_FILE = "vod_lines.json";
     private static final String SITES_PREFIX = "vod_sites_";
 
@@ -428,6 +429,13 @@ public final class VodCatalog {
         site.spiderMd5 = spiderMd5;
         if (VodSite.KIND_JAR.equals(kind) && site.jar.isEmpty()) site.jar = jarUrl;
         if (VodSite.KIND_CSP.equals(kind) && !jarField.isEmpty()) site.jar = jarField;
+        // 没有 spider jar 的 csp_/jar 站点无法运行，直接隐藏，避免用户反复踩坑
+        if (VodSite.KIND_CSP.equals(kind) && site.spiderJar.isEmpty() && site.jar.isEmpty()) {
+            return null;
+        }
+        if (VodSite.KIND_JAR.equals(kind) && site.jar.isEmpty() && site.spiderJar.isEmpty()) {
+            return null;
+        }
         site.configName = line.name;
         site.configUrl = line.url;
         site.kind = kind;
@@ -457,6 +465,7 @@ public final class VodCatalog {
     private static List<Line> readLines(Context c, long[] timeOut) {
         try {
             JSONObject root = new JSONObject(readText(linesFile(c)));
+            if (root.optInt("schema", 0) < SCHEMA) return null;
             JSONArray arr = root.optJSONArray("lines");
             if (arr == null) return null;
             List<Line> out = new ArrayList<>();
@@ -477,6 +486,7 @@ public final class VodCatalog {
     private static void saveLines(Context c, List<Line> lines) {
         try {
             JSONObject root = new JSONObject();
+            root.put("schema", SCHEMA);
             root.put("time", System.currentTimeMillis());
             JSONArray arr = new JSONArray();
             for (Line l : lines) {
@@ -503,6 +513,7 @@ public final class VodCatalog {
     private static List<VodSite> readSites(Context c, String lineUrl, long[] timeOut) {
         try {
             JSONObject root = new JSONObject(readText(sitesFile(c, lineUrl)));
+            if (root.optInt("schema", 0) < SCHEMA) return null;
             JSONArray arr = root.optJSONArray("sites");
             if (arr == null) return null;
             List<VodSite> out = new ArrayList<>();
@@ -535,6 +546,7 @@ public final class VodCatalog {
     private static void saveSites(Context c, String lineUrl, List<VodSite> sites) {
         try {
             JSONObject root = new JSONObject();
+            root.put("schema", SCHEMA);
             root.put("time", System.currentTimeMillis());
             JSONArray arr = new JSONArray();
             for (VodSite s : sites) {

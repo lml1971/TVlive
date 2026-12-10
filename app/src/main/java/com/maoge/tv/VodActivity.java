@@ -41,6 +41,9 @@ public class VodActivity extends AppCompatActivity {
     private VodCatalog.Line line;
     private boolean pendingPicker = false;
     private int lineSeq = 0;
+    private final java.util.Set<String> failedSites = new java.util.HashSet<>();
+    private boolean userPickedLine = false;
+    private int autoHops = 0;
 
     private VodSite site;
     private String tid = "";
@@ -178,6 +181,7 @@ public class VodActivity extends AppCompatActivity {
                         applySites(sites);
                         if (error != null) Util.toast(VodActivity.this, error);
                     } else if (error != null) {
+                        if (!pendingPicker && autoNextLine(error)) return;
                         tvStatus.setText(error);
                     }
                     if (pendingPicker) {
@@ -196,6 +200,9 @@ public class VodActivity extends AppCompatActivity {
         }
         Util.toast(this, "重新扫描线路「" + line.name + "」…");
         VodCatalog.clearSites(this, line.url);
+        Prefs.clearBadSites(this);
+        failedSites.clear();
+        autoHops = 0;
         allSites.clear();
         site = null;
         items.clear();
@@ -219,7 +226,15 @@ public class VodActivity extends AppCompatActivity {
                     }
                 }
             }
-            if (pick == null && !allSites.isEmpty()) pick = allSites.get(0);
+            if (pick == null && !allSites.isEmpty()) {
+                for (VodSite s : allSites) {
+                    if (!Prefs.isBadSite(this, s.key) && !failedSites.contains(s.key)) {
+                        pick = s;
+                        break;
+                    }
+                }
+                if (pick == null) pick = allSites.get(0);
+            }
             if (pick != null) selectSite(pick);
         } else {
             boolean found = false;
@@ -240,6 +255,40 @@ public class VodActivity extends AppCompatActivity {
         if (allSites.isEmpty()) {
             tvStatus.setText("该线路没有可用站点，可切换其它线路");
         }
+    }
+
+    /** 当前源失败时自动尝试同线路下一个源，再尝试下一条线路。 */
+    private boolean autoNextSite(String reason) {
+        if (site == null) return false;
+        failedSites.add(site.key);
+        Prefs.markBadSite(this, site.key);
+        for (int i = allSites.indexOf(site) + 1; i < allSites.size(); i++) {
+            VodSite s = allSites.get(i);
+            if (failedSites.contains(s.key)) continue;
+            Util.toast(this, "该源不可用，已自动切换下一个源");
+            selectSite(s);
+            return true;
+        }
+        if (autoNextLine(reason)) {
+            Util.toast(this, "本线路源不可用，已自动切换线路");
+            return true;
+        }
+        return false;
+    }
+
+    private boolean autoNextLine(String reason) {
+        if (line == null || lines.size() < 2 || userPickedLine) return false;
+        if (autoHops >= lines.size()) return false;
+        int idx = lines.indexOf(line);
+        if (idx < 0) return false;
+        for (int k = 1; k <= lines.size(); k++) {
+            VodCatalog.Line next = lines.get((idx + k) % lines.size());
+            if (next.url.equals(line.url)) continue;
+            autoHops++;
+            switchLine(next, false);
+            return true;
+        }
+        return false;
     }
 
     private void selectSite(VodSite s) {
@@ -391,6 +440,7 @@ public class VodActivity extends AppCompatActivity {
                 hasMore = result.size() >= 12;
                 adapter.notifyDataSetChanged();
                 if (error != null) {
+                    if (!searchMode && p == 1 && autoNextSite(error)) return;
                     tvStatus.setText("加载失败：" + error);
                     return;
                 }
@@ -441,6 +491,8 @@ public class VodActivity extends AppCompatActivity {
                 .setTitle("选择线路（配置）")
                 .setItems(labels, (d, which) -> {
                     VodCatalog.Line target = lines.get(which);
+                    userPickedLine = true;
+                    autoHops = 0;
                     if (line != null && line.url.equals(target.url) && !allSites.isEmpty()) {
                         showSitePicker(target.name, allSites);
                     } else {
