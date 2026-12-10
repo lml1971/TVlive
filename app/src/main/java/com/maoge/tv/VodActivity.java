@@ -55,6 +55,7 @@ public class VodActivity extends AppCompatActivity {
     private int catSeq = 0;
     private int selectedCat = 0;
     private boolean firstFocus = true;
+    private String autoKeyword = "";
 
     private TextView tvSite;
     private TextView tvStatus;
@@ -75,6 +76,12 @@ public class VodActivity extends AppCompatActivity {
         etSearch = findViewById(R.id.etSearch);
         catBar = findViewById(R.id.catBar);
         rvVideos = findViewById(R.id.rvVideos);
+
+        String kw = getIntent().getStringExtra("keyword");
+        if (kw != null && !kw.trim().isEmpty()) {
+            autoKeyword = kw.trim();
+            etSearch.setText(autoKeyword);
+        }
 
         adapter = new VideoAdapter();
         rvVideos.setLayoutManager(new GridLayoutManager(this,
@@ -343,6 +350,16 @@ public class VodActivity extends AppCompatActivity {
                 buildCategoryChips(-1);
                 if (error != null) {
                     tvStatus.setText("分类读取失败，仍可浏览最新内容（" + error + "）");
+                }
+                if (!autoKeyword.isEmpty()) {
+                    String word = autoKeyword;
+                    autoKeyword = "";
+                    keyword = word;
+                    etSearch.setText(word);
+                    page = 1;
+                    hasMore = false;
+                    loadItems(false);
+                    return;
                 }
                 loadItems(false);
             });

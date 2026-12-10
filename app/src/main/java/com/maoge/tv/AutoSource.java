@@ -28,9 +28,9 @@ final class AutoSource {
         void onExhausted();
     }
 
-    private static final int MAX_SITES = 10;
-    private static final int SAME_LINE_LIMIT = 6;
-    private static final int OTHER_CACHED_LIMIT = 3;
+    private static final int MAX_SITES = 16;
+    private static final int SAME_LINE_LIMIT = 10;
+    private static final int OTHER_CACHED_LIMIT = 6;
     private static final int LINE_SCAN_LIMIT = 2;
     private static final long LINE_SCAN_WAIT_MS = 7000L;
 
@@ -187,14 +187,12 @@ final class AutoSource {
     private static Found trySite(Context app, VodSite site, String title, String episodeName,
                                  int episodeIndex, int episodeCount) throws Exception {
         if (VodFilter.isAdult(site.name)) return null;
-        List<VodItem> hits = VodFilter.items(SpiderHub.search(site, title, 1));
-        VodItem best = pickItem(hits, title);
-        if (best == null) {
-            String alt = baseTitle(title);
-            if (!alt.isEmpty() && !alt.equals(title)) {
-                hits = VodFilter.items(SpiderHub.search(site, alt, 1));
-                best = pickItem(hits, alt);
-            }
+        VodItem best = null;
+        for (String query : titleVariants(title)) {
+            List<VodItem> hits = VodFilter.items(SpiderHub.search(site, query, 1));
+            best = pickItem(hits, query);
+            if (best == null && !query.equals(title)) best = pickItem(hits, title);
+            if (best != null) break;
         }
         if (best == null) return null;
         if (best.site == null) best.site = site;
@@ -210,9 +208,24 @@ final class AutoSource {
         return new Found(best, detail, si, ei);
     }
 
+    /** 豆瓣标题常带副标题、季数、年份，取几种主要写法依次尝试搜索。 */
+    private static List<String> titleVariants(String title) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        String raw = title == null ? "" : title.trim();
+        out.add(raw);
+        out.add(baseTitle(raw));
+        String main = raw.replaceAll("[（(【\\[].*?[)）】\\]]", "")
+                .split("[\\s:：·|/—\\-]+")[0].trim();
+        out.add(main);
+        out.add(main.replaceAll("第[一二三四五六七八九十0-9]+季", "").trim());
+        out.remove("");
+        return new ArrayList<>(out);
+    }
+
     private static VodItem pickItem(List<VodItem> hits, String title) {
         if (hits == null || hits.isEmpty()) return null;
         String target = norm(title);
+        if (target.isEmpty()) return null;
         VodItem partial = null;
         for (VodItem item : hits) {
             if (item == null || item.name == null) continue;
@@ -220,6 +233,7 @@ final class AutoSource {
             if (n.isEmpty()) continue;
             if (n.equals(target)) return item;
             if (partial == null && (n.contains(target) || target.contains(n))) partial = item;
+            else if (partial == null && target.length() >= 4 && n.startsWith(target)) partial = item;
         }
         return partial;
     }

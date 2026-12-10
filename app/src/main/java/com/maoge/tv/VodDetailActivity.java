@@ -36,6 +36,8 @@ public class VodDetailActivity extends AppCompatActivity {
     private boolean doubanLoading = false;
     private boolean pendingPlay = false;
     private int pendingEpisode = 0;
+    private boolean suggestSearch = false;
+    private TextView btnPlay;
 
     private ImageView imgPoster;
     private TextView tvTitle;
@@ -77,7 +79,8 @@ public class VodDetailActivity extends AppCompatActivity {
         rvEpisodes.setAdapter(adapter);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
-        findViewById(R.id.btnPlay).setOnClickListener(v -> requestPlay(0));
+        btnPlay = findViewById(R.id.btnPlay);
+        btnPlay.setOnClickListener(v -> requestPlay(0));
         tvTitle.setText(item.name);
         tvMeta.setText(metaOf(item.remarks, item.year, item.area, site.name, null));
         tvDesc.setText("正在加载详情…");
@@ -158,6 +161,8 @@ public class VodDetailActivity extends AppCompatActivity {
                             detail = foundDetail;
                             VodSession.site = site;
                             VodSession.item = item;
+                            suggestSearch = false;
+                            if (btnPlay != null) btnPlay.setText("播放");
                             bindDetail();
                             if (pendingPlay) {
                                 pendingPlay = false;
@@ -171,9 +176,11 @@ public class VodDetailActivity extends AppCompatActivity {
                         runOnUiThread(() -> {
                             doubanLoading = false;
                             pendingPlay = false;
+                            suggestSearch = true;
                             if (isFinishing()) return;
-                            tvStatus.setText("没有找到可播放源");
-                            tvDesc.setText("已保留豆瓣海报与片名，可返回点播页直接搜索或换线路重试。");
+                            if (btnPlay != null) btnPlay.setText("按片名搜索");
+                            tvStatus.setText("自动匹配未找到，可手动搜索");
+                            tvDesc.setText("已保留豆瓣海报与片名，点击「按片名搜索」到点播页搜索该片。");
                         });
                     }
                 }));
@@ -181,6 +188,10 @@ public class VodDetailActivity extends AppCompatActivity {
 
     /** 详情还没就绪时点击播放：豆瓣片先匹配源，匹配成功后自动开始播放。 */
     private void requestPlay(int index) {
+        if (suggestSearch) {
+            openSearch();
+            return;
+        }
         if (detail != null) {
             playEpisode(index);
             return;
@@ -193,6 +204,12 @@ public class VodDetailActivity extends AppCompatActivity {
             return;
         }
         Util.toast(this, "详情还在加载中");
+    }
+
+    private void openSearch() {
+        Intent intent = new Intent(this, VodActivity.class);
+        intent.putExtra("keyword", item.name == null ? "" : item.name);
+        startActivity(intent);
     }
 
     private void bindDetail() {
