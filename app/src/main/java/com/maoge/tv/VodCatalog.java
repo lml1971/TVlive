@@ -137,7 +137,11 @@ public final class VodCatalog {
 
     private static List<Line> fetchLines(Context app) throws Exception {
         List<Line> out = new ArrayList<>();
-        String text = Net.getSmart(Prefs.vodUrl(app));
+        String configUrl = Prefs.vodUrl(app);
+        if (configUrl == null || configUrl.trim().isEmpty()) {
+            throw new Exception("未配置点播接口地址，请到设置里填写");
+        }
+        String text = Net.getSmart(configUrl);
         JSONObject root = new JSONObject(JsonUtil.unpack(text));
         JSONArray urls = root.optJSONArray("urls");
         if (urls != null) {

@@ -8,9 +8,28 @@ import java.util.List;
 
 public final class Prefs {
 
-    public static final String DEFAULT_LIVE =
-            "https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/tv.txt";
-    public static final String DEFAULT_VOD = "https://lml1971.ccwu.cc/";
+    /** 内置地址不写在源码里：优先用构建期注入值，否则用混淆常量还原。 */
+    public static final String DEFAULT_LIVE = fallback(BuildConfig.DEFAULT_LIVE_URL,
+            "BRUbFxYXW1kKCUIXF0IMD0MCAApKRQACHRJVSEpfFQFDBgYTDVgWAx4EHQQKQwATAxVBBApAWxoADV5eUhxbAhtOHQIDXlseCAALFEpAFR8DThsRS1kMAg==");
+    public static final String DEFAULT_VOD = fallback(BuildConfig.DEFAULT_VOD_URL,
+            "BRUbFxYXW1kBDANWXBpFWA4CGBJLThdZ");
+
+    private static String fallback(String injected, String encoded) {
+        if (injected != null && !injected.trim().isEmpty()) return injected.trim();
+        return decode(encoded);
+    }
+
+    private static String decode(String encoded) {
+        try {
+            byte[] key = "maoge-tv".getBytes("UTF-8");
+            byte[] data = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+            byte[] out = new byte[data.length];
+            for (int i = 0; i < data.length; i++) out[i] = (byte) (data[i] ^ key[i % key.length]);
+            return new String(out, "UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
 
     // 直播源模式：内置 / 点播配置里的 lives / JS-PY 脚本
     public static final String LIVE_MODE_BUILTIN = "builtin";
