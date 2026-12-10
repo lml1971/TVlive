@@ -49,7 +49,7 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
-    private static final int SCHEMA = 2;
+    private static final int SCHEMA = 3;
     private static final String LINES_FILE = "vod_lines.json";
     private static final String SITES_PREFIX = "vod_sites_";
 
