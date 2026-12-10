@@ -66,15 +66,25 @@ public final class LiveRepository {
         return err.length() == 0 ? null : err.toString();
     }
 
-    /** 点播配置里 lives 提供的直播源。 */
+    /** 点播配置里 lives 提供的直播源（含当前点播线路与多仓子配置）。 */
     private static String loadConfig(Context app, List<LiveGroup> all) {
-        try {
-            String text = Net.getSmart(Prefs.vodUrl(app));
-            merge(all, ConfigLives.parse(app, text));
-        } catch (Exception e) {
-            return "配置直播加载失败：" + rootMessage(e);
+        StringBuilder err = new StringBuilder();
+        List<String> urls = new ArrayList<>();
+        String last = Prefs.lastVodLine(app);
+        if (last != null && !last.isEmpty()) urls.add(last);
+        String main = Prefs.vodUrl(app);
+        if (main != null && !main.isEmpty() && !urls.contains(main)) urls.add(main);
+        for (String url : urls) {
+            try {
+                String text = Net.getSmartQuick(url);
+                merge(all, ConfigLives.parse(app, url, text));
+            } catch (Exception e) {
+                if (err.length() > 0) err.append("；");
+                err.append(rootMessage(e));
+            }
         }
-        return all.isEmpty() ? "点播配置里没有可用的直播源" : null;
+        if (!all.isEmpty()) return null;
+        return err.length() == 0 ? "点播配置里没有可用的直播源" : "配置直播加载失败：" + err;
     }
 
     /** 设置里填写的 JS / PY 直播脚本，nanoTV 插件优先走宿主，取不到时再按本地服务脚本启动。 */

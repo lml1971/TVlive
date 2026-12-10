@@ -228,40 +228,58 @@ public final class LiveScript {
     private static String runPython(Context c, String url) throws Exception {
         if (!PySpider.available()) throw new Exception("Python 运行时不可用");
         String code = com.maoge.tv.Net.getSmart(url);
-        File f = new File(c.getFilesDir(), "live_" + Util.md5(url) + ".py");
+        final File f = new File(c.getFilesDir(), "live_" + Util.md5(url) + ".py");
         try (FileOutputStream fos = new FileOutputStream(f)) {
             fos.write(code.getBytes(StandardCharsets.UTF_8));
         }
-        PyObject mod = Python.getInstance().getModule("livespider");
-        mod.callAttr("load", f.getAbsolutePath());
-        for (String name : new String[]{"live", "getLive", "liveContent", "getChannels", "channels"}) {
-            PyObject r = mod.callAttr("call", name);
-            if (r != null) {
-                String s = r.toString();
-                if (s != null && !s.isEmpty() && !"None".equals(s)) return normalize(s);
+        Future<String> task = EXEC.submit(() -> {
+            PyObject mod = Python.getInstance().getModule("livespider");
+            mod.callAttr("load", f.getAbsolutePath());
+            for (String name : new String[]{"live", "getLive", "liveContent", "getChannels", "channels"}) {
+                PyObject r = mod.callAttr("call", name);
+                if (r != null) {
+                    String s = r.toString();
+                    if (s != null && !s.isEmpty() && !"None".equals(s)) return normalize(s);
+                }
             }
+            return "";
+        });
+        try {
+            return task.get(18, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            task.cancel(true);
+            throw new Exception("直播脚本执行失败：" + rootMessage(e));
         }
-        return "";
     }
 
     private static String runPythonApi(Context c, String url, String ext, String arg) throws Exception {
         if (!PySpider.available()) throw new Exception("Python 运行时不可用");
         String code = com.maoge.tv.Net.getSmart(url);
-        File f = new File(c.getFilesDir(), "liveapi_" + Util.md5(url) + ".py");
+        final File f = new File(c.getFilesDir(), "liveapi_" + Util.md5(url) + ".py");
         try (FileOutputStream fos = new FileOutputStream(f)) {
             fos.write(code.getBytes(StandardCharsets.UTF_8));
         }
-        PyObject mod = Python.getInstance().getModule("livespider");
-        mod.callAttr("load", f.getAbsolutePath());
-        mod.callAttr("init", ext == null ? "" : ext);
-        for (String name : new String[]{"liveContent", "getLive", "live", "getLives", "getChannels", "channels"}) {
-            PyObject r = mod.callAttr("call_args", name, arg == null ? "" : arg);
-            if (r != null) {
-                String s = r.toString();
-                if (s != null && !s.isEmpty() && !"None".equals(s)) return normalize(s);
+        final String extend = ext == null ? "" : ext;
+        final String argument = arg == null ? "" : arg;
+        Future<String> task = EXEC.submit(() -> {
+            PyObject mod = Python.getInstance().getModule("livespider");
+            mod.callAttr("load", f.getAbsolutePath());
+            mod.callAttr("init", extend);
+            for (String name : new String[]{"liveContent", "getLive", "live", "getLives", "getChannels", "channels"}) {
+                PyObject r = mod.callAttr("call_args", name, argument);
+                if (r != null) {
+                    String s = r.toString();
+                    if (s != null && !s.isEmpty() && !"None".equals(s)) return normalize(s);
+                }
             }
+            return "";
+        });
+        try {
+            return task.get(18, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            task.cancel(true);
+            throw new Exception("直播脚本执行失败：" + rootMessage(e));
         }
-        return "";
     }
 
     // ---------------- 结果转换 ----------------
