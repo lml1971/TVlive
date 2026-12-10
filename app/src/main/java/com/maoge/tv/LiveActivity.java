@@ -18,6 +18,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -70,6 +71,8 @@ public class LiveActivity extends AppCompatActivity {
     private int loadSeq = 0;
     private String playingRaw = "";
     private int attemptMode = 0;
+    private String nanoSessionId;
+    private int nanoReopenCount = 0;
     private long bufferSince = 0;
     private long lastPosition = -1;
     private int stallTicks = 0;
@@ -269,6 +272,9 @@ public class LiveActivity extends AppCompatActivity {
         LiveGroup g = groups.get(gi);
         if (g.channels.isEmpty()) return;
         if (ci < 0 || ci >= g.channels.size()) ci = 0;
+        closeNanoSession();
+        boolean channelChanged = g.channels.get(ci) != current;
+        if (manual || channelChanged) nanoReopenCount = 0;
         groupIndex = gi;
         channelIndex = ci;
         current = g.channels.get(ci);
@@ -298,6 +304,10 @@ public class LiveActivity extends AppCompatActivity {
         }
         if (sourceIndex < 0 || sourceIndex >= current.urls.size()) sourceIndex = 0;
         playingRaw = current.urls.get(sourceIndex);
+        if (NanoHost.isNanoUrl(playingRaw)) {
+            playNano();
+            return;
+        }
         Players.ParsedUrl p = Players.parse(playingRaw);
         if (p.url.isEmpty()) {
             onSourceFailed("地址为空");
@@ -306,6 +316,44 @@ public class LiveActivity extends AppCompatActivity {
         String[] modes = Players.modes(p.url);
         attemptMode = 0;
         startPlayer(p, modes[0]);
+    }
+
+    private void playNano() {
+        final String channelId = NanoHost.channelIdOf(playingRaw);
+        final int token = ++playToken;
+        releasePlayerOnly();
+        loadingBox.setVisibility(View.VISIBLE);
+        loadingText.setText("正在解析 " + (current == null ? "" : current.name));
+        errorBox.setVisibility(View.GONE);
+        new Thread(() -> {
+            try {
+                NanoHost.Resolved r = NanoHost.resolve(getApplicationContext(), channelId);
+                runOnUiThread(() -> {
+                    if (isFinishing() || token != playToken) {
+                        NanoHost.mediaActivity(LiveActivity.this, r.sessionId, "closed");
+                        return;
+                    }
+                    nanoSessionId = r.sessionId;
+                    Players.ParsedUrl p = new Players.ParsedUrl();
+                    p.url = r.url;
+                    startPlayer(p, MimeTypes.APPLICATION_M3U8);
+                });
+            } catch (Exception e) {
+                final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    if (token != playToken) return;
+                    handler.postDelayed(() -> {
+                        if (token == playToken) onSourceFailed("解析失败：" + msg);
+                    }, 1200);
+                });
+            }
+        }, "nano-play").start();
+    }
+
+    private void closeNanoSession() {
+        String sid = nanoSessionId;
+        nanoSessionId = null;
+        if (sid != null) NanoHost.mediaActivity(this, sid, "closed");
     }
 
     private void startPlayer(Players.ParsedUrl p, String mime) {
@@ -364,6 +412,23 @@ public class LiveActivity extends AppCompatActivity {
         if (current == null) return;
 
         Log.w(TAG, "source failed: " + reason + " " + playingRaw);
+
+        if (NanoHost.isNanoUrl(playingRaw)) {
+            String sid = nanoSessionId;
+            if (nanoReopenCount < 2) {
+                nanoReopenCount++;
+                nanoSessionId = null;
+                if (sid != null) {
+                    NanoHost.mediaActivity(this, sid, "reopenRequired");
+                    NanoHost.invalidate(this, sid);
+                }
+                Util.toast(this, "直播源中断，正在重新寻源…");
+                playNano();
+                return;
+            }
+            nanoSessionId = null;
+            if (sid != null) NanoHost.mediaActivity(this, sid, "closed");
+        }
 
         String[] modes = Players.modes(Players.parse(playingRaw).url);
         if (attemptMode + 1 < modes.length) {
@@ -516,6 +581,8 @@ public class LiveActivity extends AppCompatActivity {
         failedChannels.clear();
         failedUrls.clear();
         errorBox.setVisibility(View.GONE);
+        closeNanoSession();
+        nanoReopenCount = 0;
         if (current != null && !groups.isEmpty()) {
             playCurrent();
         } else {
@@ -758,6 +825,7 @@ public class LiveActivity extends AppCompatActivity {
     protected void onStop() {
         super.onStop();
         releasePlayerOnly();
+        closeNanoSession();
     }
 
     @Override
@@ -765,6 +833,8 @@ public class LiveActivity extends AppCompatActivity {
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
         releasePlayerOnly();
+        closeNanoSession();
+        if (isFinishing()) NanoHost.stop(this);
     }
 
     private class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.VH> {

@@ -77,20 +77,37 @@ public final class LiveRepository {
         return all.isEmpty() ? "点播配置里没有可用的直播源" : null;
     }
 
-    /** 设置里填写的 JS / PY 直播脚本，函数式取不到时再按本地服务脚本启动。 */
+    /** 设置里填写的 JS / PY 直播脚本，nanoTV 插件优先走宿主，取不到时再按本地服务脚本启动。 */
     private static String loadScript(Context app, List<LiveGroup> all) {
         String script = Prefs.liveScript(app);
         if (script == null || script.isEmpty()) return "未配置直播脚本，请到设置里填写";
         String firstError = null;
+        String code = null;
         try {
-            String text = LiveScript.fetch(app, script);
-            if (text != null && !text.trim().isEmpty()) {
-                merge(all, LiveParser.parse(text, script));
-            }
+            code = Net.getSmart(script);
         } catch (Exception e) {
             firstError = rootMessage(e);
         }
-        if (!all.isEmpty()) return null;
+        if (code != null && NanoHost.isPlugin(code)) {
+            try {
+                List<LiveGroup> groups = NanoHost.load(app, script, code);
+                merge(all, groups);
+                if (!all.isEmpty()) return null;
+                firstError = "nanoTV 插件没有返回频道";
+            } catch (Exception e) {
+                firstError = "nanoTV 插件 " + rootMessage(e);
+            }
+        } else {
+            try {
+                String text = LiveScript.fetch(app, script);
+                if (text != null && !text.trim().isEmpty()) {
+                    merge(all, LiveParser.parse(text, script));
+                }
+            } catch (Exception e) {
+                firstError = rootMessage(e);
+            }
+            if (!all.isEmpty()) return null;
+        }
 
         try {
             String text = ServerLive.fetch(app, script);
