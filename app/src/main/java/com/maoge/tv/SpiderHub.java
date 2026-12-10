@@ -18,7 +18,13 @@ public final class SpiderHub {
     public static List<VodCategory> categories(VodSite s) throws Exception {
         if (s.isCms()) return CmsApi.categories(s);
         if (s.isDrpy()) return DrpySpider.categories(s);
-        if (s.isJs()) throw new Exception("JS 站点请直接输入片名搜索");
+        if (s.isJs()) {
+            try {
+                return DrpySpider.categories(s);
+            } catch (Exception e) {
+                throw new Exception("JS 站点请直接输入片名搜索");
+            }
+        }
         if (s.isPy()) {
             if (!PySpider.available()) throw new Exception("Python 运行时不可用");
             return CmsParser.parseClasses(PySpider.home(s));
@@ -32,7 +38,13 @@ public final class SpiderHub {
     public static List<VodItem> list(VodSite s, String tid, int page) throws Exception {
         if (s.isCms()) return CmsApi.list(s, tid, page);
         if (s.isDrpy()) return DrpySpider.list(s, tid, page);
-        if (s.isJs()) throw new Exception("JS 站点请直接输入片名搜索");
+        if (s.isJs()) {
+            try {
+                return DrpySpider.list(s, tid, page);
+            } catch (Exception e) {
+                throw new Exception("JS 站点请直接输入片名搜索");
+            }
+        }
         if (s.isPy()) {
             if (!PySpider.available()) throw new Exception("Python 运行时不可用");
             return CmsParser.parseList(PySpider.category(s, tid, page), s);
@@ -46,7 +58,15 @@ public final class SpiderHub {
     public static List<VodItem> search(VodSite s, String word, int page) throws Exception {
         if (s.isCms()) return CmsApi.search(s, word, page);
         if (s.isDrpy()) return DrpySpider.search(s, word, page);
-        if (s.isJs()) return JsSpider.search(s, word).items;
+        if (s.isJs()) {
+            JsSpider.Result r = JsSpider.search(s, word);
+            if (r.error == null && !r.items.isEmpty()) return r.items;
+            try {
+                return DrpySpider.search(s, word, page);
+            } catch (Exception e) {
+                throw new Exception(r.error != null ? r.error : "没有搜索到结果");
+            }
+        }
         if (s.isPy()) {
             if (!PySpider.available()) throw new Exception("Python 运行时不可用");
             return CmsParser.parseList(PySpider.search(s, word), s);
@@ -60,7 +80,13 @@ public final class SpiderHub {
     public static VodDetail detail(VodSite s, String id) throws Exception {
         if (s.isCms()) return CmsApi.detail(s, id);
         if (s.isDrpy()) return DrpySpider.detail(s, id);
-        if (s.isJs()) return JsSpider.detail(s, id);
+        if (s.isJs()) {
+            try {
+                return JsSpider.detail(s, id);
+            } catch (Exception e) {
+                return DrpySpider.detail(s, id);
+            }
+        }
         if (s.isPy()) {
             if (!PySpider.available()) throw new Exception("Python 运行时不可用");
             return CmsParser.parseDetail(PySpider.detail(s, id), s);

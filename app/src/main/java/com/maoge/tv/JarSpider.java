@@ -63,13 +63,34 @@ public final class JarSpider {
     }
 
     public static String search(Context c, VodSite site, String word) throws Exception {
-        return invoke(c, site, "searchContent",
-                new Object[]{word == null ? "" : word, false, "1"});
+        Object[] three = new Object[]{word == null ? "" : word, false, "1"};
+        try {
+            return invoke(c, site, "searchContent", three);
+        } catch (Exception e) {
+            if (!isNoSuchMethod(e)) throw e;
+            return invoke(c, site, "searchContent",
+                    new Object[]{word == null ? "" : word, false});
+        }
     }
 
     public static String player(Context c, VodSite site, String flag, String id) throws Exception {
-        return invoke(c, site, "playerContent",
-                new Object[]{flag == null ? "" : flag, id == null ? "" : id, new ArrayList<String>()});
+        Object[] three = new Object[]{flag == null ? "" : flag, id == null ? "" : id,
+                new ArrayList<String>()};
+        try {
+            return invoke(c, site, "playerContent", three);
+        } catch (Exception e) {
+            if (!isNoSuchMethod(e)) throw e;
+            return invoke(c, site, "playerContent",
+                    new Object[]{flag == null ? "" : flag, id == null ? "" : id});
+        }
+    }
+
+    private static boolean isNoSuchMethod(Throwable e) {
+        while (e != null) {
+            if (e instanceof NoSuchMethodException) return true;
+            e = e.getCause();
+        }
+        return false;
     }
 
     private static String invoke(Context ctx, VodSite site, String name, Object[] args) throws Exception {
