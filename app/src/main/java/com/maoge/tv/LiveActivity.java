@@ -125,12 +125,16 @@ public class LiveActivity extends AppCompatActivity {
         rvGroups = findViewById(R.id.rvGroups);
         rvChannels = findViewById(R.id.rvChannels);
 
-        rvGroups.setLayoutManager(new LinearLayoutManager(this));
-        rvChannels.setLayoutManager(new GridLayoutManager(this, 3));
+        LinearLayoutManager glm = new LinearLayoutManager(this);
+        rvGroups.setLayoutManager(glm);
+        GridLayoutManager clm = new GridLayoutManager(this, 3);
+        rvChannels.setLayoutManager(clm);
         groupAdapter = new GroupAdapter();
         channelAdapter = new ChannelAdapter();
         rvGroups.setAdapter(groupAdapter);
         rvChannels.setAdapter(channelAdapter);
+        rvGroups.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        rvChannels.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
 
         playerView.setFocusable(false);
         playerView.setClickable(true);
@@ -720,11 +724,17 @@ public class LiveActivity extends AppCompatActivity {
         groupAdapter.notifyDataSetChanged();
         channelAdapter.notifyDataSetChanged();
         updateGroupTitle();
+        rvGroups.requestFocus();
         rvGroups.post(() -> {
             LinearLayoutManager lm = (LinearLayoutManager) rvGroups.getLayoutManager();
             if (lm != null) lm.scrollToPositionWithOffset(groupIndex, 0);
-            rvGroups.requestFocus();
+            // 让目标 group item 真正获得焦点
+            rvGroups.post(() -> {
+                View target = rvGroups.getChildAt(groupIndex - lm.findFirstVisibleItemPosition());
+                if (target != null) target.requestFocus();
+            });
         });
+        rvChannels.requestFocus();
         rvChannels.post(() -> rvChannels.scrollToPosition(channelIndex));
     }
 
@@ -740,6 +750,41 @@ public class LiveActivity extends AppCompatActivity {
         channelAdapter.notifyDataSetChanged();
         int pos = channelIndex;
         rvChannels.post(() -> rvChannels.scrollToPosition(Math.max(0, pos)));
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (overlayVisible) {
+            // overlay 打开时，让 RecyclerView 处理方向键遍历
+            // 但自己处理 OK（确认）、Menu、Info 等按键
+            int keyCode = event.getKeyCode();
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                switch (keyCode) {
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:
+                    case KeyEvent.KEYCODE_SPACE:
+                        // OK 键：找到当前有焦点的 item，触发它的点击
+                        View focused = getCurrentFocus();
+                        if (focused != null && focused.isClickable()) {
+                            focused.performClick();
+                        }
+                        return true;
+                    case KeyEvent.KEYCODE_MENU:
+                        hideOverlay();
+                        Util.toast(this, "重新加载" + Prefs.liveModeLabel(currentMode));
+                        loadSource(true);
+                        return true;
+                    case KeyEvent.KEYCODE_INFO:
+                    case KeyEvent.KEYCODE_GUIDE:
+                    case KeyEvent.KEYCODE_BACK:
+                        hideOverlay();
+                        return true;
+                }
+            }
+            // 方向键等交给 RecyclerView 自己处理焦点遍历
+            return super.dispatchKeyEvent(event);
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -852,18 +897,22 @@ public class LiveActivity extends AppCompatActivity {
         @Override
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_group, parent, false);
-            return new VH(v);
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull VH holder, int position) {
-            LiveGroup g = groups.get(position);
-            holder.text.setText(g.name + "  (" + g.channels.size() + ")");
-            holder.text.setTextColor(position == groupIndex
-                    ? ContextCompat.getColor(LiveActivity.this, R.color.accent2)
-                    : ContextCompat.getColor(LiveActivity.this, R.color.text));
-            holder.text.setOnClickListener(v -> {
-                int pos = holder.getAdapterPosition();
+            v.setFocusable(true);
+            v.setClickable(true);
+            v.setOnFocusChangeListener((view, hasFocus) -> {
+                if (hasFocus) {
+                    int pos = rvGroups.getChildAdapterPosition(view);
+                    if (pos >= 0) {
+                        groupIndex = pos;
+                        channelIndex = 0;
+                        updateGroupTitle();
+                        groupAdapter.notifyDataSetChanged();
+                        channelAdapter.notifyDataSetChanged();
+                    }
+                }
+            });
+            v.setOnClickListener(view -> {
+                int pos = rvGroups.getChildAdapterPosition(view);
                 if (pos < 0) return;
                 groupIndex = pos;
                 channelIndex = 0;
@@ -871,10 +920,24 @@ public class LiveActivity extends AppCompatActivity {
                 groupAdapter.notifyDataSetChanged();
                 channelAdapter.notifyDataSetChanged();
                 rvChannels.scrollToPosition(0);
-                if (!groups.get(pos).channels.isEmpty()) {
+                rvChannels.post(() -> {
                     rvChannels.requestFocus();
-                }
+                    View firstCh = rvChannels.getChildAt(0);
+                    if (firstCh != null) firstCh.requestFocus();
+                });
             });
+            return new VH(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH holder, int position) {
+            LiveGroup g = groups.get(position);
+            holder.text.setText(g.name + "  (" + g.channels.size() + ")");
+            boolean selected = position == groupIndex;
+            holder.itemView.setSelected(selected);
+            holder.text.setTextColor(selected
+                    ? ContextCompat.getColor(LiveActivity.this, R.color.accent2)
+                    : ContextCompat.getColor(LiveActivity.this, R.color.text));
         }
 
         @Override
@@ -900,6 +963,21 @@ public class LiveActivity extends AppCompatActivity {
         @Override
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_channel, parent, false);
+            v.setFocusable(true);
+            v.setClickable(true);
+            v.setOnFocusChangeListener((view, hasFocus) -> {
+                if (hasFocus) {
+                    int pos = rvChannels.getChildAdapterPosition(view);
+                    if (pos >= 0) channelIndex = pos;
+                }
+            });
+            v.setOnClickListener(view -> {
+                int pos = rvChannels.getChildAdapterPosition(view);
+                if (pos < 0) return;
+                channelIndex = pos;
+                hideOverlay();
+                playAt(groupIndex, pos, sourceIndex, true);
+            });
             return new VH(v);
         }
 
@@ -910,15 +988,10 @@ public class LiveActivity extends AppCompatActivity {
             holder.name.setText(c.name);
             holder.count.setText(c.urls.size() > 1 ? c.urls.size() + "源" : "");
             boolean isCur = position == channelIndex;
+            holder.itemView.setSelected(isCur);
             holder.name.setTextColor(isCur
                     ? ContextCompat.getColor(LiveActivity.this, R.color.accent2)
                     : ContextCompat.getColor(LiveActivity.this, R.color.text));
-            holder.itemView.setOnClickListener(v -> {
-                int pos = holder.getAdapterPosition();
-                if (pos < 0) return;
-                hideOverlay();
-                playAt(groupIndex, pos, 0, true);
-            });
         }
 
         @Override

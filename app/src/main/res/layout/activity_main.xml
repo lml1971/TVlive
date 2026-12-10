@@ -8,7 +8,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:gravity="center_horizontal"
         android:orientation="vertical"
         android:paddingLeft="24dp"
         android:paddingRight="24dp">
@@ -176,4 +175,19 @@
         android:text="直播源  ·  点播聚合  ·  JS 实验爬虫"
         android:textColor="#55677C"
         android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="#CCFF6B35"
+        android:gravity="center"
+        android:paddingTop="16dp"
+        android:paddingBottom="16dp"
+        android:text="自用软件，禁止传播"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 </FrameLayout>

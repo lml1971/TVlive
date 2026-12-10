@@ -1,0 +1,221 @@
+package com.maoge.tv;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.Settings;
+import android.util.Log;
+
+import androidx.core.content.FileProvider;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+/**
+ * GitHub Releases 自动更新：查询最新 release，比较版本号，提示下载 APK。
+ */
+public final class AppUpdate {
+
+    private static final String TAG = "AppUpdate";
+    private static final String GITHUB_RELEASES = "https://api.github.com/repos/lml1971/TVlive/releases/latest";
+    private static final String FILE_PROVIDER_AUTH = "com.maoge.tv.fileprovider";
+
+    private AppUpdate() {}
+
+    /** 后台检查更新，有新版则弹窗提示用户下载。 */
+    public static void check(Activity activity) {
+        if (activity == null) return;
+        new Thread(() -> {
+            try {
+                String current = currentVersion(activity);
+                JSONObject release = fetchLatest();
+                if (release == null) return;
+                String tag = release.optString("tag_name", "");
+                // tag_name 可能是 "v1.0.20" 或 "1.0.20"
+                int remoteRun = parseRunNumber(tag);
+                int localRun = parseRunNumber(current);
+                if (remoteRun <= 0 || localRun <= 0) return;
+                if (remoteRun <= localRun) return; // 已是最新
+                String downloadUrl = findApkUrl(release);
+                if (downloadUrl == null || downloadUrl.isEmpty()) return;
+                String note = release.optString("body", "");
+                runOnUiThread(activity, () -> showUpdateDialog(activity, tag, downloadUrl, note));
+            } catch (Exception e) {
+                Log.w(TAG, "check failed: " + e.getMessage());
+            }
+        }, "app-update").start();
+    }
+
+    private static void showUpdateDialog(Activity activity, String tag, String url, String note) {
+        new AlertDialog.Builder(activity)
+                .setTitle("发现新版本 " + tag)
+                .setMessage(note.isEmpty() ? "是否下载更新？" : (note.length() > 200 ? note.substring(0, 200) + "…" : note))
+                .setPositiveButton("下载安装", (d, which) -> downloadAndInstall(activity, url, tag))
+                .setNegativeButton("稍后", null)
+                .show();
+    }
+
+    private static void downloadAndInstall(Activity activity, String url, String tag) {
+        Util.toast(activity, "开始下载更新…");
+        new Thread(() -> {
+            try {
+                final File apk = downloadApk(activity, url, tag);
+                if (apk == null || !apk.exists()) {
+                    runOnUiThread(activity, () -> Util.toast(activity, "下载失败"));
+                    return;
+                }
+                runOnUiThread(activity, () -> installApk(activity, apk));
+            } catch (Exception e) {
+                Log.e(TAG, "download failed", e);
+                runOnUiThread(activity, () -> Util.toast(activity, "下载失败：" + e.getMessage()));
+            }
+        }, "apk-download").start();
+    }
+
+    private static File downloadApk(Context ctx, String url, String tag) throws IOException {
+        // 使用应用内部存储，无需 WRITE_EXTERNAL_STORAGE 权限
+        File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (dir == null) dir = ctx.getCacheDir();
+        if (!dir.exists()) dir.mkdirs();
+        File apk = new File(dir, "TVlive-" + tag + ".apk");
+        if (apk.exists() && apk.length() > 1024 * 1024) return apk; // 已下载过
+
+        OkHttpClient client = new OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build();
+        // GitHub API URL 可能需要走代理
+        String realUrl = tryUnproxy(url);
+        Request req = new Request.Builder().url(realUrl)
+                .header("User-Agent", Net.UA)
+                .build();
+        try (Response resp = client.newCall(req).execute()) {
+            if (!resp.isSuccessful()) throw new IOException("HTTP " + resp.code());
+            ResponseBody body = resp.body();
+            if (body == null) throw new IOException("empty body");
+            try (InputStream in = body.byteStream();
+                 OutputStream out = new FileOutputStream(apk)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+        }
+        return apk;
+    }
+
+    private static void installApk(Activity activity, File apk) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (!activity.getPackageManager().canRequestPackageInstalls()) {
+                // 跳转到"允许安装未知应用"设置页
+                Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                intent.setData(Uri.parse("package:" + activity.getPackageName()));
+                activity.startActivity(intent);
+                Util.toast(activity, "请允许安装，然后重新点击下载");
+                return;
+            }
+        }
+
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Uri apkUri;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            apkUri = FileProvider.getUriForFile(activity, FILE_PROVIDER_AUTH, apk);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } else {
+            apkUri = Uri.fromFile(apk);
+        }
+        intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+        activity.startActivity(intent);
+    }
+
+    private static String findApkUrl(JSONObject release) {
+        JSONArray assets = release.optJSONArray("assets");
+        if (assets == null) return null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject a = assets.optJSONObject(i);
+            if (a == null) continue;
+            String name = a.optString("name", "");
+            if (name.endsWith(".apk")) {
+                return a.optString("browser_download_url", "");
+            }
+        }
+        // 兜底：取第一个 asset
+        if (assets.length() > 0) {
+            JSONObject a = assets.optJSONObject(0);
+            return a == null ? null : a.optString("browser_download_url", "");
+        }
+        return null;
+    }
+
+    private static JSONObject fetchLatest() {
+        try {
+            // 用 gh-proxy 镜像加速 GitHub API
+            String url = "https://gh-proxy.com/" + GITHUB_RELEASES;
+            String json = Net.getSmartQuick(url);
+            return new JSONObject(json);
+        } catch (Exception e) {
+            Log.w(TAG, "fetch latest failed via proxy: " + e.getMessage());
+            try {
+                String json = Net.get(GITHUB_RELEASES);
+                return new JSONObject(json);
+            } catch (Exception ex) {
+                Log.w(TAG, "fetch latest failed direct: " + ex.getMessage());
+                return null;
+            }
+        }
+    }
+
+    private static String tryUnproxy(String url) {
+        if (url.startsWith("https://github.com/")) return url;
+        if (url.contains("github.com/")) {
+            // 去掉 gh-proxy 前缀
+            int idx = url.indexOf("github.com/");
+            if (idx >= 0) return url.substring(idx);
+        }
+        return url;
+    }
+
+    /** 从类似 "v1.0.19" 或 "1.0.19" 中提取第三段（run number）。 */
+    private static int parseRunNumber(String version) {
+        if (version == null) return 0;
+        String v = version.replace("v", "").trim();
+        String[] parts = v.split("\\.");
+        if (parts.length >= 3) {
+            try { return Integer.parseInt(parts[2]); } catch (Exception ignored) {}
+        }
+        return 0;
+    }
+
+    private static String currentVersion(Context ctx) {
+        try {
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            return pi.versionName == null ? "" : pi.versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "";
+        }
+    }
+
+    private static void runOnUiThread(Activity activity, Runnable r) {
+        if (activity == null) return;
+        activity.runOnUiThread(r);
+    }
+}

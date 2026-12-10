@@ -2,12 +2,16 @@ package com.maoge.tv;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
 public class MainActivity extends AppCompatActivity {
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -22,6 +26,11 @@ public class MainActivity extends AppCompatActivity {
         }
         version.setText("v" + (vn == null ? "" : vn));
 
+        // 开机条幅：自用软件，禁止传播（显示 5 秒）
+        View banner = findViewById(R.id.banner);
+        banner.setVisibility(View.VISIBLE);
+        handler.postDelayed(() -> banner.setVisibility(View.GONE), 5000);
+
         View live = findViewById(R.id.cardLive);
         View vod = findViewById(R.id.cardVod);
         View settings = findViewById(R.id.btnSettings);
@@ -34,6 +43,15 @@ public class MainActivity extends AppCompatActivity {
         addFocusScale(vod);
         addFocusScale(settings);
         live.requestFocus();
+
+        // 启动时检查更新（不阻塞 UI）
+        AppUpdate.check(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        handler.removeCallbacksAndMessages(null);
     }
 
     private void addFocusScale(View v) {
