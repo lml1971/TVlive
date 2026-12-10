@@ -11,7 +11,7 @@
 - 直播源分为三类，互不混合，在直播界面「直播源」里分别选择：
   - **内置直播源**：内置 tv.txt + 自定义追加
   - **配置直播源**：点播配置里的 `lives`（外链 TXT/M3U、PHP 接口、PY/JS 脚本）
-  - **脚本直播源**：设置里填写的 JS / PY 直播脚本
+  - **脚本直播源**：设置里填写的 JS / PY 直播脚本；服务端型脚本（如 ysp-live）会在 App 内启动本地服务并读取 `/all.m3u`，nanoTV 插件型 JS 会自动改用同目录同版本 `.py`
 - 自动识别 TXT / M3U / 单条 MP4、M3U8 源
 - 支持自定义直播脚本（JS / PY）：脚本返回 TXT/M3U 文本或频道 JSON
 - 节目分组 → 组内频道，频道同名多线路自动合并
@@ -79,6 +79,7 @@ app/src/main/java/com/maoge/tv/
   SettingsActivity.java    自定义接口（内置地址隐藏）
   LiveParser/Repository    直播源解析 / 三源加载
   ConfigLives.java         解析点播配置里的 lives（外链 + 脚本）
+  ServerLive.java          服务端型直播脚本（App 内本地服务 + /all.m3u）
   VodCatalog/CmsApi/CmsParser  TVBox 配置聚合 + CMS 接口
   SpiderHub.java           各类点播接口统一调度
   DrpySpider.java          drpy 规则引擎

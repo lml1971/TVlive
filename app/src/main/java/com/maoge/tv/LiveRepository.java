@@ -77,17 +77,29 @@ public final class LiveRepository {
         return all.isEmpty() ? "点播配置里没有可用的直播源" : null;
     }
 
-    /** 设置里填写的 JS / PY 直播脚本。 */
+    /** 设置里填写的 JS / PY 直播脚本，函数式取不到时再按本地服务脚本启动。 */
     private static String loadScript(Context app, List<LiveGroup> all) {
         String script = Prefs.liveScript(app);
         if (script == null || script.isEmpty()) return "未配置直播脚本，请到设置里填写";
+        String firstError = null;
         try {
             String text = LiveScript.fetch(app, script);
             if (text != null && !text.trim().isEmpty()) {
                 merge(all, LiveParser.parse(text, script));
             }
         } catch (Exception e) {
-            return "直播脚本 " + rootMessage(e);
+            firstError = rootMessage(e);
+        }
+        if (!all.isEmpty()) return null;
+
+        try {
+            String text = ServerLive.fetch(app, script);
+            if (text != null && !text.trim().isEmpty()) {
+                merge(all, LiveParser.parse(text, script));
+            }
+        } catch (Exception e) {
+            String second = "本地服务 " + rootMessage(e);
+            return firstError == null ? second : firstError + "；" + second;
         }
         return all.isEmpty() ? "直播脚本没有返回频道" : null;
     }

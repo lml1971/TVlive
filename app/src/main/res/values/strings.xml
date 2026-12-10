@@ -25,7 +25,7 @@
     <string name="extra_live">追加直播源（每行一个）</string>
     <string name="extra_vod">追加点播配置（每行一个）</string>
     <string name="live_script">直播脚本（JS / PY，可选）</string>
-    <string name="live_script_hint">粘贴 .js 或 .py 脚本地址，脚本返回直播源文本或频道 JSON；留空不启用</string>
+    <string name="live_script_hint">支持 JS/PY：函数式脚本返回直播源或频道 JSON；服务端型脚本（如 ysp-live）会在本地启动服务并读取 /all.m3u；nanoTV 插件会自动改用同目录 .py。留空不启用</string>
     <string name="vod_memory_hint">已按线路缓存源列表：开机直接读取，只有切换线路或点刷新时才重新扫描</string>
     <string name="save">保存</string>
     <string name="restore_builtin">恢复内置源</string>
