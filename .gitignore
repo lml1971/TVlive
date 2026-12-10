@@ -6,3 +6,4 @@
 /app/build/
 .DS_Store
 !gradle/wrapper/gradle-wrapper.jar
+.uploads/
