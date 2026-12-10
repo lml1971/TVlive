@@ -138,7 +138,7 @@ public final class VodCatalog {
     private static List<Line> fetchLines(Context app) throws Exception {
         List<Line> out = new ArrayList<>();
         String text = Net.getSmart(Prefs.vodUrl(app));
-        JSONObject root = new JSONObject(JsonUtil.clean(text));
+        JSONObject root = new JSONObject(JsonUtil.unpack(text));
         JSONArray urls = root.optJSONArray("urls");
         if (urls != null) {
             for (int i = 0; i < urls.length(); i++) {
@@ -291,7 +291,7 @@ public final class VodCatalog {
     private static List<VodSite> parseConfig(String text, Line line) {
         List<VodSite> out = new ArrayList<>();
         try {
-            JSONObject root = new JSONObject(JsonUtil.clean(text));
+            JSONObject root = new JSONObject(JsonUtil.unpack(text));
             String spiderRaw = JsonUtil.optString(root, "spider");
             String spiderUrl = "";
             String spiderMd5 = "";

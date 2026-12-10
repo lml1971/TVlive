@@ -154,7 +154,7 @@ public final class LiveScript {
         if (t.isEmpty()) return "";
         try {
             if (t.startsWith("{")) {
-                JSONObject root = new JSONObject(JsonUtil.clean(t));
+                JSONObject root = new JSONObject(JsonUtil.unpack(t));
                 StringBuilder sb = new StringBuilder();
                 JSONArray lives = root.optJSONArray("lives");
                 if (lives != null) {
@@ -174,7 +174,7 @@ public final class LiveScript {
             }
             if (t.startsWith("[")) {
                 StringBuilder sb = new StringBuilder();
-                appendFlat(sb, new JSONArray(JsonUtil.clean(t)));
+                appendFlat(sb, new JSONArray(JsonUtil.unpack(t)));
                 String out = sb.toString().trim();
                 return out.isEmpty() ? t : out;
             }
