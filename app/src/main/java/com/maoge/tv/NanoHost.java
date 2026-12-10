@@ -522,6 +522,28 @@ public final class NanoHost {
         }
 
         @JavascriptInterface
+        public void httpAsync(final String id, final String json) {
+            // 立即返回（不冻结主线程），OkHttp 在后台线程执行，结果经 evaluateJavascript 异步回送 JS Promise。
+            new Thread(() -> {
+                String result;
+                try {
+                    result = http(json);
+                } catch (Exception e) {
+                    String m = e.getMessage() == null ? "http error" : e.getMessage().replace("\"", "'");
+                    result = "{\"error\":\"" + m + "\"}";
+                }
+                final String payload = result;
+                main.post(() -> {
+                    WebView w = webView;
+                    if (w != null) {
+                        w.evaluateJavascript("window.__nanoHttpDone(" + JSONObject.quote(id)
+                                + "," + JSONObject.quote(payload) + ")", null);
+                    }
+                });
+            }, "nano-http").start();
+        }
+
+        @JavascriptInterface
         public String http(String json) {
             JSONObject out = new JSONObject();
             try {
@@ -831,12 +853,34 @@ public final class NanoHost {
             });
         } catch (e) {}
     };
+    var __httpSeq = 0;
+    var __httpCbs = {};
+    // 异步网络桥：返回 Promise，底层走 __nb.httpAsync（后台线程 OkHttp），主线程不再同步冻结。
     function httpRequest(o) {
         o = o || {};
-        var r = JSON.parse(__nb.http(JSON.stringify(o)));
-        if (r && r.error) throw new Error(r.error);
-        return r;
+        return new Promise(function (resolve, reject) {
+            var id = 'h' + (++__httpSeq);
+            __httpCbs[id] = { resolve: resolve, reject: reject };
+            try {
+                __nb.httpAsync(id, JSON.stringify(o));
+            } catch (e) {
+                delete __httpCbs[id];
+                reject(e);
+            }
+        });
     }
+    window.__nanoHttpDone = function (id, resultJson) {
+        var cb = __httpCbs[id];
+        delete __httpCbs[id];
+        if (!cb) return;
+        try {
+            var r = JSON.parse(resultJson || '{}');
+            if (r && r.error) cb.reject(new Error(r.error));
+            else cb.resolve(r);
+        } catch (e) {
+            cb.reject(e);
+        }
+    };
     function storageGet(k) {
         var v = __nb.storageGet(String(k));
         if (!v) return null;
