@@ -47,6 +47,15 @@ public final class LiveScript {
         return runJs(c, url);
     }
 
+    /** 配置 lives 的脚本接口：init(ext) + liveContent(url)。 */
+    public static String fetchApi(Context c, String api, String ext, String url) throws Exception {
+        final String u = api == null ? "" : api.trim();
+        if (u.isEmpty()) return "";
+        String low = u.toLowerCase();
+        if (low.contains(".py")) return runPythonApi(c, u, ext, url);
+        return runJsApi(c, u, ext, url);
+    }
+
     // ---------------- JS ----------------
 
     private static String runJs(Context ctx, String url) throws Exception {
@@ -94,6 +103,96 @@ public final class LiveScript {
         }
     }
 
+    private static String runJsApi(Context ctx, String url, String ext, String arg) throws Exception {
+        final String code = com.maoge.tv.Net.getSmart(url);
+        Future<String> f = EXEC.submit(() -> {
+            org.mozilla.javascript.Context cx = org.mozilla.javascript.Context.enter();
+            try {
+                cx.setOptimizationLevel(-1);
+                cx.setLanguageVersion(org.mozilla.javascript.Context.VERSION_ES6);
+                Scriptable scope = cx.initStandardObjects();
+                ScriptableObject.putProperty(scope, "__net",
+                        org.mozilla.javascript.Context.javaToJS(new Net(), scope));
+                String prelude = "function req(u){return __net.req(u);}"
+                        + "function get(u){return __net.req(u);}"
+                        + "function md5(s){return __net.md5(s);}"
+                        + "function base64(s){return __net.base64(s);}"
+                        + "function joinUrl(a,b){return __net.joinUrl(a,b);}"
+                        + "function log(s){__net.log(String(s));}";
+                cx.evaluateString(scope, prelude, "prelude", 1, null);
+                cx.evaluateString(scope, code, "live-api", 1, null);
+
+                Object initFn = scope.get("init", scope);
+                if (initFn instanceof Function) {
+                    try {
+                        ((Function) initFn).call(cx, scope, scope, new Object[]{extArg(cx, scope, ext)});
+                    } catch (Exception e) {
+                        Log.w(TAG, "init failed: " + e);
+                    }
+                }
+                Object out = callWithArg(cx, scope, new String[]{
+                        "liveContent", "getLive", "live", "getLives", "getChannels", "channels"}, arg);
+                return toText(cx, scope, out);
+            } finally {
+                org.mozilla.javascript.Context.exit();
+            }
+        });
+        try {
+            String raw = f.get(40, TimeUnit.SECONDS);
+            return normalize(raw);
+        } catch (Exception e) {
+            f.cancel(true);
+            throw new Exception("直播脚本执行失败：" + rootMessage(e));
+        }
+    }
+
+    private static Object extArg(org.mozilla.javascript.Context cx, Scriptable scope, String ext) {
+        if (ext == null || ext.trim().isEmpty()) return "";
+        try {
+            return NativeJSON.parse(cx, scope, ext, null);
+        } catch (Exception e) {
+            return ext;
+        }
+    }
+
+    private static Object callWithArg(org.mozilla.javascript.Context cx, Scriptable scope,
+                                      String[] names, String arg) {
+        Object spiderObj = scope.get("spider", scope);
+        for (String name : names) {
+            Object fn = scope.get(name, scope);
+            if (fn instanceof Function) {
+                Object r = tryCall(cx, scope, scope, (Function) fn, arg);
+                if (r != null) return r;
+            }
+            if (spiderObj instanceof Scriptable) {
+                Scriptable sp = (Scriptable) spiderObj;
+                Object m = sp.get(name, sp);
+                if (m instanceof Function) {
+                    Object r = tryCall(cx, sp, sp, (Function) m, arg);
+                    if (r != null) return r;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Object tryCall(org.mozilla.javascript.Context cx, Scriptable thisObj, Scriptable scope,
+                                  Function fn, String arg) {
+        try {
+            Object r = fn.call(cx, scope, thisObj, new Object[]{arg == null ? "" : arg});
+            if (r != null && !String.valueOf(r).isEmpty()) return r;
+        } catch (Exception e) {
+            Log.w(TAG, "call with arg failed: " + e);
+        }
+        try {
+            Object r = fn.call(cx, scope, thisObj, new Object[0]);
+            if (r != null && !String.valueOf(r).isEmpty()) return r;
+        } catch (Exception e) {
+            Log.w(TAG, "call failed: " + e);
+        }
+        return null;
+    }
+
     private static Object callAny(org.mozilla.javascript.Context cx, Scriptable scope, String[] names) {
         for (String name : names) {
             Object fn = scope.get(name, scope);
@@ -137,6 +236,26 @@ public final class LiveScript {
         mod.callAttr("load", f.getAbsolutePath());
         for (String name : new String[]{"live", "getLive", "liveContent", "getChannels", "channels"}) {
             PyObject r = mod.callAttr("call", name);
+            if (r != null) {
+                String s = r.toString();
+                if (s != null && !s.isEmpty() && !"None".equals(s)) return normalize(s);
+            }
+        }
+        return "";
+    }
+
+    private static String runPythonApi(Context c, String url, String ext, String arg) throws Exception {
+        if (!PySpider.available()) throw new Exception("Python 运行时不可用");
+        String code = com.maoge.tv.Net.getSmart(url);
+        File f = new File(c.getFilesDir(), "liveapi_" + Util.md5(url) + ".py");
+        try (FileOutputStream fos = new FileOutputStream(f)) {
+            fos.write(code.getBytes(StandardCharsets.UTF_8));
+        }
+        PyObject mod = Python.getInstance().getModule("livespider");
+        mod.callAttr("load", f.getAbsolutePath());
+        mod.callAttr("init", ext == null ? "" : ext);
+        for (String name : new String[]{"liveContent", "getLive", "live", "getLives", "getChannels", "channels"}) {
+            PyObject r = mod.callAttr("call_args", name, arg == null ? "" : arg);
             if (r != null) {
                 String s = r.toString();
                 if (s != null && !s.isEmpty() && !"None".equals(s)) return normalize(s);

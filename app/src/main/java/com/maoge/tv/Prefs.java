@@ -10,8 +10,12 @@ public final class Prefs {
 
     public static final String DEFAULT_LIVE =
             "https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/tv.txt";
-    public static final String DEFAULT_VOD =
-            "https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/maoge.txt";
+    public static final String DEFAULT_VOD = "https://lml1971.ccwu.cc/";
+
+    // 直播源模式：内置 / 点播配置里的 lives / JS-PY 脚本
+    public static final String LIVE_MODE_BUILTIN = "builtin";
+    public static final String LIVE_MODE_CONFIG = "config";
+    public static final String LIVE_MODE_SCRIPT = "script";
 
     private static final String NAME = "maoge_tv";
 
@@ -109,6 +113,24 @@ public final class Prefs {
 
     public static void setLiveScript(Context c, String v) {
         sp(c).edit().putString("live_script", v == null ? "" : v.trim()).apply();
+    }
+
+    public static String liveMode(Context c) {
+        String v = sp(c).getString("live_mode", LIVE_MODE_BUILTIN);
+        if (LIVE_MODE_CONFIG.equals(v) || LIVE_MODE_SCRIPT.equals(v) || LIVE_MODE_BUILTIN.equals(v)) {
+            return v;
+        }
+        return LIVE_MODE_BUILTIN;
+    }
+
+    public static void setLiveMode(Context c, String v) {
+        sp(c).edit().putString("live_mode", v == null ? LIVE_MODE_BUILTIN : v).apply();
+    }
+
+    public static String liveModeLabel(String mode) {
+        if (LIVE_MODE_CONFIG.equals(mode)) return "配置直播";
+        if (LIVE_MODE_SCRIPT.equals(mode)) return "脚本直播";
+        return "内置直播";
     }
 
     // ---- 当日失效源记忆，避免每次开机都先撞一遍 ----

@@ -8,8 +8,12 @@
 ## 功能
 
 ### 直播
+- 直播源分为三类，互不混合，在直播界面「直播源」里分别选择：
+  - **内置直播源**：内置 tv.txt + 自定义追加
+  - **配置直播源**：点播配置里的 `lives`（外链 TXT/M3U、PHP 接口、PY/JS 脚本）
+  - **脚本直播源**：设置里填写的 JS / PY 直播脚本
 - 自动识别 TXT / M3U / 单条 MP4、M3U8 源
-- 支持自定义直播脚本（JS / PY）：脚本返回 TXT/M3U 文本或频道 JSON，可只写脚本不填直播源
+- 支持自定义直播脚本（JS / PY）：脚本返回 TXT/M3U 文本或频道 JSON
 - 节目分组 → 组内频道，频道同名多线路自动合并
 - 遥控器：上下换台，左右换源，OK 频道列表，菜单重新加载，数字键直接跳台
 - 手机：上下滑换台，左右滑换源，轻点呼出列表，双击切换画面比例
@@ -42,6 +46,7 @@
 | 换台 | 上 / 下（或 CH+/-） | 上下滑动 |
 | 换源 | 左 / 右 | 左右滑动 |
 | 频道列表 | OK / 信息键 | 轻点画面 |
+| 切换直播源 | 直播列表下方「直播源」 | 「直播源」按钮 |
 | 重新加载直播源 | 菜单键 | 频道列表内操作 |
 | 数字跳台 | 数字键（约 1.6 秒后跳转） | — |
 | 画面比例 | 直播列表下方「画面」 | 双击画面 |
@@ -72,7 +77,8 @@ app/src/main/java/com/maoge/tv/
   VodDetailActivity.java   详情与选集
   PlayerActivity.java      点播播放器（控制栏自动隐藏 / 清晰度）
   SettingsActivity.java    自定义接口（内置地址隐藏）
-  LiveParser/Repository    直播源解析
+  LiveParser/Repository    直播源解析 / 三源加载
+  ConfigLives.java         解析点播配置里的 lives（外链 + 脚本）
   VodCatalog/CmsApi/CmsParser  TVBox 配置聚合 + CMS 接口
   SpiderHub.java           各类点播接口统一调度
   DrpySpider.java          drpy 规则引擎

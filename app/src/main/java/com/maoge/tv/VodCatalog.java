@@ -155,7 +155,7 @@ public final class VodCatalog {
             }
         }
         if (out.isEmpty() && (root.has("sites") || root.has("lives"))) {
-            out.add(new Line("自定义点播", Prefs.vodUrl(app)));
+            out.add(new Line("内置点播", Prefs.vodUrl(app)));
         }
         int idx = 1;
         for (String line : Prefs.extraVods(app)) {

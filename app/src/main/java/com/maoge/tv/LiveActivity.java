@@ -1,5 +1,6 @@
 package com.maoge.tv;
 
+import androidx.appcompat.app.AlertDialog;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -76,6 +77,7 @@ public class LiveActivity extends AppCompatActivity {
     private boolean overlayVisible = false;
     private boolean loaded = false;
     private int resizeMode = 0;
+    private String currentMode = Prefs.LIVE_MODE_BUILTIN;
 
     private GroupAdapter groupAdapter;
     private ChannelAdapter channelAdapter;
@@ -131,6 +133,7 @@ public class LiveActivity extends AppCompatActivity {
         playerView.setClickable(true);
 
         findViewById(R.id.btnRetry).setOnClickListener(v -> retryAll());
+        findViewById(R.id.btnMode).setOnClickListener(v -> showModeDialog());
         findViewById(R.id.btnList).setOnClickListener(v -> showOverlay());
         findViewById(R.id.btnSource).setOnClickListener(v -> switchSource(1));
         findViewById(R.id.btnScreen).setOnClickListener(v -> toggleResize());
@@ -178,19 +181,30 @@ public class LiveActivity extends AppCompatActivity {
         overlay.setOnClickListener(v -> hideOverlay());
 
         root.requestFocus();
+        currentMode = Prefs.liveMode(this);
         loadSource(false);
         handler.post(tick);
     }
 
     private void loadSource(boolean keep) {
+        loadSource(keep, currentMode, false);
+    }
+
+    private void loadSource(boolean keep, String mode, boolean fallback) {
         final int seq = ++loadSeq;
         if (!keep) {
             loadingBox.setVisibility(View.VISIBLE);
-            loadingText.setText("正在加载直播源…");
+            loadingText.setText("正在加载" + Prefs.liveModeLabel(mode) + "源…");
         }
         errorBox.setVisibility(View.GONE);
-        LiveRepository.load(this, (result, error) -> runOnUiThread(() -> {
+        LiveRepository.load(this, mode, (result, error) -> runOnUiThread(() -> {
             if (seq != loadSeq) return;
+            if ((result == null || result.isEmpty())
+                    && Prefs.LIVE_MODE_CONFIG.equals(mode) && !fallback) {
+                Util.toast(this, "配置直播源不可用，已切回内置直播源");
+                loadSource(keep, Prefs.LIVE_MODE_BUILTIN, true);
+                return;
+            }
             loadingBox.setVisibility(View.GONE);
             if (result == null || result.isEmpty()) {
                 showError("直播源加载失败\n" + (error == null ? "" : error));
@@ -509,6 +523,35 @@ public class LiveActivity extends AppCompatActivity {
         }
     }
 
+    private void showModeDialog() {
+        if (overlayVisible) hideOverlay();
+        final String[] modes = {
+                Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG, Prefs.LIVE_MODE_SCRIPT};
+        final String[] labels = {"内置直播源", "配置直播源", "脚本直播源（JS/PY）"};
+        int checked = 0;
+        for (int i = 0; i < modes.length; i++) {
+            if (modes[i].equals(currentMode)) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("选择直播源")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    d.dismiss();
+                    String mode = modes[which];
+                    if (mode.equals(currentMode)) return;
+                    if (Prefs.LIVE_MODE_SCRIPT.equals(mode) && Prefs.liveScript(this).isEmpty()) {
+                        Util.toast(this, "未配置直播脚本，请先到设置里填写");
+                        return;
+                    }
+                    currentMode = mode;
+                    Prefs.setLiveMode(this, mode);
+                    failedChannels.clear();
+                    failedUrls.clear();
+                    loadSource(false);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void showError(String msg) {
         hideOverlay();
         releasePlayerOnly();
@@ -541,7 +584,7 @@ public class LiveActivity extends AppCompatActivity {
         String extra = current.urls.size() > 1
                 ? " · 线路 " + (sourceIndex + 1) + "/" + current.urls.size()
                 : "";
-        tvMeta.setText(current.group + extra);
+        tvMeta.setText(current.group + extra + " · " + Prefs.liveModeLabel(currentMode));
         tvClock.setText(Util.time());
         if (overlayVisible) updateGroupTitle();
     }
@@ -659,7 +702,7 @@ public class LiveActivity extends AppCompatActivity {
                 else showOverlay();
                 return true;
             case KeyEvent.KEYCODE_MENU:
-                Util.toast(this, "重新加载直播源");
+                Util.toast(this, "重新加载" + Prefs.liveModeLabel(currentMode));
                 loadSource(true);
                 return true;
             case KeyEvent.KEYCODE_INFO:

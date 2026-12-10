@@ -6,6 +6,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
+/**
+ * 直播源仓库：内置、点播配置 lives、JS/PY 脚本三种来源互斥加载，不再混合。
+ */
 public final class LiveRepository {
 
     public interface Callback {
@@ -16,48 +19,80 @@ public final class LiveRepository {
     }
 
     public static void load(Context context, Callback cb) {
-        Context app = context.getApplicationContext();
+        load(context, Prefs.liveMode(context), cb);
+    }
+
+    public static void load(Context context, String mode, Callback cb) {
+        final Context app = context.getApplicationContext();
+        final String m = (mode == null || mode.isEmpty()) ? Prefs.LIVE_MODE_BUILTIN : mode;
         new Thread(() -> {
             List<LiveGroup> all = new ArrayList<>();
-            StringBuilder err = new StringBuilder();
-
-            String script = Prefs.liveScript(app);
-            if (script != null && !script.isEmpty()) {
-                try {
-                    String text = LiveScript.fetch(app, script);
-                    if (text != null && !text.trim().isEmpty()) {
-                        merge(all, LiveParser.parse(text, script));
-                    }
-                } catch (Exception e) {
-                    if (err.length() > 0) err.append("；");
-                    err.append("直播脚本 ").append(e.getMessage());
+            String error = null;
+            try {
+                if (Prefs.LIVE_MODE_CONFIG.equals(m)) {
+                    error = loadConfig(app, all);
+                } else if (Prefs.LIVE_MODE_SCRIPT.equals(m)) {
+                    error = loadScript(app, all);
+                } else {
+                    error = loadBuiltin(app, all);
                 }
-            }
-
-            List<String> urls = new ArrayList<>();
-            urls.add(Prefs.liveUrl(app));
-            urls.addAll(Prefs.extraLives(app));
-
-            for (String url : urls) {
-                if (url == null || url.trim().isEmpty()) continue;
-                try {
-                    String text = Net.getSmart(url.trim());
-                    List<LiveGroup> parsed = LiveParser.parse(text, url.trim());
-                    merge(all, parsed);
-                } catch (Exception e) {
-                    if (err.length() > 0) err.append("；");
-                    err.append(e.getClass().getSimpleName()).append(": ").append(e.getMessage());
-                }
+            } catch (Exception e) {
+                error = rootMessage(e);
             }
             if (all.isEmpty()) {
-                cb.onResult(all, err.length() == 0 ? "直播源为空" : err.toString());
+                cb.onResult(all, error == null ? "直播源为空" : error);
             } else {
                 cb.onResult(all, null);
             }
         }, "live-loader").start();
     }
 
-    private static void merge(List<LiveGroup> all, List<LiveGroup> parsed) {
+    /** 内置直播源：内置 tv.txt + 自定义追加。 */
+    private static String loadBuiltin(Context app, List<LiveGroup> all) {
+        StringBuilder err = new StringBuilder();
+        List<String> urls = new ArrayList<>();
+        urls.add(Prefs.liveUrl(app));
+        urls.addAll(Prefs.extraLives(app));
+        for (String url : urls) {
+            if (url == null || url.trim().isEmpty()) continue;
+            try {
+                String text = Net.getSmart(url.trim());
+                merge(all, LiveParser.parse(text, url.trim()));
+            } catch (Exception e) {
+                if (err.length() > 0) err.append("；");
+                err.append(e.getClass().getSimpleName()).append(": ").append(e.getMessage());
+            }
+        }
+        return err.length() == 0 ? null : err.toString();
+    }
+
+    /** 点播配置里 lives 提供的直播源。 */
+    private static String loadConfig(Context app, List<LiveGroup> all) {
+        try {
+            String text = Net.getSmart(Prefs.vodUrl(app));
+            merge(all, ConfigLives.parse(app, text));
+        } catch (Exception e) {
+            return "配置直播加载失败：" + rootMessage(e);
+        }
+        return all.isEmpty() ? "点播配置里没有可用的直播源" : null;
+    }
+
+    /** 设置里填写的 JS / PY 直播脚本。 */
+    private static String loadScript(Context app, List<LiveGroup> all) {
+        String script = Prefs.liveScript(app);
+        if (script == null || script.isEmpty()) return "未配置直播脚本，请到设置里填写";
+        try {
+            String text = LiveScript.fetch(app, script);
+            if (text != null && !text.trim().isEmpty()) {
+                merge(all, LiveParser.parse(text, script));
+            }
+        } catch (Exception e) {
+            return "直播脚本 " + rootMessage(e);
+        }
+        return all.isEmpty() ? "直播脚本没有返回频道" : null;
+    }
+
+    static void merge(List<LiveGroup> all, List<LiveGroup> parsed) {
         if (parsed == null) return;
         LinkedHashMap<String, LiveGroup> map = new LinkedHashMap<>();
         for (LiveGroup g : all) map.put(g.name, g);
@@ -84,5 +119,11 @@ public final class LiveRepository {
                 }
             }
         }
+    }
+
+    private static String rootMessage(Throwable e) {
+        Throwable t = e;
+        while (t.getCause() != null) t = t.getCause();
+        return t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
     }
 }

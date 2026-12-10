@@ -30,5 +30,5 @@
     <string name="save">保存</string>
     <string name="restore_builtin">恢复内置源</string>
     <string name="clear_cache">清空缓存</string>
-    <string name="about_text">茂哥影视 1.0\n\n内置直播与 TVBox 点播聚合（地址已隐藏）。\n直播支持 TXT / M3U / MP4；点播支持 CMS、JS、DRPY、PY、JAR、CSP 专用接口。\n\n遥控器：上下换台，左右换源，OK 打开列表，菜单重新加载。\n手机：上下滑动换台，左右滑动换源，轻点呼出列表。\n点播：先选线路（配置），再选源（站点）；播放中可按清晰度切换线路。</string>
+    <string name="about_text">茂哥影视 1.0\n\n内置直播与 TVBox 点播聚合（地址已隐藏）。\n直播源分为内置、配置、脚本三类，可在直播界面“直播源”里分别选择。\n直播支持 TXT / M3U / MP4；点播支持 CMS、JS、DRPY、PY、JAR、CSP 专用接口。\n\n遥控器：上下换台，左右换源，OK 打开列表，菜单重新加载。\n手机：上下滑动换台，左右滑动换源，轻点呼出列表。\n点播：先选线路（配置），再选源（站点）；播放中可按清晰度切换线路。</string>
 </resources>
