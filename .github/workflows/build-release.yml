@@ -22,6 +22,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: 安装 Python 3.11（Chaquopy 构建）
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - name: 配置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v4
 
@@ -61,11 +66,14 @@ jobs:
           body: |
             ## 茂哥影视 v1.0.${{ github.run_number }}
 
-            直播 + 点播电视/手机播放器，无原生 so，32 位电视盒子可安装（Android 5.0+）。
+            直播 + 点播电视/手机播放器，支持 32 位（armeabi-v7a / x86）与 64 位设备，Android 5.0+。
 
-            ### 内置源
-            - 直播：`tv.txt`（TXT / M3U / MP4 自动识别）
-            - 点播：`maoge.txt`（TVBox 配置聚合，CMS 接口自动汇集）
+            ### 本版更新
+            - 新增 csp_ / jar / drpy 专用接口支持（自动加载配置自带 spider jar）
+            - 内置 Python 爬虫运行时（Chaquopy），支持 py 接口
+            - 点播改为「线路 → 源」两级选择，不再聚合搜索
+            - 隐藏内置接口地址（界面与文档）
+            - 播放器控制栏自动隐藏，新增清晰度 / 线路切换与画面比例选项
 
             ### 操作
             - 遥控器：上下换台，左右换源，OK 频道列表，菜单重新加载

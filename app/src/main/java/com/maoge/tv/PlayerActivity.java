@@ -1,6 +1,9 @@
 package com.maoge.tv;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -9,6 +12,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -20,6 +24,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class PlayerActivity extends AppCompatActivity {
 
@@ -37,6 +43,21 @@ public class PlayerActivity extends AppCompatActivity {
     private TextView tvTitle;
     private TextView tvEpisode;
     private RecyclerView rvEpisodes;
+    private View topBar;
+    private View bottomBar;
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService resolver = Executors.newSingleThreadExecutor();
+    private int resolveSeq = 0;
+    private final Runnable hideControls = () -> {
+        if (errorBox.getVisibility() == View.VISIBLE) return;
+        topBar.animate().alpha(0f).setDuration(200).withEndAction(() -> {
+            if (topBar != null) topBar.setVisibility(View.GONE);
+        }).start();
+        bottomBar.animate().alpha(0f).setDuration(200).withEndAction(() -> {
+            if (bottomBar != null) bottomBar.setVisibility(View.GONE);
+        }).start();
+    };
 
     private final List<VodDetail.Episode> episodes = new ArrayList<>();
     private EpisodeAdapter adapter;
@@ -67,6 +88,8 @@ public class PlayerActivity extends AppCompatActivity {
         tvTitle = findViewById(R.id.tvTitle);
         tvEpisode = findViewById(R.id.tvEpisode);
         rvEpisodes = findViewById(R.id.rvEpisodes);
+        topBar = findViewById(R.id.topBar);
+        bottomBar = findViewById(R.id.bottomBar);
 
         adapter = new EpisodeAdapter();
         rvEpisodes.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
@@ -79,7 +102,14 @@ public class PlayerActivity extends AppCompatActivity {
         findViewById(R.id.btnPlayPause).setOnClickListener(v -> togglePlay());
         findViewById(R.id.btnRetry).setOnClickListener(v -> playCurrent());
         findViewById(R.id.btnScreen).setOnClickListener(v -> toggleResize());
-        playerView.setOnClickListener(v -> togglePlay());
+        findViewById(R.id.btnQuality).setOnClickListener(v -> showQuality());
+        playerView.setOnClickListener(v -> {
+            if (bottomBar.getVisibility() != View.VISIBLE) {
+                showControls();
+            } else {
+                togglePlay();
+            }
+        });
 
         VodDetail.VodSource src = detail.source(sourceIndex);
         if (src == null || src.episodes.isEmpty()) {
@@ -90,18 +120,97 @@ public class PlayerActivity extends AppCompatActivity {
         if (episodeIndex < 0 || episodeIndex >= src.episodes.size()) episodeIndex = 0;
         playCurrent();
         findViewById(R.id.btnPlayPause).requestFocus();
+        showControls();
+    }
+
+    private void showControls() {
+        if (topBar == null) return;
+        topBar.setVisibility(View.VISIBLE);
+        topBar.setAlpha(1f);
+        bottomBar.setVisibility(View.VISIBLE);
+        bottomBar.setAlpha(1f);
+        ui.removeCallbacks(hideControls);
+        ui.postDelayed(hideControls, 4500);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (bottomBar == null || bottomBar.getVisibility() != View.VISIBLE) {
+                showControls();
+                if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
+                        || event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        || event.getKeyCode() == KeyEvent.KEYCODE_SPACE) {
+                    return true;
+                }
+            } else {
+                ui.removeCallbacks(hideControls);
+                ui.postDelayed(hideControls, 4500);
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private void showQuality() {
+        if (detail == null || detail.sources.isEmpty()) {
+            Util.toast(this, "暂无可切换的清晰度/线路");
+            return;
+        }
+        String[] items = new String[detail.sources.size()];
+        for (int i = 0; i < items.length; i++) {
+            VodDetail.VodSource s = detail.sources.get(i);
+            items[i] = s.name + "  ·  " + s.episodes.size() + " 集";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("清晰度 / 线路")
+                .setItems(items, (d, which) -> {
+                    if (which == sourceIndex) return;
+                    sourceIndex = which;
+                    VodDetail.VodSource src = detail.source(sourceIndex);
+                    if (src != null && !src.episodes.isEmpty()
+                            && episodeIndex >= src.episodes.size()) {
+                        episodeIndex = src.episodes.size() - 1;
+                    }
+                    refreshEpisodes();
+                    playCurrent();
+                })
+                .setNeutralButton("画面比例", (d, w) -> showRatio())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showRatio() {
+        String[] items = {"自适应（原始比例）", "拉伸铺满", "裁剪铺满"};
+        new AlertDialog.Builder(this)
+                .setTitle("分辨率 / 画面比例")
+                .setItems(items, (d, which) -> {
+                    resizeMode = which;
+                    applyResize();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void applyResize() {
+        int mode = AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        String label = "原始比例";
+        if (resizeMode == 1) {
+            mode = AspectRatioFrameLayout.RESIZE_MODE_FILL;
+            label = "拉伸铺满";
+        } else if (resizeMode == 2) {
+            mode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
+            label = "裁剪铺满";
+        }
+        playerView.setResizeMode(mode);
+        Util.toast(this, "画面：" + label);
     }
 
     private void playCurrent() {
         VodDetail.VodSource src = detail.source(sourceIndex);
         if (src == null || src.episodes.isEmpty()) return;
         if (episodeIndex < 0 || episodeIndex >= src.episodes.size()) episodeIndex = 0;
-        VodDetail.Episode ep = src.episodes.get(episodeIndex);
-        playingRaw = ep.url;
-        Players.ParsedUrl p = Players.parse(ep.url);
-        String[] modes = Players.modes(p.url);
-        attemptMode = 0;
-        startPlayer(p, modes[0]);
+        final VodDetail.Episode ep = src.episodes.get(episodeIndex);
+        final String raw = ep.url;
 
         tvTitle.setText(detail.name);
         tvEpisode.setText(src.name + " · " + ep.name);
@@ -109,6 +218,31 @@ public class PlayerActivity extends AppCompatActivity {
         rvEpisodes.scrollToPosition(episodeIndex);
         VodSession.sourceIndex = sourceIndex;
         VodSession.episodeIndex = episodeIndex;
+        showControls();
+
+        final VodSite site = detail.site != null ? detail.site : VodSession.site;
+        if (site != null && site.isSpider()) {
+            final int seq = ++resolveSeq;
+            progress.setVisibility(View.VISIBLE);
+            errorBox.setVisibility(View.GONE);
+            resolver.execute(() -> {
+                String resolved = SpiderHub.play(site, src.name, raw);
+                runOnUiThread(() -> {
+                    if (seq != resolveSeq) return;
+                    startWith(resolved == null || resolved.isEmpty() ? raw : resolved);
+                });
+            });
+        } else {
+            startWith(raw);
+        }
+    }
+
+    private void startWith(String raw) {
+        playingRaw = raw;
+        Players.ParsedUrl p = Players.parse(raw);
+        String[] modes = Players.modes(p.url);
+        attemptMode = 0;
+        startPlayer(p, modes[0]);
     }
 
     private void startPlayer(Players.ParsedUrl p, String mime) {
@@ -194,17 +328,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void toggleResize() {
         resizeMode = (resizeMode + 1) % 3;
-        int mode = AspectRatioFrameLayout.RESIZE_MODE_FIT;
-        String label = "原始比例";
-        if (resizeMode == 1) {
-            mode = AspectRatioFrameLayout.RESIZE_MODE_FILL;
-            label = "拉伸铺满";
-        } else if (resizeMode == 2) {
-            mode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
-            label = "裁剪铺满";
-        }
-        playerView.setResizeMode(mode);
-        Util.toast(this, "画面：" + label);
+        applyResize();
     }
 
     private void releasePlayer() {
@@ -240,6 +364,9 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        resolveSeq++;
+        resolver.shutdownNow();
+        ui.removeCallbacksAndMessages(null);
         releasePlayer();
     }
 

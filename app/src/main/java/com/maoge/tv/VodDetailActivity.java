@@ -88,11 +88,6 @@ public class VodDetailActivity extends AppCompatActivity {
     }
 
     private void loadDetail() {
-        if (!site.isCms() && !site.isJs()) {
-            tvStatus.setText("该接口暂不支持详情");
-            tvDesc.setText("该站点是 Python 爬虫接口，需要 TVBox 的 Python 运行时，当前版本无法使用。");
-            return;
-        }
         executor.execute(() -> {
             VodDetail d = null;
             String err = null;
@@ -102,7 +97,7 @@ public class VodDetailActivity extends AppCompatActivity {
                     List<VodItem> found = CmsApi.search(site, item.name, 1);
                     if (!found.isEmpty()) id = found.get(0).id;
                 }
-                d = site.isCms() ? CmsApi.detail(site, id) : JsSpider.detail(site, item.id);
+                d = SpiderHub.detail(site, id);
             } catch (Exception e) {
                 err = e.getMessage();
             }

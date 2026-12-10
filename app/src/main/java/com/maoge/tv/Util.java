@@ -34,14 +34,18 @@ public final class Util {
     }
 
     public static String md5(String s) {
+        return md5(s == null ? new byte[0] : s.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static String md5(byte[] data) {
         try {
             MessageDigest md = MessageDigest.getInstance("MD5");
-            byte[] d = md.digest(s.getBytes(StandardCharsets.UTF_8));
+            byte[] d = md.digest(data == null ? new byte[0] : data);
             StringBuilder sb = new StringBuilder();
             for (byte b : d) sb.append(String.format(Locale.US, "%02x", b));
             return sb.toString();
         } catch (Exception e) {
-            return Integer.toHexString(s.hashCode());
+            return Integer.toHexString(data == null ? 0 : data.length);
         }
     }
 

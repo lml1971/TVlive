@@ -40,6 +40,16 @@ public final class Prefs {
         sp(c).edit().putString("vod_url", v).apply();
     }
 
+    public static String customLiveUrl(Context c) {
+        String v = sp(c).getString("live_url", "");
+        return v == null ? "" : v.trim();
+    }
+
+    public static String customVodUrl(Context c) {
+        String v = sp(c).getString("vod_url", "");
+        return v == null ? "" : v.trim();
+    }
+
     public static List<String> extraLives(Context c) {
         return lines(sp(c).getString("extra_lives", ""));
     }

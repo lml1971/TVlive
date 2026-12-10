@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.application'
+    id 'com.chaquo.python'
 }
 
 def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
@@ -17,6 +18,20 @@ android {
         versionCode appVersionCode
         versionName appVersionName
         resConfigs "zh", "en"
+        ndk {
+            abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+        }
+        python {
+            // 本地沙箱默认 python 过新（3.13+ 移除了 cgi），存在 3.11 时优先使用
+            def localPy = "/root/.pyenv/versions/3.11.17/bin/python3.11"
+            if (file(localPy).exists()) {
+                buildPython localPy
+            }
+            pip {
+                install "requests"
+                install "beautifulsoup4"
+            }
+        }
     }
 
     signingConfigs {
@@ -72,4 +87,5 @@ dependencies {
     implementation 'com.github.bumptech.glide:glide:4.16.0'
     implementation 'org.jsoup:jsoup:1.17.2'
     implementation 'org.mozilla:rhino:1.7.15'
+    implementation 'com.google.code.gson:gson:2.10.1'
 }

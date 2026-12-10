@@ -1,0 +1,101 @@
+package com.maoge.tv;
+
+import android.content.Context;
+
+import com.chaquo.python.PyObject;
+import com.chaquo.python.Python;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** 基于 Chaquopy 的内置 Python 爬虫运行时。 */
+public final class PySpider {
+
+    private static final Set<String> INITED = new HashSet<>();
+
+    private PySpider() {
+    }
+
+    public static boolean available() {
+        try {
+            return Python.getInstance() != null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static String home(VodSite site) throws Exception {
+        return call(site, "homeContent", true);
+    }
+
+    public static String category(VodSite site, String tid, int page) throws Exception {
+        return call(site, "categoryContent", tid == null ? "" : tid,
+                String.valueOf(Math.max(1, page)), true, new HashMap<String, String>());
+    }
+
+    public static String detail(VodSite site, String id) throws Exception {
+        List<String> ids = new ArrayList<>();
+        ids.add(id == null ? "" : id);
+        return call(site, "detailContent", ids);
+    }
+
+    public static String search(VodSite site, String word) throws Exception {
+        return call(site, "searchContent", word == null ? "" : word, false, "1");
+    }
+
+    public static String player(VodSite site, String flag, String id) throws Exception {
+        List<String> flags = new ArrayList<>();
+        return call(site, "playerContent", flag == null ? "" : flag,
+                id == null ? "" : id, flags);
+    }
+
+    private static String call(VodSite site, String method, Object... args) throws Exception {
+        Context ctx = App.ctx();
+        String path = ensureScript(ctx, site.api);
+        Python py = Python.getInstance();
+        PyObject mod = py.getModule("tvspider");
+        mod.callAttr("load", path);
+        if (INITED.add(site.key)) {
+            try {
+                mod.callAttr("call", "init", site.ext == null ? "" : site.ext);
+            } catch (Throwable ignored) {
+            }
+        }
+        Object[] all = new Object[args.length + 1];
+        all[0] = method;
+        for (int i = 0; i < args.length; i++) {
+            all[i + 1] = PyObject.fromJava(args[i]);
+        }
+        PyObject res = mod.callAttr("call", all);
+        return res == null ? "" : res.toString();
+    }
+
+    private static String ensureScript(Context ctx, String url) throws Exception {
+        if (url == null || !url.toLowerCase().startsWith("http")) {
+            throw new Exception("Python 脚本地址无效");
+        }
+        File dir = new File(ctx.getFilesDir(), "py");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        File f = new File(dir, Util.md5(url) + ".py");
+        if (!f.exists() || f.length() < 16) {
+            String code = Net.get(url);
+            if (code == null || code.trim().isEmpty()) throw new Exception("Python 脚本下载为空");
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                fos.write(code.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        return f.getAbsolutePath();
+    }
+
+    public static void clear() {
+        INITED.clear();
+    }
+}

@@ -168,6 +168,7 @@ public final class VodCatalog {
         synchronized (sites) {
             for (VodSite s : sites) {
                 String key = s.kind + "|" + s.api + "|" + s.ext;
+                if (s.isCsp() || s.isJar()) key += "|" + s.spiderJar + "|" + s.jar;
                 if (!dedup.containsKey(key)) dedup.put(key, s);
             }
         }
@@ -185,9 +186,12 @@ public final class VodCatalog {
 
     private static int kindOrder(VodSite s) {
         if (s.isCms()) return 0;
-        if (s.isJs()) return 1;
-        if (s.isPy()) return 2;
-        return 3;
+        if (s.isDrpy()) return 1;
+        if (s.isJs()) return 2;
+        if (s.isPy()) return 3;
+        if (s.isJar()) return 4;
+        if (s.isCsp()) return 5;
+        return 6;
     }
 
     static class Config {
@@ -245,6 +249,23 @@ public final class VodCatalog {
         List<VodSite> out = new ArrayList<>();
         try {
             JSONObject root = new JSONObject(JsonUtil.clean(text));
+            String spiderRaw = JsonUtil.optString(root, "spider");
+            String spiderUrl = "";
+            String spiderMd5 = "";
+            if (!spiderRaw.isEmpty()) {
+                String[] parts = spiderRaw.split(";");
+                if (parts.length > 0) spiderUrl = resolveUrl(cfg.url, parts[0]);
+                for (int i = 1; i < parts.length; i++) {
+                    if ("md5".equalsIgnoreCase(parts[i].trim()) && i + 1 < parts.length) {
+                        spiderMd5 = parts[i + 1].trim();
+                        break;
+                    }
+                }
+                if (spiderMd5.isEmpty() && parts.length == 2
+                        && parts[1].trim().length() == 32) {
+                    spiderMd5 = parts[1].trim();
+                }
+            }
             Object sitesObj = root.opt("sites");
             List<JSONObject> arr = new ArrayList<>();
             if (sitesObj instanceof JSONArray) {
@@ -267,7 +288,7 @@ public final class VodCatalog {
                 }
             }
             for (JSONObject s : arr) {
-                VodSite site = toSite(s, cfg);
+                VodSite site = toSite(s, cfg, spiderUrl, spiderMd5);
                 if (site != null) out.add(site);
             }
         } catch (Exception ignored) {
@@ -275,43 +296,83 @@ public final class VodCatalog {
         return out;
     }
 
-    private static VodSite toSite(JSONObject s, Config cfg) {
+    /** 只把“像 URL”的字段按配置地址解析，JSON/普通字符串原样保留。 */
+    private static String resolveUrl(String base, String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.isEmpty()) return "";
+        String low = s.toLowerCase(Locale.US);
+        if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("//")
+                || low.startsWith("./") || low.startsWith("../") || s.startsWith("/")) {
+            return Util.abs(base, s);
+        }
+        return s;
+    }
+
+    private static boolean isJarRef(String apiRaw, String jarField) {
+        String low = apiRaw.toLowerCase(Locale.US);
+        if (low.startsWith("jar_")) return true;
+        if (low.contains(".jar;")) return true;
+        if (low.endsWith(".jar") || low.contains(".jar?")) return true;
+        return !jarField.isEmpty() && !low.startsWith("http");
+    }
+
+    private static boolean isDrpyRef(String apiLow, String extLow, int type) {
+        if (apiLow.contains("drpy")) return true;
+        if (!extLow.isEmpty() && extLow.endsWith(".js") && !extLow.equals(apiLow)) return true;
+        return false;
+    }
+
+    private static VodSite toSite(JSONObject s, Config cfg, String spiderUrl, String spiderMd5) {
         String name = JsonUtil.optString(s, "name", "title");
         String key = JsonUtil.optString(s, "key", "id");
-        String api = JsonUtil.optString(s, "api", "api_url");
-        String ext = JsonUtil.optString(s, "ext", "extend");
-        String jar = JsonUtil.optString(s, "jar");
+        String apiRaw = JsonUtil.optString(s, "api", "api_url");
+        String extRaw = JsonUtil.optString(s, "ext", "extend");
+        String jarRaw = JsonUtil.optString(s, "jar");
         int type = s.optInt("type", -1);
-        if (api.isEmpty()) return null;
+        if (apiRaw.isEmpty()) return null;
 
-        api = Util.abs(cfg.url, api);
-        ext = Util.abs(cfg.url, ext);
+        String api = resolveUrl(cfg.url, apiRaw);
+        String ext = resolveUrl(cfg.url, extRaw);
+        String jarField = resolveUrl(cfg.url, jarRaw);
 
-        String low = api.toLowerCase(Locale.US);
+        String lowApi = api.toLowerCase(Locale.US);
+        String lowRaw = apiRaw.toLowerCase(Locale.US);
         String lowExt = ext.toLowerCase(Locale.US);
+
         String kind;
-        if (low.startsWith("csp_") || low.startsWith("js_") || low.startsWith("py_") || low.startsWith("sp_")) {
-            kind = "other";
-        } else if (low.endsWith(".py") || low.contains(".py?") || low.contains("/py/")
-                || lowExt.endsWith(".py")) {
-            kind = "py";
-        } else if (low.endsWith(".js") || low.contains(".js?") || low.contains("/lib/")
-                || low.contains("drpy") || low.contains("/js/")) {
-            kind = "js";
-        } else if (low.startsWith("http") && type != 4) {
-            kind = "cms";
+        String jarUrl = "";
+        String jarClass = "";
+        if (lowRaw.startsWith("csp_") || lowRaw.startsWith("sp_")) {
+            kind = VodSite.KIND_CSP;
+        } else if (isJarRef(apiRaw, jarRaw)) {
+            kind = VodSite.KIND_JAR;
+            int semi = apiRaw.indexOf(';');
+            if (semi > 0) {
+                jarUrl = resolveUrl(cfg.url, apiRaw.substring(0, semi));
+                jarClass = apiRaw.substring(semi + 1).trim();
+            } else if (lowRaw.contains(".jar")) {
+                jarUrl = api;
+            } else {
+                jarUrl = jarField;
+                jarClass = apiRaw;
+            }
+            if (jarClass.isEmpty() && extRaw.startsWith("com.")) jarClass = extRaw.trim();
+        } else if (type == 4 || lowRaw.startsWith("py_") || lowRaw.endsWith(".py")
+                || lowRaw.contains(".py?") || lowExt.endsWith(".py")) {
+            kind = VodSite.KIND_PY;
+        } else if (isDrpyRef(lowRaw, lowExt, type)) {
+            kind = VodSite.KIND_DRPY;
+        } else if (lowRaw.endsWith(".js") || lowRaw.contains(".js?")
+                || lowRaw.contains("/js/") || lowRaw.contains("/lib/")) {
+            kind = VodSite.KIND_JS;
+        } else if (lowRaw.startsWith("http") && type != 4) {
+            kind = VodSite.KIND_CMS;
         } else {
-            kind = "other";
+            kind = VodSite.KIND_OTHER;
         }
 
-        if ("js".equals(kind) && lowExt.isEmpty()) {
-            ext = api;
-            lowExt = api.toLowerCase(Locale.US);
-        }
-        if ("js".equals(kind) && (lowExt.isEmpty() || !lowExt.endsWith(".js"))) {
-            kind = "other";
-        }
-        if (!"cms".equals(kind) && !"js".equals(kind) && !"py".equals(kind)) return null;
+        if (VodSite.KIND_JS.equals(kind) && ext.isEmpty()) ext = api;
 
         VodSite site = new VodSite();
         site.name = VodSite.cleanName(name.isEmpty() ? key : name);
@@ -320,7 +381,12 @@ public final class VodCatalog {
         site.type = String.valueOf(type);
         site.api = api;
         site.ext = ext;
-        site.jar = jar;
+        site.jar = jarField;
+        site.jarClass = jarClass;
+        site.spiderJar = spiderUrl;
+        site.spiderMd5 = spiderMd5;
+        if (VodSite.KIND_JAR.equals(kind) && site.jar.isEmpty()) site.jar = jarUrl;
+        if (VodSite.KIND_CSP.equals(kind) && !jarField.isEmpty()) site.jar = jarField;
         site.configName = cfg.name;
         site.configUrl = cfg.url;
         site.kind = kind;
@@ -358,6 +424,9 @@ public final class VodCatalog {
                 s.api = o.optString("api");
                 s.ext = o.optString("ext");
                 s.jar = o.optString("jar");
+                s.spiderJar = o.optString("spiderJar");
+                s.spiderMd5 = o.optString("spiderMd5");
+                s.jarClass = o.optString("jarClass");
                 s.configName = o.optString("configName");
                 s.configUrl = o.optString("configUrl");
                 s.kind = o.optString("kind", "cms");
@@ -384,6 +453,9 @@ public final class VodCatalog {
                 o.put("api", s.api);
                 o.put("ext", s.ext);
                 o.put("jar", s.jar);
+                o.put("spiderJar", s.spiderJar);
+                o.put("spiderMd5", s.spiderMd5);
+                o.put("jarClass", s.jarClass);
                 o.put("configName", s.configName);
                 o.put("configUrl", s.configUrl);
                 o.put("kind", s.kind);

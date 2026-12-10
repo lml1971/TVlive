@@ -1,10 +1,9 @@
 # 茂哥影视（MaogeTV）
 
-电视 / 手机通用的直播 + 点播播放器。原生 Android（Java + Media3），**不包含任何 so 原生库，32 位与 64 位电视盒子都能安装**（最低 Android 5.0）。
+电视 / 手机通用的直播 + 点播播放器。原生 Android（Java + Media3），内置 Python 运行时，**同时支持 32 位（armeabi-v7a / x86）与 64 位电视盒子**（最低 Android 5.0）。
 
-- 直播内置源：`https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/tv.txt`
-- 点播聚合内置源：`https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/maoge.txt`
-- 自定义直播 / 点播接口可在「设置」里修改，支持追加多条配置
+- 内置直播源与点播聚合源（地址已在界面与文档中隐藏）
+- 自定义直播 / 点播接口可在「设置」里填写，留空即使用内置源，支持追加多条配置
 
 ## 功能
 
@@ -17,16 +16,19 @@
 - 支持 `地址|User-Agent=xxx&Referer=xxx` 形式的请求头
 
 ### 点播
-- 启动异步扫描 `maoge.txt` 聚合里的全部 TVBox 配置，自动汇集可直接访问的 **CMS 接口**（JSON / XML），并本地缓存 6 小时
-- 分类浏览、分页加载、单站搜索、跨配置聚合搜索
-- 线路切换、选集、自动下一集
+- 启动异步扫描点播聚合里的全部 TVBox 配置，汇集 CMS / JS / DRPY / PY / JAR / CSP 各类接口，本地缓存 6 小时
+- **线路 → 源两级选择**：先选配置线路，再选站点源；不做跨站聚合搜索
+- 分类浏览、分页加载、单站搜索；线路切换、选集、自动下一集
+- CMS：JSON / XML 苹果 CMS 接口
+- JS / DRPY：内置 Rhino 引擎 + drpy 规则解析（host / 一级 / 二级 / 搜索）
+- PY：内置 Chaquopy Python 运行时，可直接运行 TVBox py 爬虫（含 requests）
+- JAR / CSP：加载配置自带的 `spider` jar（DexClassLoader），支持 TVBox 专用爬虫类
+- 播放器控制栏自动隐藏；「清晰度」可随时切换线路，支持画面比例 / 分辨率适配
 - 海报使用 Glide 加载并缓存
-- JS 爬虫：内置 Rhino 解释器，实验性支持简单 `rule.search / rule.detail` 脚本（drpy ES Module 脚本需要 TVBox 专用引擎，会给出提示）
-- PY 爬虫：接口会保留在站点列表里，但本版未内置 Python 运行时，选择时会提示改用 CMS 站点
 
 ### 通用
 - 电视遥控器焦点导航 + 手机触屏双操作
-- 矢量 logo（茂哥影视）、Android TV  Banner、Leanback 启动入口
+- 矢量 logo（茂哥影视）、Android TV Banner、Leanback 启动入口
 - 全部资源自适应，手机竖屏/横屏均可使用
 
 ## 操作速查
@@ -61,17 +63,23 @@ export ANDROID_HOME=/path/to/android-sdk
 app/src/main/java/com/maoge/tv/
   MainActivity.java        首页
   LiveActivity.java        直播播放 + 频道面板 + 遥控/触屏
-  VodActivity.java         点播聚合 / 站点 / 搜索
+  VodActivity.java         点播：线路 → 源 / 分类 / 搜索
   VodDetailActivity.java   详情与选集
-  PlayerActivity.java      点播播放器
-  SettingsActivity.java    自定义接口
+  PlayerActivity.java      点播播放器（控制栏自动隐藏 / 清晰度）
+  SettingsActivity.java    自定义接口（内置地址隐藏）
   LiveParser/Repository    直播源解析
   VodCatalog/CmsApi/CmsParser  TVBox 配置聚合 + CMS 接口
-  JsSpider.java            Rhino JS 爬虫（实验）
+  SpiderHub.java           各类点播接口统一调度
+  DrpySpider.java          drpy 规则引擎
+  JarSpider.java           csp_/jar 加载器 + TVBox 兼容层
+  PySpider.java            内置 Python 爬虫桥接
+  JsSpider.java            Rhino JS 爬虫
   Players.java             Media3 播放器封装
+app/src/main/python/       Python 运行时桥接脚本
 ```
 
 ## 说明
 
-- 聚合配置里大量站点是 TVBox 的 `csp_` / `jar` / drpy 专用接口，无法在纯 Java 环境直接执行，已自动过滤；可用的 CMS 站点会被汇总展示。
+- `csp_` / `jar` 接口依赖配置根节点的 `spider` jar；若该 jar 使用私有内核/native 保护而无法加载，会给出明确提示。
+- 依赖 drpy2 库内 `js:` 代码的规则无法在纯 Java 引擎执行，会提示改用其他源。
 - 所有源均来自网络，本项目只做播放器，不存储、不分发任何影视内容。

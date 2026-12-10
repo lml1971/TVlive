@@ -7,6 +7,7 @@
     android:orientation="vertical">
 
     <LinearLayout
+        android:id="@+id/topBar"
         android:layout_width="match_parent"
         android:layout_height="54dp"
         android:background="#E60B131D"
@@ -96,6 +97,7 @@
     </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/bottomBar"
         android:layout_width="match_parent"
         android:layout_height="104dp"
         android:background="#F20B131D"
@@ -139,6 +141,15 @@
             android:clipToPadding="false"
             android:paddingTop="10dp"
             android:paddingBottom="10dp" />
+
+        <Button
+            android:id="@+id/btnQuality"
+            style="@style/Btn"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:layout_marginStart="8dp"
+            android:minWidth="80dp"
+            android:text="清晰度" />
 
         <Button
             android:id="@+id/btnScreen"

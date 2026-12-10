@@ -1,0 +1,120 @@
+package com.maoge.tv;
+
+import org.json.JSONObject;
+
+import java.util.Iterator;
+import java.util.List;
+
+/** 点播各类接口的统一调度层：CMS / JS / DRPY / PY / JAR / CSP。 */
+public final class SpiderHub {
+
+    private SpiderHub() {
+    }
+
+    public static boolean canBrowse(VodSite s) {
+        return !s.isJs();
+    }
+
+    public static List<VodCategory> categories(VodSite s) throws Exception {
+        if (s.isCms()) return CmsApi.categories(s);
+        if (s.isDrpy()) return DrpySpider.categories(s);
+        if (s.isJs()) throw new Exception("JS 站点请直接输入片名搜索");
+        if (s.isPy()) {
+            if (!PySpider.available()) throw new Exception("Python 运行时不可用");
+            return CmsParser.parseClasses(PySpider.home(s));
+        }
+        if (s.isJar() || s.isCsp()) {
+            return CmsParser.parseClasses(JarSpider.home(App.ctx(), s));
+        }
+        throw new Exception("该接口类型暂不支持");
+    }
+
+    public static List<VodItem> list(VodSite s, String tid, int page) throws Exception {
+        if (s.isCms()) return CmsApi.list(s, tid, page);
+        if (s.isDrpy()) return DrpySpider.list(s, tid, page);
+        if (s.isJs()) throw new Exception("JS 站点请直接输入片名搜索");
+        if (s.isPy()) {
+            if (!PySpider.available()) throw new Exception("Python 运行时不可用");
+            return CmsParser.parseList(PySpider.category(s, tid, page), s);
+        }
+        if (s.isJar() || s.isCsp()) {
+            return CmsParser.parseList(JarSpider.category(App.ctx(), s, tid, page), s);
+        }
+        throw new Exception("该接口类型暂不支持");
+    }
+
+    public static List<VodItem> search(VodSite s, String word, int page) throws Exception {
+        if (s.isCms()) return CmsApi.search(s, word, page);
+        if (s.isDrpy()) return DrpySpider.search(s, word, page);
+        if (s.isJs()) return JsSpider.search(s, word).items;
+        if (s.isPy()) {
+            if (!PySpider.available()) throw new Exception("Python 运行时不可用");
+            return CmsParser.parseList(PySpider.search(s, word), s);
+        }
+        if (s.isJar() || s.isCsp()) {
+            return CmsParser.parseList(JarSpider.search(App.ctx(), s, word), s);
+        }
+        throw new Exception("该接口类型暂不支持");
+    }
+
+    public static VodDetail detail(VodSite s, String id) throws Exception {
+        if (s.isCms()) return CmsApi.detail(s, id);
+        if (s.isDrpy()) return DrpySpider.detail(s, id);
+        if (s.isJs()) return JsSpider.detail(s, id);
+        if (s.isPy()) {
+            if (!PySpider.available()) throw new Exception("Python 运行时不可用");
+            return CmsParser.parseDetail(PySpider.detail(s, id), s);
+        }
+        if (s.isJar() || s.isCsp()) {
+            return CmsParser.parseDetail(JarSpider.detail(App.ctx(), s, id), s);
+        }
+        throw new Exception("该接口类型暂不支持");
+    }
+
+    /** 某些接口的播放地址需要在点击时二次解析。 */
+    public static String play(VodSite s, String flag, String id) {
+        try {
+            if (s.isDrpy()) return DrpySpider.play(s, flag, id);
+            String json;
+            if (s.isJar() || s.isCsp()) json = JarSpider.player(App.ctx(), s, flag, id);
+            else if (s.isPy()) json = PySpider.player(s, flag, id);
+            else return id;
+            return parsePlayer(json, id);
+        } catch (Exception e) {
+            return id;
+        }
+    }
+
+    private static String parsePlayer(String json, String fallback) {
+        if (json == null || json.trim().isEmpty()) return fallback;
+        try {
+            String t = json.trim();
+            if (!t.startsWith("{")) {
+                if (t.startsWith("http")) return t;
+                return fallback;
+            }
+            JSONObject o = new JSONObject(t);
+            String url = JsonUtil.optString(o, "url", "playUrl");
+            if (url.isEmpty()) return fallback;
+            JSONObject header = o.optJSONObject("header");
+            if (header == null) header = o.optJSONObject("headers");
+            if (header != null && header.length() > 0) {
+                StringBuilder sb = new StringBuilder(url).append('|');
+                boolean first = true;
+                Iterator<String> it = header.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    String v = header.optString(k);
+                    if (k == null || k.isEmpty() || v == null) continue;
+                    if (!first) sb.append('&');
+                    sb.append(k).append('=').append(v);
+                    first = false;
+                }
+                return sb.toString();
+            }
+            return url;
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+}

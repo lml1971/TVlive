@@ -80,14 +80,6 @@
             android:layout_height="46dp"
             android:layout_marginStart="8dp"
             android:text="@string/search" />
-
-        <Button
-            android:id="@+id/btnAgg"
-            style="@style/Btn"
-            android:layout_width="wrap_content"
-            android:layout_height="46dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/aggregate_search" />
     </LinearLayout>
 
     <TextView

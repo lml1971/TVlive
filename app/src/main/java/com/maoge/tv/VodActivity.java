@@ -38,15 +38,12 @@ import java.util.concurrent.TimeUnit;
 public class VodActivity extends AppCompatActivity {
 
     private final List<VodSite> allSites = new ArrayList<>();
-    private final List<VodSite> cmsSites = new ArrayList<>();
     private final List<VodCategory> categories = new ArrayList<>();
     private final List<VodItem> items = new ArrayList<>();
 
     private VodSite site;
     private String tid = "";
     private String keyword = "";
-    private boolean aggregated = false;
-    private boolean showAllSites = false;
     private boolean loading = false;
     private boolean hasMore = false;
     private int page = 1;
@@ -82,7 +79,7 @@ public class VodActivity extends AppCompatActivity {
         rvVideos.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                if (loading || !hasMore || aggregated) return;
+                if (loading || !hasMore) return;
                 RecyclerView.LayoutManager lm = rvVideos.getLayoutManager();
                 if (lm instanceof LinearLayoutManager) {
                     int last = ((LinearLayoutManager) lm).findLastVisibleItemPosition();
@@ -94,7 +91,6 @@ public class VodActivity extends AppCompatActivity {
         findViewById(R.id.btnSite).setOnClickListener(v -> showSiteDialog());
         findViewById(R.id.btnRefresh).setOnClickListener(v -> refreshCatalog());
         findViewById(R.id.btnSearch).setOnClickListener(v -> doSearch());
-        findViewById(R.id.btnAgg).setOnClickListener(v -> doAggregatedSearch());
         etSearch.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH
                     || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
@@ -147,7 +143,6 @@ public class VodActivity extends AppCompatActivity {
         Util.toast(this, "重新扫描点播聚合…");
         VodCatalog.clear(this);
         allSites.clear();
-        cmsSites.clear();
         site = null;
         items.clear();
         adapter.notifyDataSetChanged();
@@ -160,10 +155,6 @@ public class VodActivity extends AppCompatActivity {
     private void applySites(List<VodSite> sites) {
         allSites.clear();
         allSites.addAll(sites);
-        cmsSites.clear();
-        for (VodSite s : sites) {
-            if (s.isCms()) cmsSites.add(s);
-        }
         if (site == null) {
             String last = Prefs.lastVodSite(this);
             VodSite pick = null;
@@ -175,7 +166,6 @@ public class VodActivity extends AppCompatActivity {
                     }
                 }
             }
-            if (pick == null && !cmsSites.isEmpty()) pick = cmsSites.get(0);
             if (pick == null && !allSites.isEmpty()) pick = allSites.get(0);
             if (pick != null) selectSite(pick);
         } else {
@@ -187,7 +177,7 @@ public class VodActivity extends AppCompatActivity {
             }
             tvSite.setText(site.name + "  [" + site.kindLabel() + "]");
         }
-        if (cmsSites.isEmpty() && allSites.isEmpty()) {
+        if (allSites.isEmpty()) {
             tvStatus.setText("没有解析到可用站点，可到设置里更换点播聚合接口");
         }
     }
@@ -197,7 +187,6 @@ public class VodActivity extends AppCompatActivity {
         Prefs.setLastVodSite(this, s.key);
         tvSite.setText(s.name + "  [" + s.kindLabel() + "]");
         keyword = "";
-        aggregated = false;
         tid = "";
         selectedCat = 0;
         etSearch.setText("");
@@ -210,12 +199,8 @@ public class VodActivity extends AppCompatActivity {
         requestSeq++;
         catSeq++;
 
-        if (s.isPy()) {
-            tvStatus.setText("该站点使用 Python 爬虫，需要 TVBox 的 Python 运行时；当前版本暂不支持，请选择 CMS 站点");
-            return;
-        }
         if (s.isJs()) {
-            tvStatus.setText("JS 实验站点：输入片名后点“搜索”。部分 drpy 脚本需要 TVBox 专用引擎");
+            tvStatus.setText("JS 站点：输入片名后点“搜索”");
             return;
         }
         loadCategories(s);
@@ -228,7 +213,7 @@ public class VodActivity extends AppCompatActivity {
             List<VodCategory> list = new ArrayList<>();
             String err = null;
             try {
-                list = CmsApi.categories(s);
+                list = SpiderHub.categories(s);
             } catch (Exception e) {
                 err = e.getMessage();
             }
@@ -287,7 +272,6 @@ public class VodActivity extends AppCompatActivity {
                     ? "" : categories.get(index - 1).id;
             keyword = "";
             etSearch.setText("");
-            aggregated = false;
             adapter.showSite = false;
             page = 1;
             hasMore = false;
@@ -308,14 +292,9 @@ public class VodActivity extends AppCompatActivity {
         }
         hideKeyboard();
         keyword = word;
-        aggregated = false;
         adapter.showSite = false;
         page = 1;
         hasMore = false;
-        if (site.isPy()) {
-            tvStatus.setText("该站点是 Python 爬虫，当前版本未内置 Python 运行时");
-            return;
-        }
         if (site.isJs()) {
             runJsSearch(site, word);
             return;
@@ -329,98 +308,32 @@ public class VodActivity extends AppCompatActivity {
         items.clear();
         adapter.notifyDataSetChanged();
         executor.execute(() -> {
-            JsSpider.Result r = JsSpider.search(s, word);
+            String err = null;
+            List<VodItem> found = new ArrayList<>();
+            try {
+                found = SpiderHub.search(s, word, 1);
+            } catch (Exception e) {
+                err = e.getMessage();
+            }
+            final List<VodItem> r = found;
+            final String error = err;
             runOnUiThread(() -> {
                 if (seq != requestSeq) return;
-                if (r.error != null) {
-                    tvStatus.setText(r.error);
+                if (error != null) {
+                    tvStatus.setText(error);
                     return;
                 }
                 items.clear();
-                items.addAll(r.items);
+                items.addAll(r);
                 adapter.showSite = false;
                 adapter.notifyDataSetChanged();
-                tvStatus.setText("JS 站点 · " + r.items.size() + " 条结果");
+                tvStatus.setText("JS 站点 · " + r.size() + " 条结果");
             });
         });
-    }
-
-    private void doAggregatedSearch() {
-        String word = etSearch.getText().toString().trim();
-        if (word.isEmpty()) {
-            Util.toast(this, "先输入要搜索的片名");
-            return;
-        }
-        if (cmsSites.isEmpty()) {
-            Util.toast(this, "没有可用的 CMS 站点，先到设置检查点播接口");
-            return;
-        }
-        hideKeyboard();
-        keyword = word;
-        aggregated = true;
-        final int seq = ++requestSeq;
-        loading = true;
-        hasMore = false;
-        items.clear();
-        adapter.showSite = true;
-        adapter.notifyDataSetChanged();
-        tvStatus.setText("正在聚合搜索 " + word + " …");
-
-        List<VodSite> pool = pickSearchSites(18);
-        final List<VodItem> results = Collections.synchronizedList(new ArrayList<>());
-        final CountDownLatch latch = new CountDownLatch(pool.size());
-        for (VodSite s : pool) {
-            executor.execute(() -> {
-                try {
-                    List<VodItem> r = CmsApi.search(s, word, 1);
-                    int n = 0;
-                    synchronized (results) {
-                        for (VodItem item : r) {
-                            results.add(item);
-                            if (++n >= 12) break;
-                        }
-                    }
-                } catch (Exception ignored) {
-                } finally {
-                    latch.countDown();
-                }
-            });
-        }
-        executor.execute(() -> {
-            try {
-                latch.await(30, TimeUnit.SECONDS);
-            } catch (Exception ignored) {
-            }
-            runOnUiThread(() -> {
-                if (seq != requestSeq) return;
-                loading = false;
-                items.clear();
-                items.addAll(results);
-                adapter.notifyDataSetChanged();
-                tvStatus.setText("聚合搜索 · " + pool.size() + " 个站点 · "
-                        + items.size() + " 条结果 · " + word);
-                if (items.isEmpty()) tvStatus.setText("聚合搜索没有结果，换个片名试试");
-                if (Util.isTv(VodActivity.this) && !items.isEmpty()) rvVideos.requestFocus();
-            });
-        });
-    }
-
-    private List<VodSite> pickSearchSites(int max) {
-        LinkedHashMap<String, VodSite> onePerConfig = new LinkedHashMap<>();
-        for (VodSite s : cmsSites) {
-            if (!onePerConfig.containsKey(s.configName)) onePerConfig.put(s.configName, s);
-        }
-        List<VodSite> out = new ArrayList<>(onePerConfig.values());
-        for (VodSite s : cmsSites) {
-            if (out.size() >= max) break;
-            if (!out.contains(s)) out.add(s);
-        }
-        if (out.size() > max) out = new ArrayList<>(out.subList(0, max));
-        return out;
     }
 
     private void loadItems(boolean append) {
-        if (site == null || !site.isCms()) return;
+        if (site == null || site.isJs()) return;
         if (loading && append) return;
         final VodSite curSite = site;
         final int seq = ++requestSeq;
@@ -436,8 +349,8 @@ public class VodActivity extends AppCompatActivity {
             List<VodItem> list = new ArrayList<>();
             String err = null;
             try {
-                list = searchMode ? CmsApi.search(curSite, word, p)
-                        : CmsApi.list(curSite, typeId, p);
+                list = searchMode ? SpiderHub.search(curSite, word, p)
+                        : SpiderHub.list(curSite, typeId, p);
             } catch (Exception e) {
                 err = e.getMessage();
             }
@@ -489,16 +402,35 @@ public class VodActivity extends AppCompatActivity {
         }
     }
 
-    private List<VodSite> sitePool() {
-        if (showAllSites) return new ArrayList<>(allSites);
-        return new ArrayList<>(cmsSites);
-    }
-
+    /** 先选线路（配置），再选源（站点）。 */
     private void showSiteDialog() {
         if (allSites.isEmpty()) {
             Util.toast(this, "站点还在扫描，请稍候…");
             return;
         }
+        LinkedHashMap<String, List<VodSite>> byConfig = new LinkedHashMap<>();
+        for (VodSite s : allSites) {
+            List<VodSite> group = byConfig.get(s.configName);
+            if (group == null) {
+                group = new ArrayList<>();
+                byConfig.put(s.configName, group);
+            }
+            group.add(s);
+        }
+        final List<String> names = new ArrayList<>(byConfig.keySet());
+        final String[] labels = new String[names.size()];
+        for (int i = 0; i < names.size(); i++) {
+            labels[i] = names.get(i) + "  (" + byConfig.get(names.get(i)).size() + " 个源)";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("选择线路（配置）")
+                .setItems(labels, (d, which) ->
+                        showSitePicker(names.get(which), byConfig.get(names.get(which))))
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void showSitePicker(String configName, List<VodSite> pool) {
         View content = LayoutInflater.from(this).inflate(R.layout.dialog_list, null);
         EditText filter = content.findViewById(R.id.etFilter);
         TextView count = content.findViewById(R.id.tvCount);
@@ -506,12 +438,12 @@ public class VodActivity extends AppCompatActivity {
         RecyclerView rv = content.findViewById(R.id.rvList);
         rv.setLayoutManager(new LinearLayoutManager(this));
 
-        final List<VodSite> shown = new ArrayList<>();
+        final List<VodSite> shown = new ArrayList<>(pool);
         final SiteAdapter siteAdapter = new SiteAdapter(shown);
         rv.setAdapter(siteAdapter);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("选择点播站点")
+                .setTitle("选择源 · " + configName)
                 .setView(content)
                 .setNegativeButton("关闭", null)
                 .create();
@@ -521,20 +453,19 @@ public class VodActivity extends AppCompatActivity {
             public void run() {
                 String f = filter.getText().toString().trim().toLowerCase();
                 shown.clear();
-                for (VodSite s : sitePool()) {
-                    String text = (s.name + " " + s.configName + " " + s.kindLabel()).toLowerCase();
+                for (VodSite s : pool) {
+                    String text = (s.name + " " + s.kindLabel()).toLowerCase();
                     if (f.isEmpty() || text.contains(f)) shown.add(s);
                 }
-                count.setText("共 " + shown.size() + " 个站点"
-                        + (showAllSites ? "（含 JS/PY 实验接口）" : "（仅 CMS 接口）"));
-                type.setText(showAllSites ? "显示全部接口（含JS/PY）" : "仅显示 CMS 接口");
+                count.setText("共 " + shown.size() + " 个源");
+                type.setText("◀ 切换线路");
                 siteAdapter.notifyDataSetChanged();
             }
         };
 
         type.setOnClickListener(v -> {
-            showAllSites = !showAllSites;
-            rebuild.run();
+            dialog.dismiss();
+            showSiteDialog();
         });
         filter.addTextChangedListener(new TextWatcher() {
             @Override

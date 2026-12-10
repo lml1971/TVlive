@@ -18,12 +18,14 @@
     <string name="site">站点</string>
     <string name="refresh">刷新</string>
     <string name="aggregate_search">聚合搜索</string>
-    <string name="live_source">直播源接口</string>
-    <string name="vod_source">点播聚合接口</string>
+    <string name="live_source">直播源接口（留空使用内置）</string>
+    <string name="vod_source">点播聚合接口（留空使用内置）</string>
+    <string name="live_hint">内置直播源已隐藏，留空即用内置；也可粘贴自定义地址</string>
+    <string name="vod_hint">内置点播聚合已隐藏，留空即用内置；也可粘贴自定义地址</string>
     <string name="extra_live">追加直播源（每行一个）</string>
     <string name="extra_vod">追加点播配置（每行一个）</string>
     <string name="save">保存</string>
-    <string name="restore_default">恢复默认</string>
+    <string name="restore_builtin">恢复内置源</string>
     <string name="clear_cache">清空缓存</string>
-    <string name="about_text">茂哥影视 1.0\n\n内置直播 + TVBox 点播聚合。\n支持 TXT / M3U / MP4 直播源，支持 CMS 点播接口与实验性 JS 爬虫。\n\n遥控器：上下换台，左右换源，OK 打开列表，菜单重新加载。\n手机：上下滑动换台，左右滑动换源，轻点呼出列表。</string>
+    <string name="about_text">茂哥影视 1.0\n\n内置直播与 TVBox 点播聚合（地址已隐藏）。\n直播支持 TXT / M3U / MP4；点播支持 CMS、JS、DRPY、PY、JAR、CSP 专用接口。\n\n遥控器：上下换台，左右换源，OK 打开列表，菜单重新加载。\n手机：上下滑动换台，左右滑动换源，轻点呼出列表。\n点播：先选线路（配置），再选源（站点）；播放中可按清晰度切换线路。</string>
 </resources>

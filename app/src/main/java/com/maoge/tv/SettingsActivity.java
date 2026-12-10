@@ -34,13 +34,16 @@ public class SettingsActivity extends AppCompatActivity {
 
         save.setOnClickListener(v -> saveAndExit());
         def.setOnClickListener(v -> {
-            etLive.setText(Prefs.DEFAULT_LIVE);
-            etVod.setText(Prefs.DEFAULT_VOD);
+            etLive.setText("");
+            etVod.setText("");
             etExtraLive.setText("");
             etExtraVod.setText("");
+            Util.toast(this, "已恢复内置源，点保存后生效");
         });
         clear.setOnClickListener(v -> {
             VodCatalog.clear(this);
+            PySpider.clear();
+            JarSpider.clear(this);
             Glide.get(this).clearMemory();
             new Thread(() -> Glide.get(getApplicationContext()).clearDiskCache()).start();
             Util.toast(this, "缓存已清空，重新进入点播会自动扫描");
@@ -48,8 +51,8 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void fill() {
-        etLive.setText(Prefs.liveUrl(this));
-        etVod.setText(Prefs.vodUrl(this));
+        etLive.setText(Prefs.customLiveUrl(this));
+        etVod.setText(Prefs.customVodUrl(this));
         etExtraLive.setText(join(Prefs.extraLives(this)));
         etExtraVod.setText(join(Prefs.extraVods(this)));
     }
@@ -66,12 +69,12 @@ public class SettingsActivity extends AppCompatActivity {
     private void saveAndExit() {
         String live = etLive.getText().toString().trim();
         String vod = etVod.getText().toString().trim();
-        if (!live.startsWith("http")) {
-            Util.toast(this, "直播源地址需要以 http 开头");
+        if (!live.isEmpty() && !live.startsWith("http")) {
+            Util.toast(this, "直播源地址需要以 http 开头，或留空使用内置源");
             return;
         }
-        if (!vod.startsWith("http")) {
-            Util.toast(this, "点播聚合地址需要以 http 开头");
+        if (!vod.isEmpty() && !vod.startsWith("http")) {
+            Util.toast(this, "点播聚合地址需要以 http 开头，或留空使用内置源");
             return;
         }
         Prefs.setLiveUrl(this, live);

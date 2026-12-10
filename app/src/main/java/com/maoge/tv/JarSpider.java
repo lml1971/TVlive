@@ -1,0 +1,322 @@
+package com.maoge.tv;
+
+import android.content.Context;
+import android.util.Log;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import dalvik.system.DexClassLoader;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+
+/**
+ * TVBox 专用 jar / csp_ 接口加载器。
+ * 通过 DexClassLoader 加载配置自带的 spider jar，并反射调用 TVBox 爬虫方法。
+ */
+public final class JarSpider {
+
+    private static final String TAG = "JarSpider";
+    private static final ExecutorService EXEC = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "jar-spider");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static final Map<String, DexClassLoader> LOADERS = new HashMap<>();
+    private static final Map<String, Object> INSTANCES = new HashMap<>();
+
+    private JarSpider() {
+    }
+
+    public static String home(Context c, VodSite site) throws Exception {
+        return invoke(c, site, "homeContent", new Object[]{true});
+    }
+
+    public static String category(Context c, VodSite site, String tid, int page) throws Exception {
+        HashMap<String, String> ext = new HashMap<>();
+        return invoke(c, site, "categoryContent",
+                new Object[]{tid == null ? "" : tid, String.valueOf(Math.max(1, page)),
+                        true, ext});
+    }
+
+    public static String detail(Context c, VodSite site, String id) throws Exception {
+        List<String> ids = new ArrayList<>();
+        ids.add(id);
+        return invoke(c, site, "detailContent", new Object[]{ids});
+    }
+
+    public static String search(Context c, VodSite site, String word) throws Exception {
+        return invoke(c, site, "searchContent",
+                new Object[]{word == null ? "" : word, false, "1"});
+    }
+
+    public static String player(Context c, VodSite site, String flag, String id) throws Exception {
+        return invoke(c, site, "playerContent",
+                new Object[]{flag == null ? "" : flag, id == null ? "" : id, new ArrayList<String>()});
+    }
+
+    private static String invoke(Context ctx, VodSite site, String name, Object[] args) throws Exception {
+        final Object spider = obtain(ctx, site);
+        Future<String> f = EXEC.submit(() -> {
+            Method m = findMethod(spider.getClass(), name, args);
+            if (m == null) throw new NoSuchMethodException(name);
+            m.setAccessible(true);
+            Object r = m.invoke(spider, args);
+            if (r == null) return "";
+            return r instanceof String ? (String) r : String.valueOf(r);
+        });
+        try {
+            String out = f.get(40, TimeUnit.SECONDS);
+            return out == null ? "" : out;
+        } finally {
+            f.cancel(true);
+        }
+    }
+
+    private static Method findMethod(Class<?> clazz, String name, Object[] args) {
+        for (Method m : clazz.getMethods()) {
+            if (!m.getName().equals(name)) continue;
+            Class<?>[] ps = m.getParameterTypes();
+            if (ps.length != args.length) continue;
+            boolean ok = true;
+            for (int i = 0; i < ps.length; i++) {
+                Object a = args[i];
+                if (a == null) {
+                    if (ps[i].isPrimitive()) ok = false;
+                } else if (!ps[i].isAssignableFrom(a.getClass()) && !ps[i].isPrimitive()) {
+                    ok = false;
+                } else if (ps[i].isPrimitive() && a instanceof Boolean && ps[i] != boolean.class) {
+                    ok = false;
+                }
+                if (!ok) break;
+            }
+            if (ok) return m;
+        }
+        return null;
+    }
+
+    private static synchronized Object obtain(Context ctx, VodSite site) throws Exception {
+        String key = site.key + "|" + site.api;
+        Object cached = INSTANCES.get(key);
+        if (cached != null) return cached;
+
+        String jarUrl = resolveJar(site);
+        if (jarUrl.isEmpty()) throw new IOException("该接口缺少 spider jar，无法加载");
+
+        DexClassLoader loader = loadJar(ctx, jarUrl, site.spiderMd5);
+        String className = resolveClass(loader, site, jarUrl);
+        if (className.isEmpty()) throw new ClassNotFoundException("jar 中未找到爬虫类");
+
+        Class<?> clazz = loader.loadClass(className);
+        Object spider = clazz.getDeclaredConstructor().newInstance();
+        try {
+            Method init = clazz.getMethod("init", Context.class, String.class);
+            init.invoke(spider, ctx, site.ext == null ? "" : site.ext);
+        } catch (NoSuchMethodException ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "init failed: " + e);
+        }
+        INSTANCES.put(key, spider);
+        return spider;
+    }
+
+    private static String resolveJar(VodSite site) {
+        String jar = site.jar == null ? "" : site.jar.trim();
+        if (jar.toLowerCase(Locale.US).contains(".jar")) {
+            int semi = jar.indexOf(';');
+            return semi > 0 ? jar.substring(0, semi) : jar;
+        }
+        String spider = site.spiderJar == null ? "" : site.spiderJar.trim();
+        if (spider.toLowerCase(Locale.US).contains(".jar")) {
+            int semi = spider.indexOf(';');
+            return semi > 0 ? spider.substring(0, semi) : spider;
+        }
+        return "";
+    }
+
+    private static String resolveClass(DexClassLoader loader, VodSite site, String jarUrl) {
+        List<String> candidates = new ArrayList<>();
+        if (site.isCsp()) {
+            String base = site.api != null && site.api.length() > 4 ? site.api.substring(4) : "";
+            if (!base.isEmpty()) {
+                candidates.add("com.github.catvod.spider." + base);
+                candidates.add("com.github.catvod.spider." + base + "Guard");
+            }
+        } else {
+            String cls = site.jarClass == null ? "" : site.jarClass.trim();
+            String api = site.api == null ? "" : site.api.trim();
+            int semi = api.indexOf(';');
+            String fromApi = semi > 0 ? api.substring(semi + 1).trim() : "";
+            if (!cls.isEmpty()) candidates.add(cls);
+            if (!fromApi.isEmpty() && !fromApi.equals(cls)) candidates.add(fromApi);
+            if (cls.isEmpty() && fromApi.isEmpty() && api.contains(".")) candidates.add(api);
+        }
+        for (String c : candidates) {
+            try {
+                loader.loadClass(c);
+                return c;
+            } catch (Throwable ignored) {
+            }
+        }
+        for (String c : candidates) {
+            String simple = c.substring(c.lastIndexOf('.') + 1);
+            String found = scanJarClass(jarUrl, simple);
+            if (!found.isEmpty()) return found;
+        }
+        return "";
+    }
+
+    /** 粗扫描 jar 内 classes.dex 的类描述符，用于兜底匹配。 */
+    private static String scanJarClass(String jarUrl, String simple) {
+        try {
+            File f = jarCacheFile(App.ctx(), jarUrl);
+            if (!f.exists()) return "";
+            byte[] dex = readEntry(f, "classes.dex");
+            if (dex == null) return "";
+            String text = new String(dex, StandardCharsets.ISO_8859_1);
+            String needle = "Lcom/github/catvod/spider/" + simple;
+            int idx = text.indexOf(needle + ";");
+            if (idx < 0) idx = text.indexOf(needle);
+            if (idx < 0) return "";
+            int end = text.indexOf(';', idx);
+            if (end < 0) return "";
+            String desc = text.substring(idx + 1, end);
+            return desc.replace('/', '.');
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static byte[] readEntry(File zip, String name) {
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(zip)) {
+            java.util.zip.ZipEntry e = zf.getEntry(name);
+            if (e == null) return null;
+            try (InputStream in = zf.getInputStream(e)) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                return bos.toByteArray();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static synchronized DexClassLoader loadJar(Context ctx, String url, String md5)
+            throws Exception {
+        DexClassLoader cached = LOADERS.get(url);
+        if (cached != null) return cached;
+
+        File jar = jarCacheFile(ctx, url);
+        boolean need = !jar.exists() || jar.length() < 2048;
+        if (!need && md5 != null && !md5.isEmpty()) {
+            need = !md5.equalsIgnoreCase(Util.md5(readAll(jar)));
+        }
+        if (need) {
+            jar.getParentFile().mkdirs();
+            byte[] data = download(url);
+            if (data == null || data.length < 1024) throw new IOException("spider jar 下载失败");
+            File tmp = new File(jar.getParentFile(), jar.getName() + ".tmp");
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(data);
+            }
+            if (!tmp.renameTo(jar)) {
+                //noinspection ResultOfMethodCallIgnored
+                jar.delete();
+                //noinspection ResultOfMethodCallIgnored
+                tmp.renameTo(jar);
+            }
+        }
+
+        File opt = new File(ctx.getCacheDir(), "spider_opt");
+        //noinspection ResultOfMethodCallIgnored
+        opt.mkdirs();
+        DexClassLoader loader = new DexClassLoader(jar.getAbsolutePath(),
+                opt.getAbsolutePath(), null, JarSpider.class.getClassLoader());
+        tryInit(ctx, loader);
+        LOADERS.put(url, loader);
+        return loader;
+    }
+
+    /** 部分 jar 依赖自带的 Init 类初始化 native/解密资源。 */
+    private static void tryInit(Context ctx, DexClassLoader loader) {
+        try {
+            Class<?> init = loader.loadClass("com.github.catvod.spider.Init");
+            for (Method m : init.getMethods()) {
+                if (!"init".equals(m.getName())) continue;
+                Class<?>[] ps = m.getParameterTypes();
+                if (ps.length == 0 || ps[0] != Context.class) continue;
+                Object[] args = new Object[ps.length];
+                args[0] = ctx;
+                for (int i = 1; i < ps.length; i++) {
+                    args[i] = ps[i] == boolean.class ? Boolean.FALSE
+                            : ps[i] == int.class ? 0 : null;
+                }
+                try {
+                    m.invoke(null, args);
+                } catch (Throwable ignored) {
+                }
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static File jarCacheFile(Context ctx, String url) {
+        File dir = new File(ctx.getFilesDir(), "spider");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        return new File(dir, Util.md5(url) + ".jar");
+    }
+
+    private static byte[] download(String url) {
+        OkHttpClient client = Net.api();
+        for (int i = 0; i < 2; i++) {
+            try (Response resp = client.newCall(new Request.Builder()
+                    .url(url).header("User-Agent", Net.UA).build()).execute()) {
+                if (resp.body() != null) {
+                    byte[] d = resp.body().bytes();
+                    if (d.length > 1024) return d;
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "download jar failed: " + e.getMessage());
+            }
+        }
+        return null;
+    }
+
+    private static byte[] readAll(File f) throws IOException {
+        try (InputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        }
+    }
+
+    public static void clear(Context ctx) {
+        synchronized (JarSpider.class) {
+            INSTANCES.clear();
+            LOADERS.clear();
+        }
+    }
+}
