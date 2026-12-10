@@ -23,7 +23,9 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -48,7 +50,17 @@ public class PlayerActivity extends AppCompatActivity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService resolver = Executors.newSingleThreadExecutor();
+    private final ExecutorService autoExecutor = Executors.newSingleThreadExecutor();
     private int resolveSeq = 0;
+
+    /** 自动寻源状态：同片名跨站点、跨线路换源。 */
+    private static final int MAX_AUTO_HOPS = 10;
+    private boolean autoRunning = false;
+    private int autoSeq = 0;
+    private int autoHops = 0;
+    private long resumePos = 0;
+    private final Set<String> badKeys = new HashSet<>();
+    private final Set<String> triedSources = new HashSet<>();
     private final Runnable hideControls = () -> {
         if (errorBox.getVisibility() == View.VISIBLE) return;
         topBar.animate().alpha(0f).setDuration(200).withEndAction(() -> {
@@ -246,6 +258,11 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void playCurrent() {
+        playCurrent(false);
+    }
+
+    private void playCurrent(boolean auto) {
+        if (!auto) cancelAuto();
         VodDetail.VodSource src = detail.source(sourceIndex);
         if (src == null || src.episodes.isEmpty()) return;
         if (episodeIndex < 0 || episodeIndex >= src.episodes.size()) episodeIndex = 0;
@@ -269,20 +286,29 @@ public class PlayerActivity extends AppCompatActivity {
                 String resolved = SpiderHub.play(site, src.name, raw);
                 runOnUiThread(() -> {
                     if (seq != resolveSeq) return;
-                    startWith(resolved == null || resolved.isEmpty() ? raw : resolved);
+                    startWith(resolved == null || resolved.isEmpty() ? raw : resolved, auto);
                 });
             });
         } else {
-            startWith(raw);
+            startWith(raw, auto);
         }
     }
 
-    private void startWith(String raw) {
+    private void startWith(String raw, boolean auto) {
         playingRaw = raw;
         Players.ParsedUrl p = Players.parse(raw);
         String[] modes = Players.modes(p.url);
         attemptMode = 0;
         startPlayer(p, modes[0]);
+    }
+
+    private void cancelAuto() {
+        autoSeq++;
+        autoRunning = false;
+        autoHops = 0;
+        resumePos = 0;
+        badKeys.clear();
+        triedSources.clear();
     }
 
     private void startPlayer(Players.ParsedUrl p, String mime) {
@@ -305,6 +331,20 @@ public class PlayerActivity extends AppCompatActivity {
                 if (state == Player.STATE_READY) {
                     progress.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
+                    if (resumePos > 0) {
+                        try {
+                            player.seekTo(resumePos);
+                        } catch (Exception ignored) {
+                        }
+                        resumePos = 0;
+                    }
+                    if (autoRunning) {
+                        autoRunning = false;
+                        autoHops = 0;
+                        badKeys.clear();
+                        triedSources.clear();
+                        Util.toast(PlayerActivity.this, "自动换源成功，已恢复播放");
+                    }
                 } else if (state == Player.STATE_ENDED) {
                     tvTitle.post(() -> {
                         if (token != playToken) return;
@@ -329,6 +369,12 @@ public class PlayerActivity extends AppCompatActivity {
                         startPlayer(Players.parse(playingRaw), modes[attemptMode]);
                         return;
                     }
+                    if (tryNextSourceInDetail()) return;
+                    if (autoHops < MAX_AUTO_HOPS) {
+                        startAutoSource(error.getErrorCodeName());
+                        return;
+                    }
+                    autoRunning = false;
                     showError("播放失败：" + error.getErrorCodeName());
                 });
             }
@@ -345,7 +391,129 @@ public class PlayerActivity extends AppCompatActivity {
     private void showError(String msg) {
         progress.setVisibility(View.GONE);
         errorBox.setVisibility(View.VISIBLE);
-        errorText.setText(msg + "\n可换线路或换一个站点");
+        errorText.setText(msg + "\n可切换线路、换一个站点，或按重试");
+    }
+
+    /** 同一影片详情里的多个清晰度/线路依次尝试，避免整站重搜。 */
+    private boolean tryNextSourceInDetail() {
+        if (detail == null || detail.sources.size() < 2) return false;
+        try {
+            if (player != null) {
+                long pos = player.getCurrentPosition();
+                if (pos > 5000) resumePos = pos;
+            }
+        } catch (Exception ignored) {
+        }
+        String key = detail.site != null ? detail.site.key : "?";
+        triedSources.add(key + "#" + sourceIndex);
+        for (int k = 1; k <= detail.sources.size(); k++) {
+            int i = (sourceIndex + k) % detail.sources.size();
+            VodDetail.VodSource s = detail.sources.get(i);
+            if (s.episodes.isEmpty()) continue;
+            String mark = key + "#" + i;
+            if (triedSources.contains(mark)) continue;
+            sourceIndex = i;
+            if (episodeIndex >= s.episodes.size()) episodeIndex = s.episodes.size() - 1;
+            if (episodeIndex < 0) episodeIndex = 0;
+            Util.toast(this, "当前清晰度线路不可用，自动切换");
+            playCurrent(true);
+            return true;
+        }
+        return false;
+    }
+
+    /** 同片名在本线路找其它站点，再跨线路找源。 */
+    private void startAutoSource(String reason) {
+        final VodSite cur = detail.site != null ? detail.site : VodSession.site;
+        if (cur != null) {
+            badKeys.add(cur.key);
+            Prefs.markBadSite(this, cur.key);
+        }
+        autoHops++;
+        autoRunning = true;
+        final int seq = ++autoSeq;
+
+        long pos = 0;
+        try {
+            if (player != null) pos = player.getCurrentPosition();
+        } catch (Exception ignored) {
+        }
+        if (pos > 5000) resumePos = pos;
+
+        final VodDetail.VodSource src = detail.source(sourceIndex);
+        final String epName = src != null && episodeIndex >= 0 && episodeIndex < src.episodes.size()
+                ? src.episodes.get(episodeIndex).name : "";
+        final int epCount = src == null ? 0 : src.episodes.size();
+        final int epIndex = episodeIndex;
+        final String title = detail.name == null || detail.name.trim().isEmpty()
+                ? (VodSession.item != null ? VodSession.item.name : "") : detail.name;
+
+        progress.setVisibility(View.VISIBLE);
+        errorBox.setVisibility(View.VISIBLE);
+        errorText.setText("播放失败，正在自动换源…");
+        Util.toast(this, "播放失败，正在自动寻找其它源…");
+
+        autoExecutor.execute(() -> AutoSource.search(this, title, epName, epIndex, epCount, cur,
+                new HashSet<>(badKeys), new AutoSource.Callback() {
+                    @Override
+                    public boolean isCancelled() {
+                        return seq != autoSeq;
+                    }
+
+                    @Override
+                    public void onProgress(String message) {
+                        runOnUiThread(() -> {
+                            if (seq != autoSeq) return;
+                            errorText.setText("播放失败，正在自动换源…\n" + message);
+                        });
+                    }
+
+                    @Override
+                    public void onFound(VodSite site, VodItem item, VodDetail found,
+                                        int sourceIdx, int episodeIdx) {
+                        runOnUiThread(() -> {
+                            if (seq != autoSeq) return;
+                            applyAutoFound(site, item, found, sourceIdx, episodeIdx);
+                        });
+                    }
+
+                    @Override
+                    public void onExhausted() {
+                        runOnUiThread(() -> {
+                            if (seq != autoSeq) return;
+                            autoRunning = false;
+                            showError("播放失败：" + reason
+                                    + "\n已尝试自动换源，但没有找到可用源");
+                        });
+                    }
+                }));
+    }
+
+    private void applyAutoFound(VodSite site, VodItem item, VodDetail found,
+                                int sourceIdx, int episodeIdx) {
+        if (!autoRunning) return;
+        detail = found;
+        if (detail.site == null) detail.site = site;
+        sourceIndex = sourceIdx;
+        episodeIndex = episodeIdx;
+        VodSession.detail = detail;
+        VodSession.site = site;
+        VodSession.item = item;
+        VodSession.sourceIndex = sourceIndex;
+        VodSession.episodeIndex = episodeIndex;
+
+        refreshEpisodes();
+        if (detail.name != null && !detail.name.trim().isEmpty()) {
+            tvTitle.setText(detail.name);
+        } else if (item != null && item.name != null) {
+            tvTitle.setText(item.name);
+        }
+        VodDetail.VodSource src = detail.source(sourceIndex);
+        if (src != null && episodeIndex < src.episodes.size()) {
+            tvEpisode.setText(src.name + " · " + src.episodes.get(episodeIndex).name);
+        }
+        Util.toast(this, "已找到可用源：" + site.name);
+        playCurrent(true);
     }
 
     private void step(int delta) {
@@ -405,7 +573,9 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         resolveSeq++;
+        autoSeq++;
         resolver.shutdownNow();
+        autoExecutor.shutdownNow();
         ui.removeCallbacksAndMessages(null);
         releasePlayer();
     }
