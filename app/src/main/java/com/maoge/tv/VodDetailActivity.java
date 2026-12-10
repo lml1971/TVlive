@@ -33,6 +33,9 @@ public class VodDetailActivity extends AppCompatActivity {
     private VodItem item;
     private VodDetail detail;
     private int sourceIndex = 0;
+    private boolean doubanLoading = false;
+    private boolean pendingPlay = false;
+    private int pendingEpisode = 0;
 
     private ImageView imgPoster;
     private TextView tvTitle;
@@ -74,7 +77,7 @@ public class VodDetailActivity extends AppCompatActivity {
         rvEpisodes.setAdapter(adapter);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
-        findViewById(R.id.btnPlay).setOnClickListener(v -> playEpisode(0));
+        findViewById(R.id.btnPlay).setOnClickListener(v -> requestPlay(0));
         tvTitle.setText(item.name);
         tvMeta.setText(metaOf(item.remarks, item.year, item.area, site.name, null));
         tvDesc.setText("正在加载详情…");
@@ -120,10 +123,13 @@ public class VodDetailActivity extends AppCompatActivity {
     }
 
     private void loadDoubanDetail() {
+        if (doubanLoading) return;
+        doubanLoading = true;
         final String title = item.name;
         final String poster = item.pic;
         final String remarks = item.remarks;
         tvStatus.setText("正在按片名匹配播放源…");
+        if (detail == null) tvDesc.setText("正在从各站点匹配《" + title + "》，找到后即可播放。");
         executor.execute(() -> AutoSource.searchIncludingCurrent(getApplicationContext(), title, null,
                 0, 1, site, java.util.Collections.<String>emptySet(), new AutoSource.Callback() {
                     @Override
@@ -142,6 +148,7 @@ public class VodDetailActivity extends AppCompatActivity {
                     public void onFound(VodSite foundSite, VodItem foundItem, VodDetail foundDetail,
                                         int foundSource, int foundEpisode) {
                         runOnUiThread(() -> {
+                            doubanLoading = false;
                             if (isFinishing()) return;
                             site = foundSite;
                             item = foundItem;
@@ -152,18 +159,40 @@ public class VodDetailActivity extends AppCompatActivity {
                             VodSession.site = site;
                             VodSession.item = item;
                             bindDetail();
+                            if (pendingPlay) {
+                                pendingPlay = false;
+                                playEpisode(pendingEpisode);
+                            }
                         });
                     }
 
                     @Override
                     public void onExhausted() {
                         runOnUiThread(() -> {
+                            doubanLoading = false;
+                            pendingPlay = false;
                             if (isFinishing()) return;
                             tvStatus.setText("没有找到可播放源");
                             tvDesc.setText("已保留豆瓣海报与片名，可返回点播页直接搜索或换线路重试。");
                         });
                     }
                 }));
+    }
+
+    /** 详情还没就绪时点击播放：豆瓣片先匹配源，匹配成功后自动开始播放。 */
+    private void requestPlay(int index) {
+        if (detail != null) {
+            playEpisode(index);
+            return;
+        }
+        if (item.id != null && item.id.startsWith("douban:")) {
+            pendingPlay = true;
+            pendingEpisode = index;
+            tvStatus.setText("正在匹配播放源，找到后自动播放…");
+            loadDoubanDetail();
+            return;
+        }
+        Util.toast(this, "详情还在加载中");
     }
 
     private void bindDetail() {
@@ -264,7 +293,7 @@ public class VodDetailActivity extends AppCompatActivity {
 
     private void playEpisode(int index) {
         if (detail == null) {
-            Util.toast(this, "详情还在加载中");
+            requestPlay(index);
             return;
         }
         VodDetail.VodSource src = detail.source(sourceIndex);
