@@ -22,19 +22,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: 安装 Python 3.8（Chaquopy 构建并编译 pyc）
+      - name: 安装 Python 3.11（Chaquopy 构建）
         uses: actions/setup-python@v5
         with:
-          python-version: '3.8'
+          python-version: '3.11'
 
       - name: 配置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v4
 
       - name: 构建签名 Release APK
-        env:
-          DEFAULT_LIVE_URL: ${{ secrets.DEFAULT_LIVE_URL }}
-          DEFAULT_VOD_URL: ${{ secrets.DEFAULT_VOD_URL }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon

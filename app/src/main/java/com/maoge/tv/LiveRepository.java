@@ -63,7 +63,6 @@ public final class LiveRepository {
                 err.append(e.getClass().getSimpleName()).append(": ").append(e.getMessage());
             }
         }
-        if (all.isEmpty() && err.length() == 0) return "未配置直播源，请到设置里填写";
         return err.length() == 0 ? null : err.toString();
     }
 

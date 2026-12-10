@@ -7,18 +7,10 @@ apply plugin: 'com.chaquo.python'
 def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 def appVersionName = "1.0." + runNumber
 def appVersionCode = 1000 + runNumber
-def quoted = { String v -> "\"" + (v == null ? "" : v.replace("\\", "\\\\").replace("\"", "\\\"")) + "\"" }
-def defaultLive = System.getenv("DEFAULT_LIVE_URL") ?: ""
-def defaultVod = System.getenv("DEFAULT_VOD_URL") ?: ""
-def ksPass = System.getenv("KEYSTORE_PASSWORD") ?: "tvlive2024"
 
 android {
     namespace 'com.maoge.tv'
     compileSdk 34
-
-    buildFeatures {
-        buildConfig true
-    }
 
     defaultConfig {
         applicationId "com.maoge.tv"
@@ -27,24 +19,14 @@ android {
         versionCode appVersionCode
         versionName appVersionName
         resConfigs "zh", "en"
-        buildConfigField "String", "DEFAULT_LIVE_URL", quoted(defaultLive)
-        buildConfigField "String", "DEFAULT_VOD_URL", quoted(defaultVod)
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
         }
         python {
-            // Chaquopy 15 运行时为 Python 3.8，构建期用同版本才能把 .py 编译为 .pyc
-            def py38 = ["/usr/bin/python3.8", "/usr/local/bin/python3.8",
-                        "/root/.pyenv/versions/3.8.20/bin/python3.8",
-                        "/root/.pyenv/versions/3.8.18/bin/python3.8"]
-            def buildPy = py38.find { new File(it).exists() }
-            if (buildPy != null) {
-                buildPython buildPy
-            } else {
-                def localPy = "/root/.pyenv/versions/3.11.17/bin/python3.11"
-                if (file(localPy).exists()) {
-                    buildPython localPy
-                }
+            // 本地沙箱默认 python 过新（3.13+ 移除了 cgi），存在 3.11 时优先使用
+            def localPy = "/root/.pyenv/versions/3.11.17/bin/python3.11"
+            if (file(localPy).exists()) {
+                buildPython localPy
             }
             pip {
                 install "requests"
@@ -56,16 +38,16 @@ android {
     signingConfigs {
         release {
             storeFile file('../keystore/release.jks')
-            storePassword ksPass
+            storePassword 'tvlive2024'
             keyAlias 'tvlivekey'
-            keyPassword ksPass
+            keyPassword 'tvlive2024'
         }
     }
 
     buildTypes {
         release {
-            minifyEnabled true
-            shrinkResources true
+            minifyEnabled false
+            shrinkResources false
             signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
