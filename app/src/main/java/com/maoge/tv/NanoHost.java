@@ -280,7 +280,15 @@ public final class NanoHost {
         if (json == null) return groups;
         String text = json.trim();
         if (text.isEmpty() || "null".equals(text)) return groups;
-        JSONArray arr = new JSONArray(text);
+        JSONArray arr;
+        if (text.startsWith("{")) {
+            JSONObject root = new JSONObject(text);
+            arr = root.optJSONArray("channels");
+            if (arr == null) arr = root.optJSONArray("list");
+            if (arr == null) throw new Exception("nanoTV 频道列表格式不正确");
+        } else {
+            arr = new JSONArray(text);
+        }
         Map<String, LiveGroup> map = new LinkedHashMap<>();
         for (int i = 0; i < arr.length(); i++) {
             JSONObject c = arr.optJSONObject(i);
@@ -756,6 +764,9 @@ public final class NanoHost {
     var tfns = window.__nanoTimerFns = window.__nanoTimerFns || {};
     function call(name, args) {
         var svc = window.nanoService;
+        if (!svc) {
+            try { if (typeof nanoService !== 'undefined') svc = nanoService; } catch (e) {}
+        }
         if (!svc || typeof svc[name] !== 'function') throw new Error('nanoService.' + name + ' 不可用');
         switch (name) {
             case 'start': return svc.start(window.__host);

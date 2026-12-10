@@ -40,12 +40,26 @@ final class AutoSource {
     static void search(Context context, String title, String episodeName, int episodeIndex,
                        int episodeCount, VodSite currentSite, Set<String> excludeKeys,
                        Callback cb) {
+        searchInternal(context, title, episodeName, episodeIndex, episodeCount,
+                currentSite, excludeKeys, false, cb);
+    }
+
+    static void searchIncludingCurrent(Context context, String title, String episodeName,
+                                       int episodeIndex, int episodeCount, VodSite currentSite,
+                                       Set<String> excludeKeys, Callback cb) {
+        searchInternal(context, title, episodeName, episodeIndex, episodeCount,
+                currentSite, excludeKeys, true, cb);
+    }
+
+    private static void searchInternal(Context context, String title, String episodeName,
+                                       int episodeIndex, int episodeCount, VodSite currentSite,
+                                       Set<String> excludeKeys, boolean includeCurrent, Callback cb) {
         if (title == null || title.trim().isEmpty()) {
             cb.onExhausted();
             return;
         }
         Context app = context.getApplicationContext();
-        List<VodSite> candidates = buildCandidates(app, currentSite, excludeKeys);
+        List<VodSite> candidates = buildCandidates(app, currentSite, excludeKeys, includeCurrent);
         if (candidates.isEmpty()) {
             cb.onExhausted();
             return;
@@ -70,17 +84,24 @@ final class AutoSource {
         if (!cb.isCancelled()) cb.onExhausted();
     }
 
-    private static List<VodSite> buildCandidates(Context app, VodSite current, Set<String> exclude) {
+    private static List<VodSite> buildCandidates(Context app, VodSite current, Set<String> exclude,
+                                                 boolean includeCurrent) {
         Set<String> seen = new HashSet<>();
         if (exclude != null) seen.addAll(exclude);
-        if (current != null) seen.add(current.key);
+        if (current != null && !includeCurrent) seen.add(current.key);
 
         List<VodCatalog.Line> lines = VodCatalog.peekLines(app);
         if (lines == null) lines = new ArrayList<>();
 
         List<VodSite> sameLine = new ArrayList<>();
-        if (current != null && current.configUrl != null) {
-            append(sameLine, VodCatalog.peekSites(app, current.configUrl), seen);
+        if (current != null) {
+            if (includeCurrent && current.key != null && !seen.contains(current.key)) {
+                sameLine.add(current);
+                seen.add(current.key);
+            }
+            if (current.configUrl != null) {
+                append(sameLine, VodCatalog.peekSites(app, current.configUrl), seen);
+            }
         }
         List<VodSite> others = new ArrayList<>();
         List<VodCatalog.Line> missing = new ArrayList<>();
@@ -165,12 +186,13 @@ final class AutoSource {
 
     private static Found trySite(Context app, VodSite site, String title, String episodeName,
                                  int episodeIndex, int episodeCount) throws Exception {
-        List<VodItem> hits = SpiderHub.search(site, title, 1);
+        if (VodFilter.isAdult(site.name)) return null;
+        List<VodItem> hits = VodFilter.items(SpiderHub.search(site, title, 1));
         VodItem best = pickItem(hits, title);
         if (best == null) {
             String alt = baseTitle(title);
             if (!alt.isEmpty() && !alt.equals(title)) {
-                hits = SpiderHub.search(site, alt, 1);
+                hits = VodFilter.items(SpiderHub.search(site, alt, 1));
                 best = pickItem(hits, alt);
             }
         }

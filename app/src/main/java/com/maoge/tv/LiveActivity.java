@@ -78,6 +78,10 @@ public class LiveActivity extends AppCompatActivity {
     private int stallTicks = 0;
 
     private boolean overlayVisible = false;
+    private int overlayPane = 0; // 0：分组，1：频道
+    private boolean osdNavigation = false;
+    private int osdButtonIndex = 0;
+    private View[] osdButtons;
     private boolean loaded = false;
     private int resizeMode = 0;
     private String currentMode = Prefs.LIVE_MODE_BUILTIN;
@@ -135,6 +139,8 @@ public class LiveActivity extends AppCompatActivity {
         rvChannels.setAdapter(channelAdapter);
         rvGroups.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         rvChannels.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        ((ViewGroup) overlay).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        overlay.setFocusable(false);
 
         playerView.setFocusable(false);
         playerView.setClickable(true);
@@ -144,6 +150,9 @@ public class LiveActivity extends AppCompatActivity {
         findViewById(R.id.btnList).setOnClickListener(v -> showOverlay());
         findViewById(R.id.btnSource).setOnClickListener(v -> switchSource(1));
         findViewById(R.id.btnScreen).setOnClickListener(v -> toggleResize());
+        osdButtons = new View[]{findViewById(R.id.btnMode), findViewById(R.id.btnList),
+                findViewById(R.id.btnSource), findViewById(R.id.btnScreen)};
+        for (View button : osdButtons) button.setFocusable(true);
 
         GestureDetector detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
@@ -624,6 +633,7 @@ public class LiveActivity extends AppCompatActivity {
     }
 
     private void showError(String msg) {
+        osdNavigation = false;
         hideOverlay();
         releasePlayerOnly();
         loadingBox.setVisibility(View.GONE);
@@ -682,14 +692,14 @@ public class LiveActivity extends AppCompatActivity {
     }
 
     private final Runnable hideOsd = () -> {
-        if (!overlayVisible) {
+        if (!overlayVisible && !osdNavigation) {
             topOsd.setVisibility(View.GONE);
             bottomOsd.setVisibility(View.GONE);
         }
     };
 
     private void hideOsd() {
-        if (!overlayVisible) {
+        if (!overlayVisible && !osdNavigation) {
             topOsd.setVisibility(View.GONE);
             bottomOsd.setVisibility(View.GONE);
         }
@@ -718,24 +728,15 @@ public class LiveActivity extends AppCompatActivity {
     private void showOverlay() {
         if (groups.isEmpty()) return;
         overlayVisible = true;
+        overlayPane = 0;
+        osdNavigation = false;
         overlay.setVisibility(View.VISIBLE);
         topOsd.setVisibility(View.GONE);
         bottomOsd.setVisibility(View.GONE);
         groupAdapter.notifyDataSetChanged();
         channelAdapter.notifyDataSetChanged();
         updateGroupTitle();
-        rvGroups.requestFocus();
-        rvGroups.post(() -> {
-            LinearLayoutManager lm = (LinearLayoutManager) rvGroups.getLayoutManager();
-            if (lm != null) lm.scrollToPositionWithOffset(groupIndex, 0);
-            // 让目标 group item 真正获得焦点
-            rvGroups.post(() -> {
-                View target = rvGroups.getChildAt(groupIndex - lm.findFirstVisibleItemPosition());
-                if (target != null) target.requestFocus();
-            });
-        });
-        rvChannels.requestFocus();
-        rvChannels.post(() -> rvChannels.scrollToPosition(channelIndex));
+        focusOverlayGroup();
     }
 
     private void hideOverlay() {
@@ -748,43 +749,197 @@ public class LiveActivity extends AppCompatActivity {
     private void scrollOverlayToCurrent() {
         groupAdapter.notifyDataSetChanged();
         channelAdapter.notifyDataSetChanged();
-        int pos = channelIndex;
-        rvChannels.post(() -> rvChannels.scrollToPosition(Math.max(0, pos)));
+        rvChannels.post(() -> rvChannels.scrollToPosition(Math.max(0, channelIndex)));
+    }
+
+    private void focusOverlayGroup() {
+        if (!overlayVisible || groups.isEmpty()) return;
+        overlayPane = 0;
+        final int pos = Math.max(0, Math.min(groupIndex, groups.size() - 1));
+        rvGroups.scrollToPosition(pos);
+        rvGroups.post(() -> {
+            if (!overlayVisible || overlayPane != 0) return;
+            RecyclerView.ViewHolder holder = rvGroups.findViewHolderForAdapterPosition(pos);
+            if (holder != null) holder.itemView.requestFocus();
+            else rvGroups.requestFocus();
+        });
+    }
+
+    private void focusOverlayChannel() {
+        if (!overlayVisible || groupIndex < 0 || groupIndex >= groups.size()) return;
+        int count = groups.get(groupIndex).channels.size();
+        if (count == 0) {
+            Util.toast(this, "该分组暂无频道");
+            focusOverlayGroup();
+            return;
+        }
+        overlayPane = 1;
+        channelIndex = Math.max(0, Math.min(channelIndex, count - 1));
+        final int pos = channelIndex;
+        rvChannels.scrollToPosition(pos);
+        rvChannels.post(() -> {
+            if (!overlayVisible || overlayPane != 1) return;
+            RecyclerView.ViewHolder holder = rvChannels.findViewHolderForAdapterPosition(pos);
+            if (holder != null) holder.itemView.requestFocus();
+            else rvChannels.requestFocus();
+        });
+    }
+
+    private void moveOverlayGroup(int delta) {
+        if (groups.isEmpty()) return;
+        int old = groupIndex;
+        groupIndex = (groupIndex + delta) % groups.size();
+        if (groupIndex < 0) groupIndex += groups.size();
+        channelIndex = 0;
+        groupAdapter.notifyItemChanged(old);
+        groupAdapter.notifyItemChanged(groupIndex);
+        channelAdapter.notifyDataSetChanged();
+        updateGroupTitle();
+        focusOverlayGroup();
+    }
+
+    private void moveOverlayChannel(int delta) {
+        if (groupIndex < 0 || groupIndex >= groups.size()) return;
+        int count = groups.get(groupIndex).channels.size();
+        if (count == 0) return;
+        int old = Math.max(0, Math.min(channelIndex, count - 1));
+        channelIndex = Math.max(0, Math.min(old + delta, count - 1));
+        if (old != channelIndex) {
+            channelAdapter.notifyItemChanged(old);
+            channelAdapter.notifyItemChanged(channelIndex);
+        }
+        focusOverlayChannel();
+    }
+
+    private void playOverlayChannel() {
+        if (groupIndex < 0 || groupIndex >= groups.size()) return;
+        LiveGroup group = groups.get(groupIndex);
+        if (channelIndex < 0 || channelIndex >= group.channels.size()) return;
+        int gi = groupIndex;
+        int ci = channelIndex;
+        hideOverlay();
+        playAt(gi, ci, sourceIndex, true);
+    }
+
+    private void enterOsdNavigation() {
+        if (osdButtons == null || osdButtons.length == 0) return;
+        osdNavigation = true;
+        osdButtonIndex = 0;
+        showOsd();
+        osdButtons[osdButtonIndex].requestFocus();
+    }
+
+    private void exitOsdNavigation() {
+        osdNavigation = false;
+        root.requestFocus();
+        showOsd();
+    }
+
+    private boolean dispatchOsdKey(KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        boolean handled = keyCode == KeyEvent.KEYCODE_DPAD_UP
+                || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_CHANNEL_UP
+                || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_SPACE
+                || keyCode == KeyEvent.KEYCODE_MENU
+                || keyCode == KeyEvent.KEYCODE_BACK;
+        if (!handled) return false;
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_CHANNEL_UP:
+                switchChannel(-1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_CHANNEL_DOWN:
+                switchChannel(1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                int delta = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
+                osdButtonIndex = (osdButtonIndex + delta + osdButtons.length) % osdButtons.length;
+                osdButtons[osdButtonIndex].requestFocus();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_SPACE:
+                if (event.getRepeatCount() == 0) osdButtons[osdButtonIndex].performClick();
+                return true;
+            case KeyEvent.KEYCODE_MENU:
+            case KeyEvent.KEYCODE_BACK:
+                exitOsdNavigation();
+                return true;
+            default:
+                return true;
+        }
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (overlayVisible) {
-            // overlay 打开时，让 RecyclerView 处理方向键遍历
-            // 但自己处理 OK（确认）、Menu、Info 等按键
-            int keyCode = event.getKeyCode();
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                switch (keyCode) {
-                    case KeyEvent.KEYCODE_DPAD_CENTER:
-                    case KeyEvent.KEYCODE_ENTER:
-                    case KeyEvent.KEYCODE_SPACE:
-                        // OK 键：找到当前有焦点的 item，触发它的点击
-                        View focused = getCurrentFocus();
-                        if (focused != null && focused.isClickable()) {
-                            focused.performClick();
-                        }
-                        return true;
-                    case KeyEvent.KEYCODE_MENU:
-                        hideOverlay();
-                        Util.toast(this, "重新加载" + Prefs.liveModeLabel(currentMode));
-                        loadSource(true);
-                        return true;
-                    case KeyEvent.KEYCODE_INFO:
-                    case KeyEvent.KEYCODE_GUIDE:
-                    case KeyEvent.KEYCODE_BACK:
-                        hideOverlay();
-                        return true;
-                }
-            }
-            // 方向键等交给 RecyclerView 自己处理焦点遍历
-            return super.dispatchKeyEvent(event);
+        if (!overlayVisible && osdNavigation && dispatchOsdKey(event)) return true;
+        if (!overlayVisible) return super.dispatchKeyEvent(event);
+
+        int keyCode = event.getKeyCode();
+        boolean handled = keyCode == KeyEvent.KEYCODE_DPAD_UP
+                || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_CHANNEL_UP
+                || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_SPACE
+                || keyCode == KeyEvent.KEYCODE_MENU
+                || keyCode == KeyEvent.KEYCODE_INFO
+                || keyCode == KeyEvent.KEYCODE_GUIDE
+                || keyCode == KeyEvent.KEYCODE_BACK;
+        if (!handled) return super.dispatchKeyEvent(event);
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
+
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_CHANNEL_UP:
+                if (overlayPane == 0) moveOverlayGroup(-1);
+                else moveOverlayChannel(-3);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_CHANNEL_DOWN:
+                if (overlayPane == 0) moveOverlayGroup(1);
+                else moveOverlayChannel(3);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                if (overlayPane == 1 && channelIndex % 3 == 0) focusOverlayGroup();
+                else if (overlayPane == 1) moveOverlayChannel(-1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (overlayPane == 0) focusOverlayChannel();
+                else moveOverlayChannel(1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_SPACE:
+                if (event.getRepeatCount() > 0) return true;
+                if (overlayPane == 0) focusOverlayChannel();
+                else playOverlayChannel();
+                return true;
+            case KeyEvent.KEYCODE_MENU:
+                hideOverlay();
+                Util.toast(this, "重新加载" + Prefs.liveModeLabel(currentMode));
+                loadSource(true);
+                return true;
+            case KeyEvent.KEYCODE_INFO:
+            case KeyEvent.KEYCODE_GUIDE:
+            case KeyEvent.KEYCODE_BACK:
+                hideOverlay();
+                return true;
+            default:
+                return true;
         }
-        return super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -814,8 +969,7 @@ public class LiveActivity extends AppCompatActivity {
                 else showOverlay();
                 return true;
             case KeyEvent.KEYCODE_MENU:
-                Util.toast(this, "重新加载" + Prefs.liveModeLabel(currentMode));
-                loadSource(true);
+                enterOsdNavigation();
                 return true;
             case KeyEvent.KEYCODE_INFO:
             case KeyEvent.KEYCODE_GUIDE:
@@ -853,6 +1007,8 @@ public class LiveActivity extends AppCompatActivity {
     public void onBackPressed() {
         if (overlayVisible) {
             hideOverlay();
+        } else if (osdNavigation) {
+            exitOsdNavigation();
         } else {
             super.onBackPressed();
         }
@@ -899,32 +1055,20 @@ public class LiveActivity extends AppCompatActivity {
             View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_group, parent, false);
             v.setFocusable(true);
             v.setClickable(true);
-            v.setOnFocusChangeListener((view, hasFocus) -> {
-                if (hasFocus) {
-                    int pos = rvGroups.getChildAdapterPosition(view);
-                    if (pos >= 0) {
-                        groupIndex = pos;
-                        channelIndex = 0;
-                        updateGroupTitle();
-                        groupAdapter.notifyDataSetChanged();
-                        channelAdapter.notifyDataSetChanged();
-                    }
-                }
-            });
             v.setOnClickListener(view -> {
                 int pos = rvGroups.getChildAdapterPosition(view);
-                if (pos < 0) return;
+                if (pos < 0 || pos == groupIndex) {
+                    focusOverlayChannel();
+                    return;
+                }
+                int old = groupIndex;
                 groupIndex = pos;
                 channelIndex = 0;
-                updateGroupTitle();
-                groupAdapter.notifyDataSetChanged();
+                groupAdapter.notifyItemChanged(old);
+                groupAdapter.notifyItemChanged(groupIndex);
                 channelAdapter.notifyDataSetChanged();
-                rvChannels.scrollToPosition(0);
-                rvChannels.post(() -> {
-                    rvChannels.requestFocus();
-                    View firstCh = rvChannels.getChildAt(0);
-                    if (firstCh != null) firstCh.requestFocus();
-                });
+                updateGroupTitle();
+                focusOverlayChannel();
             });
             return new VH(v);
         }
@@ -965,12 +1109,6 @@ public class LiveActivity extends AppCompatActivity {
             View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_channel, parent, false);
             v.setFocusable(true);
             v.setClickable(true);
-            v.setOnFocusChangeListener((view, hasFocus) -> {
-                if (hasFocus) {
-                    int pos = rvChannels.getChildAdapterPosition(view);
-                    if (pos >= 0) channelIndex = pos;
-                }
-            });
             v.setOnClickListener(view -> {
                 int pos = rvChannels.getChildAdapterPosition(view);
                 if (pos < 0) return;

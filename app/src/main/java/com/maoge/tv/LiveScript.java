@@ -30,6 +30,16 @@ import java.util.concurrent.TimeUnit;
 public final class LiveScript {
 
     private static final String TAG = "LiveScript";
+    private static final String PRELUDE = "function req(u,o){return __net.req(u,o?JSON.stringify(o):'');}"
+            + "function get(u,o){return req(u,o);}"
+            + "function post(u,o){o=o||{};o.method='POST';return req(u,o);}"
+            + "function md5(s){return __net.md5(s);}"
+            + "function base64(s){return __net.base64(s);}"
+            + "function base64Encode(s){return __net.base64(s);}"
+            + "function base64Decode(s){return __net.base64Decode(s);}"
+            + "function joinUrl(a,b){return __net.joinUrl(a,b);}"
+            + "function log(s){__net.log(String(s));}"
+            + "var console={log:log,warn:log,error:log};";
     private static final ExecutorService EXEC = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "live-script");
         t.setDaemon(true);
@@ -68,27 +78,11 @@ public final class LiveScript {
                 Scriptable scope = cx.initStandardObjects();
                 ScriptableObject.putProperty(scope, "__net",
                         org.mozilla.javascript.Context.javaToJS(new Net(), scope));
-                String prelude = "function req(u){return __net.req(u);}"
-                        + "function get(u){return __net.req(u);}"
-                        + "function md5(s){return __net.md5(s);}"
-                        + "function base64(s){return __net.base64(s);}"
-                        + "function joinUrl(a,b){return __net.joinUrl(a,b);}"
-                        + "function log(s){__net.log(String(s));}";
-                cx.evaluateString(scope, prelude, "prelude", 1, null);
+                cx.evaluateString(scope, PRELUDE, "prelude", 1, null);
                 cx.evaluateString(scope, code, "live-script", 1, null);
                 Object out = callAny(cx, scope, new String[]{
                         "live", "getLive", "liveContent", "getLives", "getChannels", "channels"});
-                if (out == null) {
-                    for (String n : new String[]{"live", "lives", "channels", "getLives"}) {
-                        Object v = scope.get(n, scope);
-                        if (v instanceof CharSequence
-                                || v instanceof org.mozilla.javascript.NativeArray
-                                || v instanceof org.mozilla.javascript.NativeObject) {
-                            out = v;
-                            break;
-                        }
-                    }
-                }
+                if (!hasResult(out)) out = propertyAny(scope);
                 return toText(cx, scope, out);
             } finally {
                 org.mozilla.javascript.Context.exit();
@@ -113,13 +107,7 @@ public final class LiveScript {
                 Scriptable scope = cx.initStandardObjects();
                 ScriptableObject.putProperty(scope, "__net",
                         org.mozilla.javascript.Context.javaToJS(new Net(), scope));
-                String prelude = "function req(u){return __net.req(u);}"
-                        + "function get(u){return __net.req(u);}"
-                        + "function md5(s){return __net.md5(s);}"
-                        + "function base64(s){return __net.base64(s);}"
-                        + "function joinUrl(a,b){return __net.joinUrl(a,b);}"
-                        + "function log(s){__net.log(String(s));}";
-                cx.evaluateString(scope, prelude, "prelude", 1, null);
+                cx.evaluateString(scope, PRELUDE, "prelude", 1, null);
                 cx.evaluateString(scope, code, "live-api", 1, null);
 
                 Object initFn = scope.get("init", scope);
@@ -162,14 +150,17 @@ public final class LiveScript {
             Object fn = scope.get(name, scope);
             if (fn instanceof Function) {
                 Object r = tryCall(cx, scope, scope, (Function) fn, arg);
-                if (r != null) return r;
+                if (hasResult(r)) return r;
             }
-            if (spiderObj instanceof Scriptable) {
-                Scriptable sp = (Scriptable) spiderObj;
-                Object m = sp.get(name, sp);
-                if (m instanceof Function) {
-                    Object r = tryCall(cx, sp, sp, (Function) m, arg);
-                    if (r != null) return r;
+            for (String ownerName : new String[]{"spider", "rule"}) {
+                Object owner = ownerName.equals("spider") ? spiderObj : scope.get(ownerName, scope);
+                if (owner instanceof Scriptable) {
+                    Scriptable sp = (Scriptable) owner;
+                    Object m = sp.get(name, sp);
+                    if (m instanceof Function) {
+                        Object r = tryCall(cx, sp, scope, (Function) m, arg);
+                        if (hasResult(r)) return r;
+                    }
                 }
             }
         }
@@ -180,13 +171,13 @@ public final class LiveScript {
                                   Function fn, String arg) {
         try {
             Object r = fn.call(cx, scope, thisObj, new Object[]{arg == null ? "" : arg});
-            if (r != null && !String.valueOf(r).isEmpty()) return r;
+            if (hasResult(r)) return r;
         } catch (Exception e) {
             Log.w(TAG, "call with arg failed: " + e);
         }
         try {
             Object r = fn.call(cx, scope, thisObj, new Object[0]);
-            if (r != null && !String.valueOf(r).isEmpty()) return r;
+            if (hasResult(r)) return r;
         } catch (Exception e) {
             Log.w(TAG, "call failed: " + e);
         }
@@ -199,13 +190,53 @@ public final class LiveScript {
             if (fn instanceof Function) {
                 try {
                     Object r = ((Function) fn).call(cx, scope, scope, new Object[0]);
-                    if (r != null) return r;
+                    if (hasResult(r)) return r;
                 } catch (Exception e) {
                     Log.w(TAG, "call " + name + " failed: " + e);
                 }
             }
+            for (String ownerName : new String[]{"spider", "rule"}) {
+                Object owner = scope.get(ownerName, scope);
+                if (!(owner instanceof Scriptable)) continue;
+                Scriptable sp = (Scriptable) owner;
+                Object method = sp.get(name, sp);
+                if (!(method instanceof Function)) continue;
+                try {
+                    Object r = ((Function) method).call(cx, scope, sp, new Object[0]);
+                    if (hasResult(r)) return r;
+                } catch (Exception e) {
+                    Log.w(TAG, "call " + ownerName + "." + name + " failed: " + e);
+                }
+            }
         }
         return null;
+    }
+
+    private static Object propertyAny(Scriptable scope) {
+        for (String ownerName : new String[]{"", "spider", "rule"}) {
+            Scriptable owner = scope;
+            if (!ownerName.isEmpty()) {
+                Object value = scope.get(ownerName, scope);
+                if (!(value instanceof Scriptable)) continue;
+                owner = (Scriptable) value;
+            }
+            for (String name : new String[]{"live", "lives", "channels", "getLives"}) {
+                Object value = owner.get(name, owner);
+                if ((value instanceof CharSequence
+                        || value instanceof org.mozilla.javascript.NativeArray
+                        || value instanceof org.mozilla.javascript.NativeObject) && hasResult(value)) {
+                    return value;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasResult(Object value) {
+        if (value == null || value == Scriptable.NOT_FOUND
+                || value == org.mozilla.javascript.Context.getUndefinedValue()) return false;
+        String text = String.valueOf(value).trim();
+        return !text.isEmpty() && !"undefined".equals(text) && !"null".equals(text);
     }
 
     private static String toText(org.mozilla.javascript.Context cx, Scriptable scope, Object value) {
@@ -403,9 +434,46 @@ public final class LiveScript {
     /** 提供给 JS 的网络 / 编码工具。 */
     public static final class Net {
         public String req(String url) {
+            return req(url, "");
+        }
+
+        public String req(String url, String optionsJson) {
             try {
-                return com.maoge.tv.Net.getSmart(url);
+                if (optionsJson == null || optionsJson.trim().isEmpty()) {
+                    return com.maoge.tv.Net.getSmart(url);
+                }
+                JSONObject options = new JSONObject(optionsJson);
+                String method = options.optString("method", "GET").toUpperCase();
+                okhttp3.Request.Builder builder = new okhttp3.Request.Builder()
+                        .url(url)
+                        .header("User-Agent", com.maoge.tv.Net.UA);
+                String contentType = options.optString("contentType", "");
+                JSONObject headers = options.optJSONObject("headers");
+                if (headers != null) {
+                    java.util.Iterator<String> keys = headers.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        String value = headers.optString(key, "");
+                        if ("content-type".equalsIgnoreCase(key)) contentType = value;
+                        builder.header(key, value);
+                    }
+                }
+                Object rawBody = options.opt("body");
+                String body = rawBody == null || JSONObject.NULL.equals(rawBody)
+                        ? "" : String.valueOf(rawBody);
+                if ("GET".equals(method) || "HEAD".equals(method)) {
+                    builder.method(method, null);
+                } else {
+                    if (contentType.isEmpty()) contentType = "application/x-www-form-urlencoded; charset=utf-8";
+                    builder.method(method, okhttp3.RequestBody.create(body,
+                            okhttp3.MediaType.parse(contentType)));
+                }
+                try (okhttp3.Response response = com.maoge.tv.Net.api().newCall(builder.build()).execute()) {
+                    if (!response.isSuccessful() || response.body() == null) return "";
+                    return response.body().string();
+                }
             } catch (Exception e) {
+                Log.w(TAG, "JS req failed: " + e.getMessage());
                 return "";
             }
         }
@@ -416,6 +484,10 @@ public final class LiveScript {
 
         public String base64(String s) {
             return Util.b64(s == null ? "" : s);
+        }
+
+        public String base64Decode(String s) {
+            return Util.unb64(s == null ? "" : s);
         }
 
         public String joinUrl(String base, String url) {

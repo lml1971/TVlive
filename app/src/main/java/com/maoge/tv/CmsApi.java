@@ -10,11 +10,13 @@ public final class CmsApi {
     }
 
     public static List<VodCategory> categories(VodSite site) throws Exception {
-        String text = fetch(site, "ac=list");
-        List<VodCategory> classes = CmsParser.parseClasses(text);
+        List<VodCategory> classes = new ArrayList<>();
+        try {
+            classes = CmsParser.parseClasses(fetch(site, "ac=list"));
+        } catch (IOException ignored) {
+        }
         if (classes.isEmpty()) {
-            String alt = fetch(site, "ac=videolist&pg=1");
-            classes = CmsParser.parseClasses(alt);
+            classes = CmsParser.parseClasses(fetch(site, "ac=videolist&pg=1"));
         }
         return classes;
     }
@@ -22,7 +24,11 @@ public final class CmsApi {
     public static List<VodItem> list(VodSite site, String tid, int page) throws Exception {
         StringBuilder q = new StringBuilder("ac=videolist&pg=").append(Math.max(1, page));
         if (tid != null && !tid.isEmpty()) q.append("&t=").append(Net.encode(tid));
-        List<VodItem> items = CmsParser.parseList(fetch(site, q.toString()), site);
+        List<VodItem> items = new ArrayList<>();
+        try {
+            items = CmsParser.parseList(fetch(site, q.toString()), site);
+        } catch (IOException ignored) {
+        }
         if (items.isEmpty()) {
             StringBuilder q2 = new StringBuilder("ac=detail&pg=").append(Math.max(1, page));
             if (tid != null && !tid.isEmpty()) q2.append("&t=").append(Net.encode(tid));
@@ -34,7 +40,11 @@ public final class CmsApi {
     public static List<VodItem> search(VodSite site, String word, int page) throws Exception {
         String wd = Net.encode(word == null ? "" : word.trim());
         String q = "ac=videolist&wd=" + wd + "&pg=" + Math.max(1, page);
-        List<VodItem> items = CmsParser.parseList(fetch(site, q), site);
+        List<VodItem> items = new ArrayList<>();
+        try {
+            items = CmsParser.parseList(fetch(site, q), site);
+        } catch (IOException ignored) {
+        }
         if (items.isEmpty()) {
             items = CmsParser.parseList(fetch(site, "ac=detail&wd=" + wd + "&pg=" + Math.max(1, page)), site);
         }
@@ -43,9 +53,14 @@ public final class CmsApi {
 
     public static VodDetail detail(VodSite site, String id) throws Exception {
         String ids = Net.encode(id == null ? "" : id);
-        VodDetail detail = CmsParser.parseDetail(fetch(site, "ac=videolist&ids=" + ids), site);
-        if (detail.sources.isEmpty() && detail.name.isEmpty()) {
-            detail = CmsParser.parseDetail(fetch(site, "ac=detail&ids=" + ids), site);
+        VodDetail detail = null;
+        try {
+            detail = CmsParser.parseDetail(fetch(site, "ac=videolist&ids=" + ids), site);
+        } catch (IOException ignored) {
+        }
+        if (detail == null || detail.sources.isEmpty()) {
+            VodDetail alt = CmsParser.parseDetail(fetch(site, "ac=detail&ids=" + ids), site);
+            if (detail == null || !alt.sources.isEmpty() || !alt.name.isEmpty()) detail = alt;
         }
         return detail;
     }

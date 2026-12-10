@@ -329,7 +329,7 @@ public class VodActivity extends AppCompatActivity {
             List<VodCategory> list = new ArrayList<>();
             String err = null;
             try {
-                list = SpiderHub.categories(s);
+                list = VodFilter.categories(SpiderHub.categories(s));
             } catch (Exception e) {
                 err = e.getMessage();
             }
@@ -423,6 +423,7 @@ public class VodActivity extends AppCompatActivity {
         final String word = keyword;
         final String typeId = tid;
         final boolean searchMode = !word.isEmpty();
+        final boolean doubanHome = !searchMode && typeId.isEmpty();
         loading = true;
         if (!append) {
             tvStatus.setText("加载中…");
@@ -430,13 +431,26 @@ public class VodActivity extends AppCompatActivity {
         executor.execute(() -> {
             List<VodItem> list = new ArrayList<>();
             String err = null;
+            boolean doubanLoaded = false;
             try {
-                list = searchMode ? SpiderHub.search(curSite, word, p)
-                        : SpiderHub.list(curSite, typeId, p);
+                if (searchMode) {
+                    list = SpiderHub.search(curSite, word, p);
+                } else if (doubanHome) {
+                    try {
+                        list = DoubanApi.home(curSite, p);
+                        doubanLoaded = !list.isEmpty();
+                    } catch (Exception ignored) {
+                    }
+                    if (!doubanLoaded && p == 1) list = SpiderHub.list(curSite, typeId, p);
+                } else {
+                    list = SpiderHub.list(curSite, typeId, p);
+                }
             } catch (Exception e) {
                 err = e.getMessage();
             }
+            list = VodFilter.items(list);
             final List<VodItem> result = list;
+            final boolean showDouban = doubanLoaded || (doubanHome && p > 1);
             final String error = err;
             runOnUiThread(() -> {
                 if (seq != requestSeq || site != curSite) return;
@@ -456,10 +470,11 @@ public class VodActivity extends AppCompatActivity {
                     return;
                 }
                 if (items.isEmpty()) {
-                    tvStatus.setText(searchMode ? "没有搜到「" + word + "」" : "该分类暂无内容");
+                    tvStatus.setText(searchMode ? "没有搜到「" + word + "」"
+                            : typeId.isEmpty() ? "暂无内容" : "接口在该分类暂无节目，请切换其它分类");
                     return;
                 }
-                String catName = "全部";
+                String catName = showDouban ? "豆瓣热门" : "全部";
                 for (VodCategory c : categories) {
                     if (c.id.equals(typeId)) {
                         catName = c.name;

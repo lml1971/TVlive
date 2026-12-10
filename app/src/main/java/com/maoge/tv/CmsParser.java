@@ -64,22 +64,11 @@ public final class CmsParser {
         if (text == null) return out;
         String t = text.trim();
         try {
+            JSONArray arr = null;
             if (t.startsWith("{")) {
-                JSONObject root = new JSONObject(JsonUtil.clean(t));
-                JSONArray arr = root.optJSONArray("list");
-                if (arr == null) {
-                    JSONObject data = root.optJSONObject("data");
-                    if (data != null) arr = data.optJSONArray("list");
-                }
-                if (arr == null) arr = root.optJSONArray("data");
-                if (arr != null) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject j = arr.optJSONObject(i);
-                        if (j == null) continue;
-                        VodItem item = fromJson(j, site);
-                        if (item != null) out.add(item);
-                    }
-                }
+                arr = listArray(new JSONObject(JsonUtil.clean(t)));
+            } else if (t.startsWith("[")) {
+                arr = new JSONArray(JsonUtil.clean(t));
             } else if (t.startsWith("<")) {
                 XmlDoc doc = parseXml(t);
                 for (Map<String, String> v : doc.videos) {
@@ -87,9 +76,33 @@ public final class CmsParser {
                     if (item != null) out.add(item);
                 }
             }
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject j = arr.optJSONObject(i);
+                    if (j == null) continue;
+                    VodItem item = fromJson(j, site);
+                    if (item != null) out.add(item);
+                }
+            }
         } catch (Exception ignored) {
         }
         return out;
+    }
+
+    private static JSONArray listArray(JSONObject root) {
+        for (String key : new String[]{"list", "rows", "items", "result", "data"}) {
+            JSONArray arr = root.optJSONArray(key);
+            if (arr != null) return arr;
+        }
+        for (String key : new String[]{"data", "result"}) {
+            JSONObject nested = root.optJSONObject(key);
+            if (nested == null) continue;
+            for (String listKey : new String[]{"list", "rows", "items", "data"}) {
+                JSONArray arr = nested.optJSONArray(listKey);
+                if (arr != null) return arr;
+            }
+        }
+        return null;
     }
 
     public static VodDetail parseDetail(String text, VodSite site) {
@@ -100,14 +113,13 @@ public final class CmsParser {
         try {
             if (t.startsWith("{")) {
                 JSONObject root = new JSONObject(JsonUtil.clean(t));
-                JSONArray arr = root.optJSONArray("list");
-                if (arr == null) {
-                    JSONObject data = root.optJSONObject("data");
-                    if (data != null) arr = data.optJSONArray("list");
-                }
+                JSONArray arr = listArray(root);
                 JSONObject j = null;
                 if (arr != null && arr.length() > 0) j = arr.optJSONObject(0);
-                if (j == null) j = root;
+                if (j == null) {
+                    j = root.optJSONObject("data");
+                    if (j == null) j = root;
+                }
                 fillJsonDetail(detail, j);
             } else if (t.startsWith("<")) {
                 XmlDoc doc = parseXml(t);
@@ -143,7 +155,7 @@ public final class CmsParser {
     private static void fillJsonDetail(VodDetail d, JSONObject j) {
         d.id = JsonUtil.optString(j, "vod_id", "id", "ids");
         d.name = Util.stripHtml(JsonUtil.optString(j, "vod_name", "name", "title"));
-        d.pic = JsonUtil.optString(j, "vod_pic", "pic", "vod_pic_thumb", "pic_thumb");
+        d.pic = JsonUtil.optString(j, "vod_pic", "pic", "vod_pic_thumb", "pic_thumb", "vod_pic_slide", "cover", "poster", "image");
         d.remarks = JsonUtil.optString(j, "vod_remarks", "vod_note", "remarks", "note");
         d.year = JsonUtil.optString(j, "vod_year", "year");
         d.area = JsonUtil.optString(j, "vod_area", "area");
@@ -208,7 +220,7 @@ public final class CmsParser {
         item.id = JsonUtil.optString(j, "vod_id", "id", "ids");
         item.name = Util.stripHtml(JsonUtil.optString(j, "vod_name", "name", "title"));
         if (item.name.isEmpty()) return null;
-        item.pic = JsonUtil.optString(j, "vod_pic", "pic", "vod_pic_thumb", "pic_thumb");
+        item.pic = JsonUtil.optString(j, "vod_pic", "pic", "vod_pic_thumb", "pic_thumb", "vod_pic_slide", "cover", "poster", "image");
         item.remarks = Util.stripHtml(JsonUtil.optString(j, "vod_remarks", "vod_note", "remarks", "note"));
         item.year = JsonUtil.optString(j, "vod_year", "year");
         item.area = JsonUtil.optString(j, "vod_area", "area");

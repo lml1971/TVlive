@@ -88,6 +88,10 @@ public class VodDetailActivity extends AppCompatActivity {
     }
 
     private void loadDetail() {
+        if (item.id != null && item.id.startsWith("douban:")) {
+            loadDoubanDetail();
+            return;
+        }
         executor.execute(() -> {
             VodDetail d = null;
             String err = null;
@@ -113,6 +117,53 @@ public class VodDetailActivity extends AppCompatActivity {
                 bindDetail();
             });
         });
+    }
+
+    private void loadDoubanDetail() {
+        final String title = item.name;
+        final String poster = item.pic;
+        final String remarks = item.remarks;
+        tvStatus.setText("正在按片名匹配播放源…");
+        executor.execute(() -> AutoSource.searchIncludingCurrent(getApplicationContext(), title, null,
+                0, 1, site, java.util.Collections.<String>emptySet(), new AutoSource.Callback() {
+                    @Override
+                    public boolean isCancelled() {
+                        return isFinishing() || isDestroyed();
+                    }
+
+                    @Override
+                    public void onProgress(String message) {
+                        runOnUiThread(() -> {
+                            if (!isFinishing()) tvStatus.setText(message);
+                        });
+                    }
+
+                    @Override
+                    public void onFound(VodSite foundSite, VodItem foundItem, VodDetail foundDetail,
+                                        int foundSource, int foundEpisode) {
+                        runOnUiThread(() -> {
+                            if (isFinishing()) return;
+                            site = foundSite;
+                            item = foundItem;
+                            if (!poster.isEmpty()) item.pic = poster;
+                            if (!remarks.isEmpty()) item.remarks = remarks;
+                            item.area = "豆瓣";
+                            detail = foundDetail;
+                            VodSession.site = site;
+                            VodSession.item = item;
+                            bindDetail();
+                        });
+                    }
+
+                    @Override
+                    public void onExhausted() {
+                        runOnUiThread(() -> {
+                            if (isFinishing()) return;
+                            tvStatus.setText("没有找到可播放源");
+                            tvDesc.setText("已保留豆瓣海报与片名，可返回点播页直接搜索或换线路重试。");
+                        });
+                    }
+                }));
     }
 
     private void bindDetail() {

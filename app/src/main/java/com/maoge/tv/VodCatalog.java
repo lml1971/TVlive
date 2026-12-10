@@ -349,6 +349,10 @@ public final class VodCatalog {
                 || low.startsWith("./") || low.startsWith("../") || s.startsWith("/")) {
             return Util.abs(base, s);
         }
+        if (!s.startsWith("{") && !s.startsWith("[")
+                && (s.contains("/") || low.matches(".*\\.(js|py|jar|json|php|xml|txt)([?#].*)?$"))) {
+            return Util.abs(base, s);
+        }
         return s;
     }
 
@@ -419,6 +423,7 @@ public final class VodCatalog {
         VodSite site = new VodSite();
         site.name = VodSite.cleanName(name.isEmpty() ? key : name);
         if (site.name.isEmpty()) site.name = line.name;
+        if (VodFilter.isAdult(site.name)) return null;
         site.key = Util.md5(kind + "|" + api + "|" + ext);
         site.type = String.valueOf(type);
         site.api = api;
@@ -534,7 +539,7 @@ public final class VodCatalog {
                 s.configUrl = o.optString("configUrl");
                 s.kind = o.optString("kind", "cms");
                 s.searchable = o.optBoolean("searchable", true);
-                if (!s.api.isEmpty()) out.add(s);
+                if (!s.api.isEmpty() && !VodFilter.isAdult(s.name)) out.add(s);
             }
             if (timeOut != null) timeOut[0] = root.optLong("time", 0);
             return out;

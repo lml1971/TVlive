@@ -135,7 +135,7 @@
             android:shadowDx="1"
             android:shadowDy="1"
             android:shadowRadius="3"
-            android:text="上下换台 · 左右换源 · OK 列表 · 菜单刷新"
+            android:text="上下换台 · 左右换源 · OK 列表 · 菜单控制条"
             android:textColor="#D6E2EE"
             android:textSize="13sp" />
 
