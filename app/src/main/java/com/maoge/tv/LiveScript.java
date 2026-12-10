@@ -68,7 +68,18 @@ public final class LiveScript {
                 cx.evaluateString(scope, prelude, "prelude", 1, null);
                 cx.evaluateString(scope, code, "live-script", 1, null);
                 Object out = callAny(cx, scope, new String[]{
-                        "live", "getLive", "liveContent", "getChannels", "channels"});
+                        "live", "getLive", "liveContent", "getLives", "getChannels", "channels"});
+                if (out == null) {
+                    for (String n : new String[]{"live", "lives", "channels", "getLives"}) {
+                        Object v = scope.get(n, scope);
+                        if (v instanceof CharSequence
+                                || v instanceof org.mozilla.javascript.NativeArray
+                                || v instanceof org.mozilla.javascript.NativeObject) {
+                            out = v;
+                            break;
+                        }
+                    }
+                }
                 return toText(cx, scope, out);
             } finally {
                 org.mozilla.javascript.Context.exit();
