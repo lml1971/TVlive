@@ -262,11 +262,22 @@ public class VodActivity extends AppCompatActivity {
         if (site == null) return false;
         failedSites.add(site.key);
         Prefs.markBadSite(this, site.key);
-        for (int i = allSites.indexOf(site) + 1; i < allSites.size(); i++) {
+        int n = allSites.size();
+        int start = allSites.indexOf(site);
+        int pick = -1;
+        for (int k = 1; k <= n; k++) {
+            int i = (start + k) % n;
             VodSite s = allSites.get(i);
-            if (failedSites.contains(s.key)) continue;
+            if (s.key.equals(site.key) || failedSites.contains(s.key)) continue;
+            if (pick < 0) pick = i;
+            if (!Prefs.isBadSite(this, s.key)) {
+                pick = i;
+                break;
+            }
+        }
+        if (pick >= 0) {
             Util.toast(this, "该源不可用，已自动切换下一个源");
-            selectSite(s);
+            selectSite(allSites.get(pick));
             return true;
         }
         if (autoNextLine(reason)) {
