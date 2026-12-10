@@ -1,7 +1,8 @@
 plugins {
     id 'com.android.application'
-    id 'com.chaquo.python'
 }
+
+apply plugin: 'com.chaquo.python'
 
 def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 def appVersionName = "1.0." + runNumber
