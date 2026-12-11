@@ -164,16 +164,18 @@ public class SettingsActivity extends AppCompatActivity {
                 return;
         }
         Uri uri = data.getData();
-        String name = uri.getLastPathSegment();
-        name = name == null ? "" : name.toLowerCase();
+        String name = LocalConfig.displayName(this, uri).toLowerCase();
+        // 某些文件提供方拿不到文件名，此时放行，由解析层按内容识别（脚本除外）
+        boolean unknownName = !name.contains(".");
         boolean ok;
         if (requestCode == REQ_LOCAL_SCRIPT) {
             ok = name.endsWith(".js") || name.endsWith(".py");
         } else if (requestCode == REQ_LOCAL_VOD) {
-            ok = name.endsWith(".json") || name.endsWith(".txt");
+            ok = name.endsWith(".json") || name.endsWith(".txt") || unknownName;
         } else {
             ok = name.endsWith(".m3u") || name.endsWith(".m3u8") || name.endsWith(".txt")
-                    || name.endsWith(".json") || name.endsWith(".js") || name.endsWith(".py");
+                    || name.endsWith(".json") || name.endsWith(".js") || name.endsWith(".py")
+                    || unknownName;
         }
         if (!ok) {
             Util.toast(this, tip);

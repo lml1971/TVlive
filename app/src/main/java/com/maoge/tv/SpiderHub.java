@@ -35,6 +35,19 @@ public final class SpiderHub {
         throw new Exception("该接口类型暂不支持");
     }
 
+    /** 首页推荐：站点没有分类时用 home 列表兜底，避免“分类空就什么都没有”。 */
+    public static List<VodItem> homeItems(VodSite s) throws Exception {
+        if (s.isCms()) return CmsApi.list(s, "", 1);
+        if (s.isJar() || s.isCsp()) {
+            return CmsParser.parseList(JarSpider.home(App.ctx(), s), s);
+        }
+        if (s.isPy()) {
+            if (!PySpider.available()) throw new Exception("Python 运行时不可用");
+            return CmsParser.parseList(PySpider.home(s), s);
+        }
+        return list(s, "", 1);
+    }
+
     public static List<VodItem> list(VodSite s, String tid, int page) throws Exception {
         if (s.isCms()) return CmsApi.list(s, tid, page);
         if (s.isDrpy()) return DrpySpider.list(s, tid, page);

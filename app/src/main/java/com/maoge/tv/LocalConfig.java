@@ -1,7 +1,9 @@
 package com.maoge.tv;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -37,7 +39,7 @@ public final class LocalConfig {
     /** 复制所选文件到私有目录并返回 file:// 地址；slot 为固定槽位名，避免路径注入。 */
     public static String importFrom(Context c, Uri uri, String slot) throws IOException {
         if (uri == null) throw new IOException("没有选择文件");
-        File dst = new File(dir(c), slot + ext(uri));
+        File dst = new File(dir(c), slot + ext(c, uri));
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
             if (in == null) throw new IOException("无法读取所选文件");
             try (OutputStream out = new FileOutputStream(dst)) {
@@ -78,9 +80,29 @@ public final class LocalConfig {
         }
     }
 
+    /**
+     * SAF 的 content:// 地址常常没有文件名（例如 document/123、msf:xx），
+     * 必须先查 DISPLAY_NAME，否则扩展名校验会把合法文件全部拒之门外。
+     */
+    public static String displayName(Context c, Uri uri) {
+        if (uri == null) return "";
+        try (Cursor cur = c.getContentResolver().query(uri, null, null, null, null)) {
+            if (cur != null && cur.moveToFirst()) {
+                int i = cur.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (i >= 0) {
+                    String n = cur.getString(i);
+                    if (n != null && !n.trim().isEmpty()) return n.trim();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        String n = uri.getLastPathSegment();
+        return n == null ? "" : n;
+    }
+
     /** 保留原文件扩展名（脚本要靠 .js/.py 判定类型），异常扩展名一律按 .txt 处理。 */
-    private static String ext(Uri uri) {
-        String name = uri.getLastPathSegment();
+    private static String ext(Context c, Uri uri) {
+        String name = displayName(c, uri);
         if (name == null) return ".txt";
         int dot = name.lastIndexOf('.');
         if (dot < 0 || dot == name.length() - 1) return ".txt";

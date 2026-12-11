@@ -291,7 +291,10 @@ public class VodActivity extends AppCompatActivity {
             }
         }
         if (pick >= 0) {
-            Util.toast(this, "该源不可用，已自动切换下一个源");
+            String why = reason == null ? "" : reason.trim();
+            if (why.length() > 60) why = why.substring(0, 60) + "…";
+            Util.toast(this, "源「" + site.name + "」失败" + (why.isEmpty() ? "" : "：" + why)
+                    + "，已切下一个源");
             selectSite(allSites.get(pick));
             return true;
         }
@@ -448,7 +451,11 @@ public class VodActivity extends AppCompatActivity {
         final String word = keyword;
         final String typeId = tid;
         final boolean searchMode = !word.isEmpty();
-        final boolean doubanHome = !searchMode && typeId.isEmpty();
+        // 只有豆瓣类站点才走豆瓣首页；以前是无条件优先豆瓣，把站点自己的内容全覆盖了
+        final String apiLow = curSite.api == null ? "" : curSite.api.toLowerCase();
+        final boolean doubanSite = apiLow.contains("doudou")
+                || (curSite.name != null && curSite.name.contains("豆瓣"));
+        final boolean doubanHome = !searchMode && typeId.isEmpty() && doubanSite;
         loading = true;
         if (!append) {
             tvStatus.setText("加载中…");
@@ -467,6 +474,13 @@ public class VodActivity extends AppCompatActivity {
                     } catch (Exception ignored) {
                     }
                     if (!doubanLoaded && p == 1) list = SpiderHub.list(curSite, typeId, p);
+                } else if (typeId.isEmpty() && p == 1) {
+                    // 首页优先站点自己的推荐；没有分类的站点也能出内容
+                    try {
+                        list = SpiderHub.homeItems(curSite);
+                    } catch (Exception ignored) {
+                    }
+                    if (list.isEmpty()) list = SpiderHub.list(curSite, typeId, p);
                 } else {
                     list = SpiderHub.list(curSite, typeId, p);
                 }
@@ -499,7 +513,8 @@ public class VodActivity extends AppCompatActivity {
                             : typeId.isEmpty() ? "暂无内容" : "接口在该分类暂无节目，请切换其它分类");
                     return;
                 }
-                String catName = showDouban ? "豆瓣热门" : "全部";
+                String catName = showDouban ? "豆瓣热门"
+                        : (categories.isEmpty() && typeId.isEmpty() ? "首页推荐" : "全部");
                 for (VodCategory c : categories) {
                     if (c.id.equals(typeId)) {
                         catName = c.name;
@@ -598,7 +613,9 @@ public class VodActivity extends AppCompatActivity {
                     String text = (s.name + " " + s.kindLabel()).toLowerCase();
                     if (f.isEmpty() || text.contains(f)) shown.add(s);
                 }
-                count.setText("共 " + shown.size() + " 个源");
+                int hidden = line != null ? VodCatalog.hiddenCsp(line.url) : 0;
+                count.setText("共 " + shown.size() + " 个源"
+                        + (hidden > 0 ? "（" + hidden + " 个 CSP 缺 spider 已隐藏）" : ""));
                 type.setText("◀ 切换线路");
                 siteAdapter.notifyDataSetChanged();
             }

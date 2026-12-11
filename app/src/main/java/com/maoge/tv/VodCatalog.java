@@ -51,7 +51,7 @@ public final class VodCatalog {
     private static final long TTL = 6 * 60 * 60 * 1000L;
     private static final int SCHEMA = 3;
     private static final String LINES_FILE = "vod_lines.json";
-    private static final String SITES_PREFIX = "vod_sites_";
+    private static final String SITES_PREFIX = "vod_sites_v2_";
 
     private static volatile List<Line> linesMemory;
     private static volatile long linesTime;
@@ -401,10 +401,17 @@ public final class VodCatalog {
                     }
                 }
             }
+            int hiddenCsp = 0;
             for (JSONObject s : arr) {
+                String a = JsonUtil.optString(s, "api", "api_url").toLowerCase(Locale.US);
+                if ((a.startsWith("csp_") || a.startsWith("sp_")) && spiderUrl.isEmpty()
+                        && JsonUtil.optString(s, "jar").isEmpty()) {
+                    hiddenCsp++;
+                }
                 VodSite site = toSite(s, line, spiderUrl, spiderMd5);
                 if (site != null) out.add(site);
             }
+            HIDDEN_CSP.put(line.url, hiddenCsp);
         } catch (Exception ignored) {
         }
         return out;
@@ -517,6 +524,14 @@ public final class VodCatalog {
         site.kind = kind;
         site.searchable = s.optInt("searchable", 1) != 0;
         return site;
+    }
+
+    private static final Map<String, Integer> HIDDEN_CSP = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 该线路因缺少 spider 而被隐藏的 CSP 站点数，用于解释“怎么只剩 CMS”。 */
+    public static int hiddenCsp(String lineUrl) {
+        Integer n = HIDDEN_CSP.get(lineUrl);
+        return n == null ? 0 : n;
     }
 
     // ---------------- 缓存文件 ----------------
