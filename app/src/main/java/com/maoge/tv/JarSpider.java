@@ -49,6 +49,10 @@ public final class JarSpider {
         return invoke(c, site, "homeContent", new Object[]{true});
     }
 
+    public static String homeVideo(Context c, VodSite site) throws Exception {
+        return invoke(c, site, "homeVideoContent", new Object[0]);
+    }
+
     public static String category(Context c, VodSite site, String tid, int page) throws Exception {
         HashMap<String, String> ext = new HashMap<>();
         return invoke(c, site, "categoryContent",
@@ -109,13 +113,30 @@ public final class JarSpider {
             // 记录最近一次接口返回，供“源诊断”判断是源失效还是解析问题
             String brief = java.util.Arrays.toString(args);
             if (brief.length() > 90) brief = brief.substring(0, 90) + "…";
+            String parsed = "";
+            if (name.startsWith("home") || name.equals("categoryContent")
+                    || name.equals("searchContent")) {
+                parsed = "；解析分类 " + CmsParser.parseClasses(out).size()
+                        + " 个，影片 " + CmsParser.parseList(out, site).size() + " 条";
+            }
             String head = out.length() > 800 ? out.substring(0, 800) + "…" : out;
-            LAST = site.name + " · " + name + brief + " → 返回 " + out.length() + " 字符\n" + head;
+            LAST = site.name + " · " + name + brief + " → 返回 " + out.length() + " 字符"
+                    + parsed + "\n" + head;
             return out;
         } catch (java.util.concurrent.ExecutionException e) {
             Throwable cause = e.getCause();
+            if (cause instanceof java.lang.reflect.InvocationTargetException
+                    && cause.getCause() != null) {
+                cause = cause.getCause();
+            }
             if (cause instanceof NoClassDefFoundError) throw new IOException(unsupported(cause), cause);
-            if (cause instanceof Exception) throw (Exception) cause;
+            if (cause instanceof Exception) {
+                String message = cause.getMessage();
+                if (message == null || message.trim().isEmpty()) {
+                    throw new IOException(name + " 执行失败：\n" + Log.getStackTraceString(cause), cause);
+                }
+                throw (Exception) cause;
+            }
             throw new IOException(cause == null ? "爬虫执行失败" : String.valueOf(cause), cause);
         } catch (java.util.concurrent.TimeoutException e) {
             throw new IOException("接口响应超时（40 秒）", e);

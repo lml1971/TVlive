@@ -372,7 +372,7 @@ public class VodActivity extends AppCompatActivity {
             try {
                 list = VodFilter.categories(SpiderHub.categories(s));
             } catch (Exception e) {
-                err = e.getMessage();
+                err = e.toString();
             }
             final List<VodCategory> result = list;
             final String error = err;
@@ -523,7 +523,7 @@ public class VodActivity extends AppCompatActivity {
                     list = SpiderHub.list(curSite, typeId, p);
                 }
             } catch (Exception e) {
-                err = e.getMessage();
+                err = e.toString();
             }
             list = VodFilter.items(list);
             final List<VodItem> result = list;

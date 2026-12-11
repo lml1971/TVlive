@@ -39,7 +39,9 @@ public final class SpiderHub {
     public static List<VodItem> homeItems(VodSite s) throws Exception {
         if (s.isCms()) return CmsApi.list(s, "", 1);
         if (s.isJar() || s.isCsp()) {
-            return CmsParser.parseList(JarSpider.home(App.ctx(), s), s);
+            List<VodItem> out = CmsParser.parseList(JarSpider.home(App.ctx(), s), s);
+            if (!out.isEmpty()) return out;
+            return CmsParser.parseList(JarSpider.homeVideo(App.ctx(), s), s);
         }
         if (s.isPy()) {
             if (!PySpider.available()) throw new Exception("Python 运行时不可用");
