@@ -298,12 +298,44 @@ public final class DrpySpider {
         return r;
     }
 
+    /** 尝试加载规则同目录（或 drpy 引擎同目录）的 muban.js 模板库。 */
+    private static String mubanCode(VodSite site) {
+        String codeUrl = site.isDrpy() && !site.ext.isEmpty() ? site.ext : site.api;
+        String[] bases = {site.api, codeUrl};
+        for (String b : bases) {
+            if (b == null || !b.startsWith("http")) continue;
+            int slash = b.lastIndexOf('/');
+            if (slash < 8) continue;
+            String u = b.substring(0, slash + 1) + "muban.js";
+            try {
+                String c = Net.getQuick(u);
+                if (c != null && c.length() > 200 && c.contains("muban")) return c;
+            } catch (Exception ignored) {
+            }
+        }
+        return "";
+    }
+
     private static Rule parseRule(VodSite site, String code) throws Exception {
         Context cx = Context.enter();
         try {
             cx.setOptimizationLevel(-1);
             cx.setLanguageVersion(Context.VERSION_ES6);
             Scriptable scope = cx.initStandardObjects();
+            // drpy 规则常写 Object.assign(muban.首图, {...})，模板在同目录 muban.js
+            if (code.contains("muban")) {
+                String muban = mubanCode(site);
+                if (!muban.isEmpty()) {
+                    try {
+                        cx.evaluateString(scope, muban, "muban.js", 1, null);
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (!(scope.get("muban", scope) instanceof Scriptable)) {
+                    // 兜底避免 ReferenceError 直接中断，规则自带字段仍可用
+                    cx.evaluateString(scope, "var muban = muban || {};", "muban.stub", 1, null);
+                }
+            }
             cx.evaluateString(scope, code, "rule.js", 1, null);
             Object ro = scope.get("rule", scope);
             if (!(ro instanceof Scriptable)) throw new Exception("drpy 规则中没有 rule 对象，可能是专用脚本");

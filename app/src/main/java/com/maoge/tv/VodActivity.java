@@ -376,7 +376,14 @@ public class VodActivity extends AppCompatActivity {
                 if (seq != catSeq || site != s) return;
                 categories.clear();
                 categories.addAll(result);
-                selectedCat = 0;
+                // 非 CMS 源（CSP/DRPY/PY）空 tid 常返回空列表，默认落在第一个分类
+                if (!result.isEmpty() && !s.isCms()) {
+                    selectedCat = 1;
+                    tid = catId(result.get(0));
+                } else {
+                    selectedCat = 0;
+                    tid = "";
+                }
                 buildCategoryChips(-1);
                 if (error != null) {
                     tvStatus.setText("分类读取失败，仍可浏览最新内容（" + error + "）");
@@ -394,6 +401,13 @@ public class VodActivity extends AppCompatActivity {
                 loadItems(false);
             });
         });
+    }
+
+    /** 部分 CSP 的 class 只有名称没有 type_id，非 CMS 源用名称当 tid 试一次。 */
+    private String catId(VodCategory c) {
+        if (c == null) return "";
+        if (c.id != null && !c.id.isEmpty()) return c.id;
+        return site != null && !site.isCms() ? c.name : "";
     }
 
     private void buildCategoryChips(int focusIndex) {
@@ -432,7 +446,7 @@ public class VodActivity extends AppCompatActivity {
             if (loading) return;
             selectedCat = index;
             tid = index == 0 || index - 1 >= categories.size()
-                    ? "" : categories.get(index - 1).id;
+                    ? "" : catId(categories.get(index - 1));
             keyword = "";
             etSearch.setText("");
             adapter.showSite = false;
@@ -528,8 +542,15 @@ public class VodActivity extends AppCompatActivity {
                     return;
                 }
                 if (items.isEmpty()) {
-                    tvStatus.setText(searchMode ? "没有搜到「" + word + "」"
-                            : typeId.isEmpty() ? "暂无内容" : "接口在该分类暂无节目，请切换其它分类");
+                    if (searchMode) {
+                        tvStatus.setText("没有搜到「" + word + "」");
+                    } else if (!categories.isEmpty() && typeId.isEmpty()) {
+                        tvStatus.setText("该源需先点上方具体分类，或直接输入片名搜索");
+                    } else if (!typeId.isEmpty()) {
+                        tvStatus.setText("该分类返回空列表，可换分类、换源，或直接搜索片名");
+                    } else {
+                        tvStatus.setText("暂无内容，可尝试输入片名搜索");
+                    }
                     return;
                 }
                 String catName = showDouban ? "豆瓣热门"
