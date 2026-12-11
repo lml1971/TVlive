@@ -8,8 +8,11 @@ import java.util.regex.Pattern;
 final class VodFilter {
 
     private static final Pattern BLOCKED = Pattern.compile(
-            "伦理|成人|色情|情色|性爱|三级|无码|有码|麻豆|果冻传媒|"
-                    + "91(?:视频|制片|传媒|国产|porn)|(?:^|[^a-z])av(?:[^a-z]|$)",
+            "伦理|成人|色情|情色|情欲|性爱|性交|口交|肛交|三级|无码|有码|限制级|"
+                    + "女优|无套|中出|潮吹|自慰|乱伦|迷奸|强奸|偷拍|偷情|母子|父女|"
+                    + "麻豆|果冻传媒|天美传媒|星空传媒|蜜桃传媒|乌鸦传媒|皇家华人|swag|写真|"
+                    + "91(?:视频|制片|传媒|国产|porn)|18禁|十八禁|18\\+|"
+                    + "(?:^|[^a-z])(?:porn|xxx|adult|hentai|jav|milf|anal|erotic|r18|uncensored|sex)(?:[^a-z]|$)",
             Pattern.CASE_INSENSITIVE);
 
     private VodFilter() {

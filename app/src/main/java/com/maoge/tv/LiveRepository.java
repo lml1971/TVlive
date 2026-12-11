@@ -136,6 +136,7 @@ public final class LiveRepository {
         LinkedHashMap<String, LiveGroup> map = new LinkedHashMap<>();
         for (LiveGroup g : all) map.put(g.name, g);
         for (LiveGroup g : parsed) {
+            if (g == null || VodFilter.isAdult(g.name)) continue;
             LiveGroup target = map.get(g.name);
             if (target == null) {
                 target = new LiveGroup(g.name);
@@ -143,6 +144,7 @@ public final class LiveRepository {
                 all.add(target);
             }
             for (Channel c : g.channels) {
+                if (c == null || VodFilter.isAdult(c.name)) continue;
                 Channel exist = null;
                 for (Channel t : target.channels) {
                     if (t.name.equals(c.name)) {

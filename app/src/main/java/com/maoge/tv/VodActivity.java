@@ -714,6 +714,10 @@ public class VodActivity extends AppCompatActivity {
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
                     .into(holder.poster);
             holder.itemView.setOnClickListener(v -> {
+                if (VodFilter.isAdult(item.name, item.remarks)) {
+                    Util.toast(VodActivity.this, "该内容已被过滤，已为你屏蔽");
+                    return;
+                }
                 VodSession.site = item.site != null ? item.site : site;
                 VodSession.item = item;
                 VodSession.detail = null;
