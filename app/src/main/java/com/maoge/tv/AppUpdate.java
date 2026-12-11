@@ -209,6 +209,9 @@ public final class AppUpdate {
                 {"gh-proxy 加速", GH_PROXY + direct},
                 {"ghfast 加速", "https://ghfast.top/" + direct},
                 {"ghproxy 加速", "https://ghproxy.net/" + direct},
+                {"moeyy 加速", "https://github.moeyy.xyz/" + direct},
+                {"llkk 加速", "https://gh.llkk.cc/" + direct},
+                {"gitmirror 加速", "https://hub.gitmirror.com/" + direct},
                 {"直连", direct},
         };
         IOException last = null;

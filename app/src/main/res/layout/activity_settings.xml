@@ -53,20 +53,35 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/etLive"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/bg_input"
-            android:hint="@string/live_hint"
-            android:inputType="textUri"
-            android:paddingLeft="14dp"
-            android:paddingRight="14dp"
-            android:singleLine="true"
-            android:textColor="@color/text"
-            android:textColorHint="@color/text_dim"
-            android:textSize="13sp" />
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etLive"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_input"
+                android:hint="@string/live_hint"
+                android:inputType="textUri"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp"
+                android:singleLine="true"
+                android:textColor="@color/text"
+                android:textColorHint="@color/text_dim"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnQrLive"
+                style="@style/Btn"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="扫码" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -77,20 +92,35 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/etLiveScript"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/bg_input"
-            android:hint="@string/live_script_hint"
-            android:inputType="textUri"
-            android:paddingLeft="14dp"
-            android:paddingRight="14dp"
-            android:singleLine="true"
-            android:textColor="@color/text"
-            android:textColorHint="@color/text_dim"
-            android:textSize="13sp" />
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etLiveScript"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_input"
+                android:hint="@string/live_script_hint"
+                android:inputType="textUri"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp"
+                android:singleLine="true"
+                android:textColor="@color/text"
+                android:textColorHint="@color/text_dim"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnQrLiveScript"
+                style="@style/Btn"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="扫码" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -101,20 +131,35 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/etVod"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/bg_input"
-            android:hint="@string/vod_hint"
-            android:inputType="textUri"
-            android:paddingLeft="14dp"
-            android:paddingRight="14dp"
-            android:singleLine="true"
-            android:textColor="@color/text"
-            android:textColorHint="@color/text_dim"
-            android:textSize="13sp" />
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etVod"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_input"
+                android:hint="@string/vod_hint"
+                android:inputType="textUri"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp"
+                android:singleLine="true"
+                android:textColor="@color/text"
+                android:textColorHint="@color/text_dim"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnQrVod"
+                style="@style/Btn"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="扫码" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -124,17 +169,32 @@
             android:textColor="@color/text_dim"
             android:textSize="13sp" />
 
-        <EditText
-            android:id="@+id/etExtraLive"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="96dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/bg_input"
-            android:gravity="top|start"
-            android:inputType="textMultiLine|textUri"
-            android:padding="14dp"
-            android:textColor="@color/text"
-            android:textSize="13sp" />
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etExtraLive"
+                android:layout_width="0dp"
+                android:layout_height="96dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_input"
+                android:gravity="top|start"
+                android:inputType="textMultiLine|textUri"
+                android:padding="14dp"
+                android:textColor="@color/text"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnQrExtraLive"
+                style="@style/Btn"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="扫码" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -144,17 +204,32 @@
             android:textColor="@color/text_dim"
             android:textSize="13sp" />
 
-        <EditText
-            android:id="@+id/etExtraVod"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="96dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/bg_input"
-            android:gravity="top|start"
-            android:inputType="textMultiLine|textUri"
-            android:padding="14dp"
-            android:textColor="@color/text"
-            android:textSize="13sp" />
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etExtraVod"
+                android:layout_width="0dp"
+                android:layout_height="96dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_input"
+                android:gravity="top|start"
+                android:inputType="textMultiLine|textUri"
+                android:padding="14dp"
+                android:textColor="@color/text"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnQrExtraVod"
+                style="@style/Btn"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="扫码" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"

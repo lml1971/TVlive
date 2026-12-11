@@ -35,6 +35,14 @@ public class SettingsActivity extends AppCompatActivity {
         Button clear = findViewById(R.id.btnClear);
 
         save.setOnClickListener(v -> saveAndExit());
+        findViewById(R.id.btnQrLive).setOnClickListener(v -> scan(etLive, "扫码填写直播源", "填写完整 http 地址"));
+        findViewById(R.id.btnQrLiveScript).setOnClickListener(v ->
+                scan(etLiveScript, "扫码填写直播脚本", "填写 .js 或 .py 的 http 地址"));
+        findViewById(R.id.btnQrVod).setOnClickListener(v -> scan(etVod, "扫码填写点播接口", "填写完整 http 地址"));
+        findViewById(R.id.btnQrExtraLive).setOnClickListener(v ->
+                scan(etExtraLive, "扫码填写扩展直播源", "每行一个地址，发送后覆盖本框内容"));
+        findViewById(R.id.btnQrExtraVod).setOnClickListener(v ->
+                scan(etExtraVod, "扫码填写扩展点播接口", "每行一个地址，发送后覆盖本框内容"));
         def.setOnClickListener(v -> {
             etLive.setText("");
             etLiveScript.setText("");
@@ -98,6 +106,15 @@ public class SettingsActivity extends AppCompatActivity {
         VodCatalog.clear(this);
         Util.toast(this, "已保存，下次进入生效");
         finish();
+    }
+
+    private void scan(EditText target, String title, String hint) {
+        PhoneInput.show(this, title, hint, target.getText().toString(), text -> {
+            if (text == null || text.isEmpty()) return;
+            target.setText(text);
+            target.setSelection(target.getText().length());
+            Util.toast(this, "已填入，修改后点保存生效");
+        });
     }
 
     public void onBackClick(View v) {

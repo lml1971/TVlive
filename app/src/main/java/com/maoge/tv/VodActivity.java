@@ -102,6 +102,14 @@ public class VodActivity extends AppCompatActivity {
         findViewById(R.id.btnSite).setOnClickListener(v -> showSiteDialog());
         findViewById(R.id.btnRefresh).setOnClickListener(v -> refreshCatalog());
         findViewById(R.id.btnSearch).setOnClickListener(v -> doSearch());
+        findViewById(R.id.btnHistory).setOnClickListener(v ->
+                startActivity(new Intent(VodActivity.this, HistoryActivity.class)));
+        findViewById(R.id.btnQrSearch).setOnClickListener(v -> PhoneInput.show(this,
+                "手机扫码搜索", "手机扫码后输入片名，电视自动搜索", "",
+                text -> {
+                    etSearch.setText(text);
+                    doSearch();
+                }));
         etSearch.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH
                     || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {

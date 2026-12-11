@@ -128,6 +128,8 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (episodeIndex < 0 || episodeIndex >= src.episodes.size()) episodeIndex = 0;
         playCurrent();
+        // 从历史记录进入时恢复上次播放进度
+        resumePos = getIntent().getLongExtra("position", 0);
         findViewById(R.id.btnPlayPause).requestFocus();
         showControls();
     }
@@ -216,6 +218,7 @@ public class PlayerActivity extends AppCompatActivity {
         rvEpisodes.scrollToPosition(episodeIndex);
         VodSession.sourceIndex = sourceIndex;
         VodSession.episodeIndex = episodeIndex;
+        VodHistory.save(this, detail, VodSession.site, sourceIndex, episodeIndex, 0);
         showControls();
 
         final VodSite site = detail.site != null ? detail.site : VodSession.site;
@@ -490,10 +493,22 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        saveHistory();
         if (player != null && player.isPlaying()) {
             wasPlaying = true;
             player.pause();
         }
+    }
+
+    /** 记录/更新播放历史（含当前进度）。 */
+    private void saveHistory() {
+        if (detail == null) return;
+        long pos = 0;
+        try {
+            if (player != null) pos = player.getCurrentPosition();
+        } catch (Exception ignored) {
+        }
+        VodHistory.save(this, detail, VodSession.site, sourceIndex, episodeIndex, pos);
     }
 
     @Override
@@ -508,6 +523,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        saveHistory();
         resolveSeq++;
         autoSeq++;
         resolver.shutdownNow();
