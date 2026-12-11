@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -15,9 +16,8 @@ import com.google.zxing.BarcodeFormat;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.Inet4Address;
@@ -26,14 +26,19 @@ import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.UUID;
 
 /**
  * 手机扫码输入：电视显示二维码，手机打开局域网页面输入文字，回填到电视。
+ * 输入页地址带一次性随机令牌，且限制请求行长度与输入长度，避免同网段随意注入。
  */
 public final class PhoneInput {
+
+    private static final String TAG = "PhoneInput";
+    private static final int MAX_LINE = 4096;
+    private static final int MAX_TEXT = 1000;
 
     public interface OnText {
         void onText(String text);
@@ -49,7 +54,8 @@ public final class PhoneInput {
             Util.toast(activity, "未获取到局域网地址，请先把电视连上 Wi-Fi");
             return;
         }
-        final InputServer server = new InputServer();
+        final String token = UUID.randomUUID().toString().replace("-", "");
+        final InputServer server = new InputServer(token);
         try {
             server.start(text -> activity.runOnUiThread(() -> {
                 onText.onText(text);
@@ -59,7 +65,7 @@ public final class PhoneInput {
             Util.toast(activity, "启动手机输入服务失败：" + e.getMessage());
             return;
         }
-        final String url = "http://" + ip + ":" + server.port() + "/";
+        final String url = "http://" + ip + ":" + server.port() + "/t/" + token + "/";
 
         int pad = Util.dp(activity, 20);
         LinearLayout box = new LinearLayout(activity);
@@ -133,17 +139,30 @@ public final class PhoneInput {
     }
 
     private static final class InputServer {
+        private final String token;
         private ServerSocket socket;
         private volatile boolean closed;
+
+        InputServer(String token) {
+            this.token = token;
+        }
 
         void start(OnText cb) throws IOException {
             socket = new ServerSocket(0);
             Thread t = new Thread(() -> {
                 while (!closed) {
-                    try (Socket s = socket.accept()) {
+                    Socket s = null;
+                    try {
+                        s = socket.accept();
+                        s.setSoTimeout(8000);
                         handle(s, cb);
+                    } catch (IOException e) {
+                        // 单个连接异常不应终止服务；仅在服务已关闭时退出
+                        if (closed) break;
                     } catch (Exception e) {
-                        if (!closed) break;
+                        if (closed) break;
+                    } finally {
+                        closeQuietly(s);
                     }
                 }
             }, "phone-input");
@@ -163,33 +182,46 @@ public final class PhoneInput {
             }
         }
 
-        private void handle(Socket s, OnText cb) {
-            try {
-                BufferedReader in = new BufferedReader(new InputStreamReader(
-                        s.getInputStream(), StandardCharsets.UTF_8));
-                String line = in.readLine();
-                if (line == null) return;
-                // GET /?t=xxx HTTP/1.1
-                String[] parts = line.split(" ");
-                String path = parts.length > 1 ? parts[1] : "/";
-                String body;
-                if (path.startsWith("/send")) {
-                    String text = param(path, "t");
-                    if (text == null) text = "";
-                    cb.onText(text.trim());
-                    body = page("已发送到电视",
-                            "<p class=\"ok\">已发送：" + escape(text) + "</p>"
-                                    + "<p><a href=\"/\">继续输入</a></p>");
-                } else {
-                    body = page("手机输入", form());
-                }
-                write(s, body);
-            } catch (Exception ignored) {
+        private void handle(Socket s, OnText cb) throws IOException {
+            String line = readLine(s.getInputStream());
+            if (line == null) return;
+            String[] parts = line.split(" ");
+            String path = parts.length > 1 ? parts[1] : "/";
+            String base = "/t/" + token;
+            if (!path.startsWith(base)) {
+                write(s, 403, page("已失效", "<p class=\"ok\">链接已失效，请在电视上重新打开扫码输入</p>"));
+                return;
+            }
+            String rest = path.substring(base.length());
+            if (rest.startsWith("/send")) {
+                String text = param(path, "t");
+                if (text == null) text = "";
+                text = text.trim();
+                if (text.length() > MAX_TEXT) text = text.substring(0, MAX_TEXT);
+                cb.onText(text);
+                write(s, 200, page("已发送到电视",
+                        "<p class=\"ok\">已发送：" + escape(text) + "</p>"
+                                + "<p><a href=\"" + base + "/\">继续输入</a></p>"));
+            } else {
+                write(s, 200, page("手机输入", form(base)));
             }
         }
 
-        private String form() {
-            return "<form method=\"get\" action=\"/send\">"
+        /** 限制单行长度，防止无上限读取占用内存。 */
+        private String readLine(InputStream in) throws IOException {
+            StringBuilder sb = new StringBuilder();
+            int c;
+            while ((c = in.read()) != -1) {
+                if (c == '\n') break;
+                if (c == '\r') continue;
+                sb.append((char) c);
+                if (sb.length() >= MAX_LINE) break;
+            }
+            return sb.length() == 0 ? null : sb.toString();
+        }
+
+        private String form(String base) {
+            return "<form method=\"get\" action=\"" + base + "/send\">"
                     + "<input name=\"t\" autofocus autocomplete=\"off\" placeholder=\"在这里输入\">"
                     + "<button type=\"submit\">发送到电视</button></form>";
         }
@@ -232,16 +264,13 @@ public final class PhoneInput {
 
         private String escape(String s) {
             if (s == null) return "";
-            try {
-                return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-            } catch (Exception e) {
-                return s;
-            }
+            return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
         }
 
-        private void write(Socket s, String body) throws IOException {
+        private void write(Socket s, int code, String body) throws IOException {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            String head = "HTTP/1.1 200 OK\r\n"
+            String reason = code == 200 ? "OK" : "Forbidden";
+            String head = "HTTP/1.1 " + code + " " + reason + "\r\n"
                     + "Content-Type: text/html; charset=utf-8\r\n"
                     + "Content-Length: " + bytes.length + "\r\n"
                     + "Cache-Control: no-store\r\n"
@@ -250,6 +279,15 @@ public final class PhoneInput {
             out.write(head.getBytes(StandardCharsets.UTF_8));
             out.write(bytes);
             out.flush();
+        }
+
+        private void closeQuietly(Socket s) {
+            if (s == null) return;
+            try {
+                s.close();
+            } catch (IOException e) {
+                Log.w(TAG, "close socket: " + e.getMessage());
+            }
         }
     }
 }

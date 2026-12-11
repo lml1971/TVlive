@@ -2,8 +2,4 @@
 <paths>
     <!-- 应用外部存储根目录: /storage/emulated/0/Android/data/com.maoge.tv/files/Download/ -->
     <external-files-path name="downloads" path="Download" />
-    <!-- 缓存目录 -->
-    <cache-path name="cache" path="." />
-    <!-- 主缓存 -->
-    <external-cache-path name="external-cache" path="." />
 </paths>

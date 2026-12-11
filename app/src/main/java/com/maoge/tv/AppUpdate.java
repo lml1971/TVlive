@@ -239,13 +239,16 @@ public final class AppUpdate {
         throw last == null ? new IOException("下载失败") : last;
     }
 
-    /** 安装包必须能被系统解析且包名匹配，否则视为残缺或错误内容。 */
+    /** 安装包必须能被系统解析、包名匹配，且版本不低于当前，避免残缺包或降级包。 */
     private static boolean isValidApk(Context ctx, File f) {
         if (f == null || !f.exists() || f.length() < 1024 * 1024) return false;
         try {
             PackageInfo pi = ctx.getPackageManager()
                     .getPackageArchiveInfo(f.getAbsolutePath(), 0);
-            return pi != null && ctx.getPackageName().equals(pi.packageName);
+            if (pi == null || !ctx.getPackageName().equals(pi.packageName)) return false;
+            int self = ctx.getPackageManager()
+                    .getPackageInfo(ctx.getPackageName(), 0).versionCode;
+            return pi.versionCode >= self;
         } catch (Exception e) {
             return false;
         }

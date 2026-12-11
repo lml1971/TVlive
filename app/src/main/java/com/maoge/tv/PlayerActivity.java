@@ -218,7 +218,6 @@ public class PlayerActivity extends AppCompatActivity {
         rvEpisodes.scrollToPosition(episodeIndex);
         VodSession.sourceIndex = sourceIndex;
         VodSession.episodeIndex = episodeIndex;
-        VodHistory.save(this, detail, VodSession.site, sourceIndex, episodeIndex, 0);
         showControls();
 
         final VodSite site = detail.site != null ? detail.site : VodSession.site;
@@ -523,7 +522,6 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        saveHistory();
         resolveSeq++;
         autoSeq++;
         resolver.shutdownNow();

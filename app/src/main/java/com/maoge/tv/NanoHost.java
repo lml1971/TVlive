@@ -34,6 +34,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
@@ -65,6 +67,12 @@ public final class NanoHost {
             Pattern.compile("charset=([^;\\s]+)", Pattern.CASE_INSENSITIVE);
 
     private static volatile NanoHost instance;
+    /** 插件 HTTP 请求共享线程池，避免每次调用都新建裸线程。 */
+    private static final ExecutorService HTTP_POOL = Executors.newFixedThreadPool(8, r -> {
+        Thread t = new Thread(r, "nano-http");
+        t.setDaemon(true);
+        return t;
+    });
 
     /** 插件内部日志（host.log）监听，用于把解析阶段实时展示到播放页，便于定位卡点。 */
     public interface PluginLogger {
@@ -613,7 +621,7 @@ public final class NanoHost {
         @JavascriptInterface
         public void httpAsync(final String id, final String json) {
             // 立即返回（不冻结主线程），OkHttp 在后台线程执行，结果经 evaluateJavascript 异步回送 JS Promise。
-            new Thread(() -> {
+            HTTP_POOL.execute(() -> {
                 String result;
                 try {
                     result = http(json);
@@ -631,7 +639,7 @@ public final class NanoHost {
                                 + "," + JSONObject.quote(b64) + ")", null);
                     }
                 });
-            }, "nano-http").start();
+            });
         }
 
         @JavascriptInterface

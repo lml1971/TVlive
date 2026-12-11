@@ -18,6 +18,8 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        // 回到首页时释放上次点播会话，避免静态持有整份详情
+        VodSession.clear();
 
         TextView version = findViewById(R.id.tvVersion);
         String vn = "";
