@@ -186,10 +186,17 @@ public final class AppUpdate {
         if (dir == null) dir = ctx.getCacheDir();
         if (!dir.exists()) dir.mkdirs();
         File apk = new File(dir, "TVlive-" + tag + ".apk");
-        if (apk.exists() && apk.length() > 1024 * 1024) { // 已下载过
-            listener.onProgress(apk.length(), apk.length(), System.currentTimeMillis() - 1000);
-            return apk;
+        if (apk.exists()) {
+            // 只有能正常解析的完整安装包才复用，避免把上次中断的残缺包拿去安装
+            if (isValidApk(ctx, apk)) {
+                listener.onProgress(apk.length(), apk.length(), System.currentTimeMillis() - 1000);
+                return apk;
+            }
+            //noinspection ResultOfMethodCallIgnored
+            apk.delete();
         }
+        // 先写临时文件，校验通过后再改名为正式 APK
+        File part = new File(dir, apk.getName() + ".part");
 
         OkHttpClient client = new OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
@@ -208,18 +215,47 @@ public final class AppUpdate {
         for (String[] line : lines) {
             listener.onAttempt(line[0]);
             try {
-                downloadTo(client, line[1], apk, listener);
-                if (apk.exists() && apk.length() > 0) return apk;
-            } catch (IOException e) {
-                boolean cancelled = e instanceof CancelledException;
+                downloadTo(client, line[1], part, listener);
+                if (!isValidApk(ctx, part)) throw new IOException("安装包不完整");
                 //noinspection ResultOfMethodCallIgnored
                 if (apk.exists()) apk.delete();
-                if (cancelled) throw e;
+                if (!part.renameTo(apk)) {
+                    copyTo(part, apk);
+                    //noinspection ResultOfMethodCallIgnored
+                    part.delete();
+                }
+                return apk;
+            } catch (IOException e) {
+                //noinspection ResultOfMethodCallIgnored
+                if (part.exists()) part.delete();
+                if (e instanceof CancelledException) throw e;
                 last = e;
                 Log.w(TAG, "download via " + line[1] + " failed: " + e.getMessage());
             }
         }
         throw last == null ? new IOException("下载失败") : last;
+    }
+
+    /** 安装包必须能被系统解析且包名匹配，否则视为残缺或错误内容。 */
+    private static boolean isValidApk(Context ctx, File f) {
+        if (f == null || !f.exists() || f.length() < 1024 * 1024) return false;
+        try {
+            PackageInfo pi = ctx.getPackageManager()
+                    .getPackageArchiveInfo(f.getAbsolutePath(), 0);
+            return pi != null && ctx.getPackageName().equals(pi.packageName);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void copyTo(File src, File dst) throws IOException {
+        try (InputStream in = new java.io.FileInputStream(src);
+             OutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        }
+        if (dst.length() != src.length()) throw new IOException("写入不完整");
     }
 
     private static void downloadTo(OkHttpClient client, String url, File apk,
