@@ -14,8 +14,14 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
+import java.net.URI;
 
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -31,6 +37,40 @@ public final class Net {
     private static volatile OkHttpClient apiClient;
     private static volatile OkHttpClient playerClient;
     private static volatile OkHttpClient quickClient;
+
+    /**
+     * 本地 HLS 代理跑在 127.0.0.1，必须直连。系统/VPN 设置的全局代理若接管回环地址，
+     * 会导致 ExoPlayer 拉不到本地 m3u8，表现为“解析成功但一直缓冲/不出图像”。
+     */
+    private static final ProxySelector LOOPBACK_DIRECT = new ProxySelector() {
+        private final ProxySelector def = ProxySelector.getDefault();
+
+        @Override
+        public List<Proxy> select(URI uri) {
+            String host = uri == null ? null : uri.getHost();
+            if (host != null && (host.equals("127.0.0.1")
+                    || host.equalsIgnoreCase("localhost")
+                    || host.startsWith("127."))) {
+                return Collections.singletonList(Proxy.NO_PROXY);
+            }
+            if (def == null) return Collections.singletonList(Proxy.NO_PROXY);
+            try {
+                return def.select(uri);
+            } catch (Exception e) {
+                return Collections.singletonList(Proxy.NO_PROXY);
+            }
+        }
+
+        @Override
+        public void connectFailed(URI uri, SocketAddress sa, IOException ioe) {
+            if (def != null) {
+                try {
+                    def.connectFailed(uri, sa, ioe);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    };
 
     private Net() {
     }
@@ -61,6 +101,7 @@ public final class Net {
                     playerClient = api().newBuilder()
                             .callTimeout(0, TimeUnit.MILLISECONDS)
                             .readTimeout(20, TimeUnit.SECONDS)
+                            .proxySelector(LOOPBACK_DIRECT)
                             .build();
                 }
             }

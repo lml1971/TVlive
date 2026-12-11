@@ -48,6 +48,32 @@ public final class NanoHls {
 
     private static volatile NanoHls instance;
 
+    /** 把代理关键事件（拉取成功/失败）透出到播放页诊断，便于定位“解析成功但不出图像”。 */
+    public interface Logger {
+        void onLog(String line);
+    }
+
+    private static volatile Logger logger;
+
+    public static void setLogger(Logger l) {
+        logger = l;
+    }
+
+    private static void log(String s) {
+        Logger l = logger;
+        if (l != null) {
+            try {
+                l.onLog(s);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static String head(String s, int n) {
+        if (s == null) return "";
+        return s.length() > n ? s.substring(0, n) + "…" : s;
+    }
+
     private final ServerSocket server;
     private final int port;
     private final OkHttpClient client;
@@ -89,6 +115,7 @@ public final class NanoHls {
         List<String> credentialHosts = new ArrayList<>();
         long expiresAt = 0;
         boolean validateFirstSegment = false;
+        boolean manifestOkLogged;
     }
 
     /** 创建一个播放会话，返回会话 ID。 */
@@ -209,6 +236,10 @@ public final class NanoHls {
         try {
             Fetched f = fetchManifest(s);
             String body = rewritePlaylist(f.body, f.baseUrl, s);
+            if (!s.manifestOkLogged) {
+                s.manifestOkLogged = true;
+                log("hls:manifest ok len=" + body.length() + " src=" + head(f.baseUrl, 70));
+            }
             byte[] data = body.getBytes(StandardCharsets.UTF_8);
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
@@ -223,6 +254,7 @@ public final class NanoHls {
             }
         } catch (Exception e) {
             Log.w(TAG, "manifest: " + e);
+            log("hls:manifest err: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
             writeText(sock, 502, "Bad Gateway", "m3u8 拉取失败：" + e.getMessage());
         }
     }

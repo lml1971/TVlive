@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
 import android.util.Log;
+import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -76,6 +77,17 @@ public final class NanoHost {
         pluginLogger = logger;
     }
 
+    /** Java 侧诊断日志走同一通道，便于在播放页一次截图定位 JS→Java→播放器的卡点。 */
+    public static void diag(String s) {
+        PluginLogger l = pluginLogger;
+        if (l != null) {
+            try {
+                l.onLog(s);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     public static final class Resolved {
         public final String sessionId;
         public final String url;
@@ -99,6 +111,7 @@ public final class NanoHost {
     private volatile CountDownLatch readyLatch;
     private volatile String loadedUrl;
     private volatile List<LiveGroup> cachedGroups;
+    private volatile ViewGroup hostContainer;
 
     private NanoHost(Context context) {
         app = context.getApplicationContext();
@@ -224,15 +237,19 @@ public final class NanoHost {
         req.put("channelID", channelId);
         req.put("query", new JSONObject());
         String json = invoke("resolve", "[" + req + "]", 20000);
+        diag("java:resolve-return len=" + (json == null ? 0 : json.length())
+                + " head=" + head(json, 120));
         JSONObject obj;
         try {
             obj = new JSONObject(json);
         } catch (Exception e) {
+            diag("java:resolve-parse-err");
             throw new Exception("插件返回内容无法解析");
         }
         String sessionId = obj.optString("sessionID", "");
         String url = obj.optString("url", "");
         if (url.isEmpty() && !sessionId.isEmpty()) url = hls.manifestUrl(sessionId);
+        diag("java:resolved url=" + url + " session=" + sessionId);
         if (url.isEmpty()) {
             String err = obj.optString("error", "");
             throw new Exception(err.isEmpty() ? "插件没有返回播放地址" : err);
@@ -342,6 +359,37 @@ public final class NanoHost {
 
     // ---------------- WebView ----------------
 
+    /**
+     * 把隐藏 WebView 挂到真实视图层级（1px）。未 attach 的 WebView 在部分设备/ROM 上
+     * 事件循环、Promise 或 @JavascriptInterface 回调可能不推进，导致 resolve 卡在
+     * 「ok resolve」之后不回 Java。挂到视图层级后引擎行为更稳定。
+     */
+    public void attachTo(ViewGroup container) {
+        hostContainer = container;
+        main.post(() -> {
+            WebView w = webView;
+            if (w != null && container != null && w.getParent() == null) {
+                try {
+                    container.addView(w, new ViewGroup.LayoutParams(1, 1));
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
+    public void detach() {
+        hostContainer = null;
+        main.post(() -> {
+            WebView w = webView;
+            if (w != null && w.getParent() instanceof ViewGroup) {
+                try {
+                    ((ViewGroup) w.getParent()).removeView(w);
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
     private void ensureReady() throws Exception {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             throw new IllegalStateException("nanoTV 引擎不能在主线程初始化");
@@ -395,6 +443,13 @@ public final class NanoHost {
         });
         w.setBackgroundColor(0x00000000);
         webView = w;
+        ViewGroup c = hostContainer;
+        if (c != null) {
+            try {
+                c.addView(w, new ViewGroup.LayoutParams(1, 1));
+            } catch (Exception ignored) {
+            }
+        }
         w.loadDataWithBaseURL("https://nanotv.local/",
                 "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>nanoTV</title></head>"
                         + "<body></body></html>", "text/html", "utf-8", null);
@@ -492,11 +547,20 @@ public final class NanoHost {
     }
 
     private void finish(String id, boolean ok, String payload) {
+        // 关键诊断：确认 __nb.result 桥真的从 JS 回到了 Java（latch 是否能解锁全看这一步）。
+        diag("java:result id=" + id + " ok=" + ok
+                + " len=" + (payload == null ? 0 : payload.length()));
         Pending p = pendings.get(id);
         if (p == null) return;
         p.ok = ok;
         p.payload = payload == null ? "null" : payload;
         p.latch.countDown();
+    }
+
+    private static String head(String s, int n) {
+        if (s == null) return "";
+        String t = s.length() > n ? s.substring(0, n) + "…" : s;
+        return t.replace('\n', ' ').replace('\r', ' ');
     }
 
     private static String errorOf(String payload) {
