@@ -107,12 +107,14 @@ public class HistoryActivity extends AppCompatActivity {
     private class Adapter extends RecyclerView.Adapter<Adapter.VH> {
 
         class VH extends RecyclerView.ViewHolder {
+            final View play;
             final TextView name;
             final TextView sub;
             final TextView delete;
 
             VH(View v) {
                 super(v);
+                play = v.findViewById(R.id.rowPlay);
                 name = v.findViewById(R.id.tvName);
                 sub = v.findViewById(R.id.tvSub);
                 delete = v.findViewById(R.id.tvDelete);
@@ -131,17 +133,13 @@ public class HistoryActivity extends AppCompatActivity {
             VodHistory.Entry e = entries.get(position);
             holder.name.setText(e.title);
             holder.sub.setText(subOf(e));
-            holder.itemView.setOnClickListener(v -> {
+            holder.play.setOnClickListener(v -> {
                 int pos = holder.getAdapterPosition();
                 if (pos >= 0) play(entries.get(pos));
             });
             holder.delete.setOnClickListener(v -> {
                 int pos = holder.getAdapterPosition();
-                if (pos < 0) return;
-                VodHistory.Entry target = entries.get(pos);
-                VodHistory.delete(HistoryActivity.this, target.key);
-                load();
-                Util.toast(HistoryActivity.this, "已删除该记录");
+                if (pos >= 0) confirmDelete(entries.get(pos));
             });
         }
 
@@ -149,5 +147,18 @@ public class HistoryActivity extends AppCompatActivity {
         public int getItemCount() {
             return entries.size();
         }
+    }
+
+    private void confirmDelete(final VodHistory.Entry e) {
+        new AlertDialog.Builder(this)
+                .setTitle("删除这条记录")
+                .setMessage(e.title + "\n仅从播放历史中移除，不影响片源")
+                .setPositiveButton("删除", (d, w) -> {
+                    VodHistory.delete(this, e.key);
+                    load();
+                    Util.toast(this, "已删除该记录");
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 }
