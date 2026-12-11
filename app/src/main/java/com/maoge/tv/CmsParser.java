@@ -180,7 +180,8 @@ public final class CmsParser {
 
     private static void addSource(VodDetail d, String flag, String playText) {
         if (playText == null || playText.trim().isEmpty()) return;
-        List<VodDetail.Episode> eps = parseEpisodes(playText);
+        boolean allowReference = d.site != null && d.site.isSpider();
+        List<VodDetail.Episode> eps = parseEpisodes(playText, allowReference);
         if (eps.isEmpty()) return;
         String name = flag == null ? "" : flag.trim();
         if (name.isEmpty()) name = "线路" + (d.sources.size() + 1);
@@ -189,7 +190,7 @@ public final class CmsParser {
         d.sources.add(src);
     }
 
-    private static List<VodDetail.Episode> parseEpisodes(String play) {
+    private static List<VodDetail.Episode> parseEpisodes(String play, boolean allowReference) {
         List<VodDetail.Episode> eps = new ArrayList<>();
         String[] parts = play.split("#");
         for (String part : parts) {
@@ -204,11 +205,12 @@ public final class CmsParser {
             }
             int extra = url.indexOf('$');
             if (extra > 0) url = url.substring(0, extra).trim();
-            if (url.isEmpty() || !url.toLowerCase().startsWith("http")
-                    && !url.toLowerCase().startsWith("rtmp")
-                    && !url.toLowerCase().startsWith("magnet")) {
-                continue;
-            }
+            if (url.isEmpty()) continue;
+            String lower = url.toLowerCase();
+            boolean direct = lower.startsWith("http") || lower.startsWith("rtmp")
+                    || lower.startsWith("magnet");
+            // Spider 可返回影片/视频 ID，点击选集后由 playerContent 二次解析。
+            if (!direct && !allowReference) continue;
             if (name.isEmpty()) name = "第" + (eps.size() + 1) + "集";
             eps.add(new VodDetail.Episode(Util.stripHtml(name), url));
         }
