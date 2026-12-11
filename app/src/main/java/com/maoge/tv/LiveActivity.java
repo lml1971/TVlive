@@ -14,7 +14,6 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
-import android.text.Layout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -75,17 +74,9 @@ public class LiveActivity extends AppCompatActivity {
     private int attemptMode = 0;
     private String nanoSessionId;
     private int nanoReopenCount = 0;
-    // nanoTV 全链路诊断：JS→Java→本地代理→播放器的日志累积显示在播放页
-    private final StringBuilder nanoDiag = new StringBuilder();
-    private String nanoPrefix = "";
-    private String nanoVer = "";
-    private boolean nanoDiagActive = false;
     private long bufferSince = 0;
     private long lastPosition = -1;
     private int stallTicks = 0;
-    // nano 播放看门狗：startPlayer 后 N 秒仍未 READY（卡在 IDLE / 取不到本地代理清单）时上报并触发失败
-    private long nanoPlayerStartAt = 0;
-    private boolean nanoNoSignalFired = false;
 
     private boolean overlayVisible = false;
     private int overlayPane = 0; // 0：分组，1：频道
@@ -111,7 +102,6 @@ public class LiveActivity extends AppCompatActivity {
         public void run() {
             tvClock.setText(Util.time());
             checkStall();
-            checkNanoNoSignal();
             handler.postDelayed(this, 1000);
         }
     };
@@ -231,11 +221,17 @@ public class LiveActivity extends AppCompatActivity {
         errorBox.setVisibility(View.GONE);
         LiveRepository.load(this, mode, (result, error) -> runOnUiThread(() -> {
             if (seq != loadSeq) return;
-            if ((result == null || result.isEmpty())
-                    && Prefs.LIVE_MODE_CONFIG.equals(mode) && !fallback) {
-                Util.toast(this, "配置直播源不可用，已切回内置直播源");
-                loadSource(keep, Prefs.LIVE_MODE_BUILTIN, true);
-                return;
+            if (result == null || result.isEmpty()) {
+                if (!fallback && Prefs.LIVE_MODE_SCRIPT.equals(mode)) {
+                    Util.toast(this, "脚本直播源不可用，已切回内置直播源");
+                    loadSource(keep, Prefs.LIVE_MODE_BUILTIN, true);
+                    return;
+                }
+                if (!fallback && Prefs.LIVE_MODE_CONFIG.equals(mode)) {
+                    Util.toast(this, "配置直播源不可用，已切回内置直播源");
+                    loadSource(keep, Prefs.LIVE_MODE_BUILTIN, true);
+                    return;
+                }
             }
             loadingBox.setVisibility(View.GONE);
             if (result == null || result.isEmpty()) {
@@ -347,60 +343,16 @@ public class LiveActivity extends AppCompatActivity {
         startPlayer(p, modes[0]);
     }
 
-    private void refreshDiag() {
-        runOnUiThread(() -> {
-            if (!nanoDiagActive) return;
-            loadingText.setText(nanoPrefix + "\n" + nanoDiag);
-            scrollLogToBottom();
-        });
-    }
-
-    private void diagLog(String line) {
-        if (!nanoDiagActive) return;
-        runOnUiThread(() -> {
-            if (!nanoDiagActive) return;
-            nanoDiag.append(line).append('\n');
-            if (nanoDiag.length() > 6000) nanoDiag.delete(0, nanoDiag.length() - 6000);
-            loadingText.setText(nanoPrefix + "\n" + nanoDiag);
-            scrollLogToBottom();
-        });
-    }
-
-    /** 让诊断 TextView 始终滚到最新一行，避免长日志底部（hls/player 关键行）被裁掉。 */
-    private void scrollLogToBottom() {
-        loadingText.post(() -> {
-            Layout l = loadingText.getLayout();
-            if (l == null) return;
-            int want = l.getHeight() - loadingText.getHeight()
-                    + loadingText.getCompoundPaddingTop() + loadingText.getCompoundPaddingBottom();
-            loadingText.scrollTo(0, Math.max(0, want));
-        });
-    }
-
     private void playNano() {
         final String channelId = NanoHost.channelIdOf(playingRaw);
         final String name = current == null ? "" : current.name;
-        String v = "";
-        try {
-            v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) {
-        }
-        nanoVer = "  v" + v;
-        nanoPrefix = "正在解析 " + name + nanoVer;
-        nanoDiag.setLength(0);
-        nanoDiagActive = true;
-        nanoPlayerStartAt = 0;
-        nanoNoSignalFired = false;
         // 必须先 releasePlayerOnly（其内部 playToken++ 会作废旧播放器回调），再捕获 token；
         // 否则 resolve 回调时 token != playToken 恒成立，命中守卫跳过 startPlayer，永远不出画面。
         releasePlayerOnly();
         final int token = ++playToken;
         loadingBox.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
-        refreshDiag();
-        // 诊断：JS / Java / 本地代理 / 播放器全链路日志累积显示，一次截图定位卡点。
-        NanoHost.setPluginLogger(this::diagLog);
-        NanoHls.setLogger(this::diagLog);
+        loadingText.setText("正在解析 " + name);
         new Thread(() -> {
             try {
                 NanoHost.Resolved r = NanoHost.resolve(getApplicationContext(), channelId);
@@ -410,8 +362,7 @@ public class LiveActivity extends AppCompatActivity {
                         return;
                     }
                     nanoSessionId = r.sessionId;
-                    nanoPrefix = "正在播放 " + name + nanoVer;
-                    diagLog("java:startPlayer url=" + r.url);
+                    loadingText.setText("正在播放 " + name);
                     Players.ParsedUrl p = new Players.ParsedUrl();
                     p.url = r.url;
                     startPlayer(p, MimeTypes.APPLICATION_M3U8);
@@ -420,12 +371,7 @@ public class LiveActivity extends AppCompatActivity {
                 final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
                     if (token != playToken) return;
-                    // 解析失败：停住显示完整日志与错误，便于截图（不自动重试）。
-                    nanoDiagActive = false;
-                    loadingText.setText("解析失败 " + name + nanoVer + "\n" + nanoDiag + "错误: " + msg);
-                    scrollLogToBottom();
-                    NanoHost.setPluginLogger(null);
-                    NanoHls.setLogger(null);
+                    showError("解析失败 " + name + "\n" + msg);
                 });
             }
         }, "nano-play").start();
@@ -441,15 +387,7 @@ public class LiveActivity extends AppCompatActivity {
         releasePlayerOnly();
         final int token = ++playToken;
         loadingBox.setVisibility(View.VISIBLE);
-        if (nanoDiagActive) {
-            nanoPrefix = "正在播放 " + (current == null ? "" : current.name) + nanoVer;
-            diagLog("java:startPlayer prepare");
-            nanoPlayerStartAt = System.currentTimeMillis();
-            nanoNoSignalFired = false;
-        } else {
-            nanoPlayerStartAt = 0;
-            loadingText.setText("正在播放 " + (current == null ? "" : current.name));
-        }
+        loadingText.setText("正在播放 " + (current == null ? "" : current.name));
         bufferSince = 0;
         lastPosition = -1;
         stallTicks = 0;
@@ -461,26 +399,15 @@ public class LiveActivity extends AppCompatActivity {
             return;
         }
         playerView.setPlayer(player);
-        final boolean[] bufferingLogged = {false};
         player.addListener(new Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int state) {
                 if (token != playToken) return;
                 if (state == Player.STATE_READY) {
-                    diagLog("player:READY 画面已出");
                     loadingBox.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
                     bufferSince = 0;
-                    nanoDiagActive = false;
-                    NanoHost.setPluginLogger(null);
-                    NanoHls.setLogger(null);
-                } else if (state == Player.STATE_BUFFERING) {
-                    if (!bufferingLogged[0]) {
-                        bufferingLogged[0] = true;
-                        diagLog("player:BUFFERING");
-                    }
                 } else if (state == Player.STATE_ENDED) {
-                    diagLog("player:ENDED");
                     handler.post(() -> {
                         if (token == playToken) onSourceFailed("播放结束");
                     });
@@ -491,8 +418,6 @@ public class LiveActivity extends AppCompatActivity {
             public void onPlayerError(@NonNull PlaybackException error) {
                 if (token != playToken) return;
                 Log.w(TAG, "player error: " + error.getErrorCodeName());
-                diagLog("player:ERROR " + error.getErrorCodeName()
-                        + (error.getMessage() == null ? "" : ": " + error.getMessage()));
                 handler.post(() -> {
                     if (token == playToken) onSourceFailed(error.getErrorCodeName());
                 });
@@ -679,27 +604,6 @@ public class LiveActivity extends AppCompatActivity {
         }
     }
 
-    /** nano 播放看门狗：startPlayer 后 25s 仍未 READY（多为卡在 IDLE，本地代理清单没拉到），
-     *  打印一行可见日志并触发失败流程，避免一直停在「正在解析」。 */
-    private void checkNanoNoSignal() {
-        if (!nanoDiagActive || nanoNoSignalFired) return;
-        if (player == null || nanoPlayerStartAt == 0) return;
-        int state = player.getPlaybackState();
-        if (state == Player.STATE_READY) return;
-        if (System.currentTimeMillis() - nanoPlayerStartAt < 25000) return;
-        nanoNoSignalFired = true;
-        String stateName;
-        switch (state) {
-            case Player.STATE_IDLE: stateName = "IDLE"; break;
-            case Player.STATE_BUFFERING: stateName = "BUFFERING"; break;
-            case Player.STATE_ENDED: stateName = "ENDED"; break;
-            default: stateName = String.valueOf(state); break;
-        }
-        diagLog("player:NOSIGNAL 25s未出画面 状态=" + stateName
-                + "（若上方无 hls:manifest 行，说明播放器没向本地代理请求清单）");
-        onSourceFailed("播放无信号");
-    }
-
     private void retryAll() {
         failedChannels.clear();
         failedUrls.clear();
@@ -716,8 +620,8 @@ public class LiveActivity extends AppCompatActivity {
     private void showModeDialog() {
         if (overlayVisible) hideOverlay();
         final String[] modes = {
-                Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG, Prefs.LIVE_MODE_SCRIPT};
-        final String[] labels = {"内置直播源", "配置直播源", "脚本直播源（JS/PY）"};
+                Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG};
+        final String[] labels = {"脚本直播源（内置JS）", "内置直播源", "配置直播源"};
         int checked = 0;
         for (int i = 0; i < modes.length; i++) {
             if (modes[i].equals(currentMode)) checked = i;
@@ -728,10 +632,6 @@ public class LiveActivity extends AppCompatActivity {
                     d.dismiss();
                     String mode = modes[which];
                     if (mode.equals(currentMode)) return;
-                    if (Prefs.LIVE_MODE_SCRIPT.equals(mode) && Prefs.liveScript(this).isEmpty()) {
-                        Util.toast(this, "未配置直播脚本，请先到设置里填写");
-                        return;
-                    }
                     currentMode = mode;
                     Prefs.setLiveMode(this, mode);
                     failedChannels.clear();
@@ -1145,9 +1045,6 @@ public class LiveActivity extends AppCompatActivity {
         handler.removeCallbacksAndMessages(null);
         releasePlayerOnly();
         closeNanoSession();
-        nanoDiagActive = false;
-        NanoHost.setPluginLogger(null);
-        NanoHls.setLogger(null);
         NanoHost.get(this).detach();
         if (isFinishing()) NanoHost.stop(this);
     }

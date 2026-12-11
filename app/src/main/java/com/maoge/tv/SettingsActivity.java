@@ -56,7 +56,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void fill() {
         etLive.setText(Prefs.customLiveUrl(this));
-        etLiveScript.setText(Prefs.liveScript(this));
+        etLiveScript.setText(Prefs.customLiveScript(this));
         etVod.setText(Prefs.customVodUrl(this));
         etExtraLive.setText(join(Prefs.extraLives(this)));
         etExtraVod.setText(join(Prefs.extraVods(this)));

@@ -11,6 +11,9 @@ public final class Prefs {
     public static final String DEFAULT_LIVE =
             "https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/tv.txt";
     public static final String DEFAULT_VOD = "https://lml1971.ccwu.cc/";
+    /** 内置直播脚本（nanoTV 插件），未自定义时默认使用。 */
+    public static final String DEFAULT_LIVE_SCRIPT =
+            "https://wj.lmlcyp.ccwu.cc/raw/ysp%E8%84%9A%E6%9C%AC/ysp-live-v20261203.js";
 
     // 直播源模式：内置 / 点播配置里的 lives / JS-PY 脚本
     public static final String LIVE_MODE_BUILTIN = "builtin";
@@ -108,6 +111,12 @@ public final class Prefs {
 
     public static String liveScript(Context c) {
         String v = sp(c).getString("live_script", "");
+        return v == null || v.trim().isEmpty() ? DEFAULT_LIVE_SCRIPT : v.trim();
+    }
+
+    /** 用户自定义的直播脚本地址（为空表示使用内置脚本）。 */
+    public static String customLiveScript(Context c) {
+        String v = sp(c).getString("live_script", "");
         return v == null ? "" : v.trim();
     }
 
@@ -116,15 +125,15 @@ public final class Prefs {
     }
 
     public static String liveMode(Context c) {
-        String v = sp(c).getString("live_mode", LIVE_MODE_BUILTIN);
+        String v = sp(c).getString("live_mode", LIVE_MODE_SCRIPT);
         if (LIVE_MODE_CONFIG.equals(v) || LIVE_MODE_SCRIPT.equals(v) || LIVE_MODE_BUILTIN.equals(v)) {
             return v;
         }
-        return LIVE_MODE_BUILTIN;
+        return LIVE_MODE_SCRIPT;
     }
 
     public static void setLiveMode(Context c, String v) {
-        sp(c).edit().putString("live_mode", v == null ? LIVE_MODE_BUILTIN : v).apply();
+        sp(c).edit().putString("live_mode", v == null ? LIVE_MODE_SCRIPT : v).apply();
     }
 
     public static String liveModeLabel(String mode) {
