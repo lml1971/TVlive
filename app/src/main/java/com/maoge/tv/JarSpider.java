@@ -122,8 +122,8 @@ public final class JarSpider {
     private static String unsupported(Throwable e) {
         String m = e.getMessage();
         if (m == null || m.trim().isEmpty()) m = "缺少依赖类";
-        return "该 JAR 依赖 TVBox 运行环境（" + m.replace('/', '.')
-                + "），当前版本不支持，请改用 CMS/JS/PY 接口";
+        return "该 JAR 需要额外依赖（" + m.replace('/', '.')
+                + "），当前版本不支持；可改用 CMS/JS/PY 接口";
     }
 
     private static Method findMethod(Class<?> clazz, String name, Object[] args) {
@@ -160,6 +160,7 @@ public final class JarSpider {
         String className = resolveClass(loader, site, jarUrl);
         if (className.isEmpty()) throw new ClassNotFoundException("jar 中未找到爬虫类");
 
+        com.github.catvod.Runtime.init(ctx);
         Class<?> clazz;
         Object spider;
         try {
@@ -171,6 +172,12 @@ public final class JarSpider {
             throw new IOException(unsupported(e), e);
         } catch (ClassNotFoundException e) {
             throw new IOException("jar 中未找到爬虫类：" + className, e);
+        }
+        // TVBox 会把站点 key 注入基类字段，部分爬虫靠它做缓存
+        try {
+            java.lang.reflect.Field f = spider.getClass().getField("siteKey");
+            f.set(spider, site.key == null ? "" : site.key);
+        } catch (Throwable ignored) {
         }
         try {
             Method init = clazz.getMethod("init", Context.class, String.class);
