@@ -11,6 +11,10 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 
 import androidx.core.content.FileProvider;
 
@@ -22,7 +26,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -75,53 +81,149 @@ public final class AppUpdate {
     }
 
     private static void downloadAndInstall(Activity activity, String url, String tag) {
-        Util.toast(activity, "开始下载更新…");
+        if (activity == null || activity.isFinishing()) return;
+        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, 0);
+        TextView info = new TextView(activity);
+        info.setText("准备下载…");
+        box.addView(info, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = pad / 2;
+        box.addView(bar, lp);
+
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("下载更新 " + tag)
+                .setView(box)
+                .setCancelable(false)
+                .setNegativeButton("取消", (d, w) -> cancelled.set(true))
+                .show();
+
         new Thread(() -> {
+            final long[] lastUi = {0};
             try {
-                final File apk = downloadApk(activity, url, tag);
-                if (apk == null || !apk.exists()) {
-                    runOnUiThread(activity, () -> Util.toast(activity, "下载失败"));
-                    return;
-                }
-                runOnUiThread(activity, () -> installApk(activity, apk));
+                File apk = downloadApk(activity, url, tag, new ProgressListener() {
+                    @Override
+                    public void onProgress(long done, long total, long startMs) throws IOException {
+                        if (cancelled.get()) throw new CancelledException();
+                        long now = System.currentTimeMillis();
+                        if (done < total && now - lastUi[0] < 300) return;
+                        lastUi[0] = now;
+                        runOnUiThread(activity, () -> updateProgress(bar, info, done, total, startMs));
+                    }
+
+                    @Override
+                    public void onAttempt(String label) {
+                        runOnUiThread(activity, () -> {
+                            if (dialog.isShowing()) dialog.setTitle("下载更新 " + tag + " · " + label);
+                        });
+                    }
+                });
+                runOnUiThread(activity, () -> {
+                    dialog.dismiss();
+                    installApk(activity, apk);
+                });
+            } catch (CancelledException e) {
+                runOnUiThread(activity, () -> {
+                    dialog.dismiss();
+                    Util.toast(activity, "已取消下载");
+                });
             } catch (Exception e) {
                 Log.e(TAG, "download failed", e);
-                runOnUiThread(activity, () -> Util.toast(activity, "下载失败：" + e.getMessage()));
+                final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(activity, () -> {
+                    dialog.dismiss();
+                    Util.toast(activity, "下载失败：" + msg);
+                });
             }
         }, "apk-download").start();
     }
 
-    private static File downloadApk(Context ctx, String url, String tag) throws IOException {
+    private static void updateProgress(ProgressBar bar, TextView info,
+                                       long done, long total, long startMs) {
+        if (total > 0) {
+            int pct = (int) Math.min(100, done * 100 / total);
+            bar.setIndeterminate(false);
+            bar.setProgress(pct);
+            long sec = Math.max(1, (System.currentTimeMillis() - startMs) / 1000);
+            info.setText(pct + "%   " + size(done) + " / " + size(total)
+                    + "   " + size(done / sec) + "/s");
+        } else {
+            bar.setIndeterminate(true);
+            info.setText("已下载 " + size(done));
+        }
+    }
+
+    private static String size(long b) {
+        if (b >= 1024L * 1024) return String.format(Locale.US, "%.1fMB", b / 1024.0 / 1024.0);
+        return String.format(Locale.US, "%.0fKB", b / 1024.0);
+    }
+
+    private interface ProgressListener {
+        void onProgress(long done, long total, long startMs) throws IOException;
+
+        default void onAttempt(String label) {
+        }
+    }
+
+    private static final class CancelledException extends IOException {
+        CancelledException() {
+            super("已取消");
+        }
+    }
+
+    private static File downloadApk(Context ctx, String url, String tag,
+                                    ProgressListener listener) throws IOException {
         // 使用应用内部存储，无需 WRITE_EXTERNAL_STORAGE 权限
         File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
         if (dir == null) dir = ctx.getCacheDir();
         if (!dir.exists()) dir.mkdirs();
         File apk = new File(dir, "TVlive-" + tag + ".apk");
-        if (apk.exists() && apk.length() > 1024 * 1024) return apk; // 已下载过
+        if (apk.exists() && apk.length() > 1024 * 1024) { // 已下载过
+            listener.onProgress(apk.length(), apk.length(), System.currentTimeMillis() - 1000);
+            return apk;
+        }
 
         OkHttpClient client = new OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .build();
-        // 先走 gh-proxy 加速器下载，失败再直连原始 GitHub 地址
+        // 加速线路依次尝试，全部失败再直连原始 GitHub 地址
         String direct = tryUnproxy(url);
+        String[][] lines = {
+                {"gh-proxy 加速", GH_PROXY + direct},
+                {"ghfast 加速", "https://ghfast.top/" + direct},
+                {"ghproxy 加速", "https://ghproxy.net/" + direct},
+                {"直连", direct},
+        };
         IOException last = null;
-        for (String candidate : new String[]{GH_PROXY + direct, direct}) {
+        for (String[] line : lines) {
+            listener.onAttempt(line[0]);
             try {
-                downloadTo(client, candidate, apk);
+                downloadTo(client, line[1], apk, listener);
                 if (apk.exists() && apk.length() > 0) return apk;
             } catch (IOException e) {
-                last = e;
-                Log.w(TAG, "download via " + candidate + " failed: " + e.getMessage());
+                boolean cancelled = e instanceof CancelledException;
                 //noinspection ResultOfMethodCallIgnored
                 if (apk.exists()) apk.delete();
+                if (cancelled) throw e;
+                last = e;
+                Log.w(TAG, "download via " + line[1] + " failed: " + e.getMessage());
             }
         }
         throw last == null ? new IOException("下载失败") : last;
     }
 
-    private static void downloadTo(OkHttpClient client, String url, File apk) throws IOException {
+    private static void downloadTo(OkHttpClient client, String url, File apk,
+                                   ProgressListener listener) throws IOException {
         Request req = new Request.Builder().url(url)
                 .header("User-Agent", Net.UA)
                 .build();
@@ -129,12 +231,20 @@ public final class AppUpdate {
             if (!resp.isSuccessful()) throw new IOException("HTTP " + resp.code());
             ResponseBody body = resp.body();
             if (body == null) throw new IOException("empty body");
+            long total = body.contentLength();
+            long done = 0;
+            long startMs = System.currentTimeMillis();
             try (InputStream in = body.byteStream();
                  OutputStream out = new FileOutputStream(apk)) {
-                byte[] buf = new byte[8192];
+                byte[] buf = new byte[64 * 1024];
                 int n;
-                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                    done += n;
+                    listener.onProgress(done, total, startMs);
+                }
             }
+            if (total > 0 && done != total) throw new IOException("下载不完整");
         }
     }
 
