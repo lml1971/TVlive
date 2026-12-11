@@ -106,9 +106,24 @@ public final class JarSpider {
         try {
             String out = f.get(40, TimeUnit.SECONDS);
             return out == null ? "" : out;
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof NoClassDefFoundError) throw new IOException(unsupported(cause), cause);
+            if (cause instanceof Exception) throw (Exception) cause;
+            throw new IOException(cause == null ? "爬虫执行失败" : String.valueOf(cause), cause);
+        } catch (java.util.concurrent.TimeoutException e) {
+            throw new IOException("接口响应超时（40 秒）", e);
         } finally {
             f.cancel(true);
         }
+    }
+
+    /** 缺类错误翻译成用户能看懂的说明，避免只看到 com/github/... 或直接闪退。 */
+    private static String unsupported(Throwable e) {
+        String m = e.getMessage();
+        if (m == null || m.trim().isEmpty()) m = "缺少依赖类";
+        return "该 JAR 依赖 TVBox 运行环境（" + m.replace('/', '.')
+                + "），当前版本不支持，请改用 CMS/JS/PY 接口";
     }
 
     private static Method findMethod(Class<?> clazz, String name, Object[] args) {
@@ -145,8 +160,18 @@ public final class JarSpider {
         String className = resolveClass(loader, site, jarUrl);
         if (className.isEmpty()) throw new ClassNotFoundException("jar 中未找到爬虫类");
 
-        Class<?> clazz = loader.loadClass(className);
-        Object spider = clazz.getDeclaredConstructor().newInstance();
+        Class<?> clazz;
+        Object spider;
+        try {
+            clazz = loader.loadClass(className);
+            spider = clazz.getDeclaredConstructor().newInstance();
+        } catch (NoClassDefFoundError e) {
+            throw new IOException(unsupported(e), e);
+        } catch (ExceptionInInitializerError e) {
+            throw new IOException(unsupported(e), e);
+        } catch (ClassNotFoundException e) {
+            throw new IOException("jar 中未找到爬虫类：" + className, e);
+        }
         try {
             Method init = clazz.getMethod("init", Context.class, String.class);
             init.invoke(spider, ctx, site.ext == null ? "" : site.ext);
