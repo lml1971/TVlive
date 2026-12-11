@@ -12,12 +12,10 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -34,7 +32,6 @@ public class PlayerActivity extends AppCompatActivity {
     private VodDetail detail;
     private int sourceIndex = 0;
     private int episodeIndex = 0;
-    private int resizeMode = 0;
     private boolean wasPlaying = false;
 
     private PlayerView playerView;
@@ -115,8 +112,6 @@ public class PlayerActivity extends AppCompatActivity {
         findViewById(R.id.btnForward).setOnClickListener(v -> seekBy(10000));
         findViewById(R.id.btnPlayPause).setOnClickListener(v -> togglePlay());
         findViewById(R.id.btnRetry).setOnClickListener(v -> playCurrent());
-        findViewById(R.id.btnScreen).setOnClickListener(v -> toggleResize());
-        findViewById(R.id.btnQuality).setOnClickListener(v -> showQuality());
         playerView.setOnClickListener(v -> {
             if (bottomBar.getVisibility() != View.VISIBLE) {
                 showControls();
@@ -201,60 +196,6 @@ public class PlayerActivity extends AppCompatActivity {
         long s = total % 60;
         if (h > 0) return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s);
         return String.format(java.util.Locale.US, "%02d:%02d", m, s);
-    }
-
-    private void showQuality() {
-        if (detail == null || detail.sources.isEmpty()) {
-            Util.toast(this, "暂无可切换的清晰度/线路");
-            return;
-        }
-        String[] items = new String[detail.sources.size()];
-        for (int i = 0; i < items.length; i++) {
-            VodDetail.VodSource s = detail.sources.get(i);
-            items[i] = s.name + "  ·  " + s.episodes.size() + " 集";
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("清晰度 / 线路")
-                .setItems(items, (d, which) -> {
-                    if (which == sourceIndex) return;
-                    sourceIndex = which;
-                    VodDetail.VodSource src = detail.source(sourceIndex);
-                    if (src != null && !src.episodes.isEmpty()
-                            && episodeIndex >= src.episodes.size()) {
-                        episodeIndex = src.episodes.size() - 1;
-                    }
-                    refreshEpisodes();
-                    playCurrent();
-                })
-                .setNeutralButton("画面比例", (d, w) -> showRatio())
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    private void showRatio() {
-        String[] items = {"自适应（原始比例）", "拉伸铺满", "裁剪铺满"};
-        new AlertDialog.Builder(this)
-                .setTitle("分辨率 / 画面比例")
-                .setItems(items, (d, which) -> {
-                    resizeMode = which;
-                    applyResize();
-                })
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    private void applyResize() {
-        int mode = AspectRatioFrameLayout.RESIZE_MODE_FIT;
-        String label = "原始比例";
-        if (resizeMode == 1) {
-            mode = AspectRatioFrameLayout.RESIZE_MODE_FILL;
-            label = "拉伸铺满";
-        } else if (resizeMode == 2) {
-            mode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
-            label = "裁剪铺满";
-        }
-        playerView.setResizeMode(mode);
-        Util.toast(this, "画面：" + label);
     }
 
     private void playCurrent() {
@@ -532,11 +473,6 @@ public class PlayerActivity extends AppCompatActivity {
         if (player == null) return;
         if (player.isPlaying()) player.pause();
         else player.play();
-    }
-
-    private void toggleResize() {
-        resizeMode = (resizeMode + 1) % 3;
-        applyResize();
     }
 
     private void releasePlayer() {
