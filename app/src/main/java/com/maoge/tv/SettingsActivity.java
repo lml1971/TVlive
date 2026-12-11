@@ -1,5 +1,7 @@
 package com.maoge.tv;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -10,6 +12,10 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.bumptech.glide.Glide;
 
 public class SettingsActivity extends AppCompatActivity {
+
+    private static final int REQ_LOCAL_LIVE = 1001;
+    private static final int REQ_LOCAL_SCRIPT = 1002;
+    private static final int REQ_LOCAL_VOD = 1003;
 
     private EditText etLive;
     private EditText etLiveScript;
@@ -43,6 +49,9 @@ public class SettingsActivity extends AppCompatActivity {
                 scan(etExtraLive, "扫码填写扩展直播源", "每行一个地址，发送后覆盖本框内容"));
         findViewById(R.id.btnQrExtraVod).setOnClickListener(v ->
                 scan(etExtraVod, "扫码填写扩展点播接口", "每行一个地址，发送后覆盖本框内容"));
+        findViewById(R.id.btnLocalLive).setOnClickListener(v -> pickLocal(REQ_LOCAL_LIVE));
+        findViewById(R.id.btnLocalLiveScript).setOnClickListener(v -> pickLocal(REQ_LOCAL_SCRIPT));
+        findViewById(R.id.btnLocalVod).setOnClickListener(v -> pickLocal(REQ_LOCAL_VOD));
         def.setOnClickListener(v -> {
             etLive.setText("");
             etLiveScript.setText("");
@@ -83,18 +92,19 @@ public class SettingsActivity extends AppCompatActivity {
         String live = etLive.getText().toString().trim();
         String liveScript = etLiveScript.getText().toString().trim();
         String vod = etVod.getText().toString().trim();
-        if (!live.isEmpty() && !live.startsWith("http")) {
-            Util.toast(this, "直播源地址需要以 http 开头，或留空使用内置源");
+        if (!live.isEmpty() && !live.startsWith("http") && !LocalConfig.isLocal(live)) {
+            Util.toast(this, "直播源需要以 http 开头，或点「本地」选择文件，或留空使用内置源");
             return;
         }
-        if (!vod.isEmpty() && !vod.startsWith("http")) {
-            Util.toast(this, "点播聚合地址需要以 http 开头，或留空使用内置源");
+        if (!vod.isEmpty() && !vod.startsWith("http") && !LocalConfig.isLocal(vod)) {
+            Util.toast(this, "点播聚合地址需要以 http 开头，或点「本地」选择文件，或留空使用内置源");
             return;
         }
         if (!liveScript.isEmpty()) {
             String low = liveScript.toLowerCase();
-            if (!low.startsWith("http") || !(low.contains(".js") || low.contains(".py"))) {
-                Util.toast(this, "直播脚本需要是 .js 或 .py 的 http 地址");
+            boolean src = low.startsWith("http") || LocalConfig.isLocal(low);
+            if (!src || !(low.contains(".js") || low.contains(".py"))) {
+                Util.toast(this, "直播脚本需要是 .js 或 .py 的 http 地址或本地文件");
                 return;
             }
         }
@@ -106,6 +116,82 @@ public class SettingsActivity extends AppCompatActivity {
         VodCatalog.clear(this);
         Util.toast(this, "已保存，下次进入生效");
         finish();
+    }
+
+    /** 选择本地接口文件：导入到私有目录后，把 file:// 地址填进对应输入框。 */
+    private void pickLocal(int req) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, req);
+        } catch (Exception e) {
+            try {
+                Intent g = new Intent(Intent.ACTION_GET_CONTENT);
+                g.addCategory(Intent.CATEGORY_OPENABLE);
+                g.setType("*/*");
+                startActivityForResult(g, req);
+            } catch (Exception ex) {
+                Util.toast(this, "当前设备没有文件选择器，可用扫码或手动输入");
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        final EditText target;
+        final String slot;
+        final String tip;
+        switch (requestCode) {
+            case REQ_LOCAL_LIVE:
+                target = etLive;
+                slot = "live";
+                tip = "直播源支持 .m3u/.m3u8/.txt/.json 文件";
+                break;
+            case REQ_LOCAL_SCRIPT:
+                target = etLiveScript;
+                slot = "live_script";
+                tip = "直播脚本支持 .js/.py 文件";
+                break;
+            case REQ_LOCAL_VOD:
+                target = etVod;
+                slot = "vod";
+                tip = "点播接口支持 .json/.txt 文件";
+                break;
+            default:
+                return;
+        }
+        Uri uri = data.getData();
+        String name = uri.getLastPathSegment();
+        name = name == null ? "" : name.toLowerCase();
+        boolean ok;
+        if (requestCode == REQ_LOCAL_SCRIPT) {
+            ok = name.endsWith(".js") || name.endsWith(".py");
+        } else if (requestCode == REQ_LOCAL_VOD) {
+            ok = name.endsWith(".json") || name.endsWith(".txt");
+        } else {
+            ok = name.endsWith(".m3u") || name.endsWith(".m3u8") || name.endsWith(".txt")
+                    || name.endsWith(".json") || name.endsWith(".js") || name.endsWith(".py");
+        }
+        if (!ok) {
+            Util.toast(this, tip);
+            return;
+        }
+        new Thread(() -> {
+            try {
+                String url = LocalConfig.importFrom(this, uri, slot);
+                runOnUiThread(() -> {
+                    target.setText(url);
+                    target.setSelection(target.getText().length());
+                    Util.toast(this, "已导入本地文件，点保存后生效");
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> Util.toast(this, "导入失败：" + msg));
+            }
+        }, "local-config").start();
     }
 
     private void scan(EditText target, String title, String hint) {

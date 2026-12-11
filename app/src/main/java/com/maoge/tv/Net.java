@@ -2,6 +2,8 @@ package com.maoge.tv;
 
 import androidx.annotation.NonNull;
 
+import android.content.Context;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -133,6 +135,7 @@ public final class Net {
     }
 
     private static String GET(OkHttpClient client, String url, String referer) throws IOException {
+        if (LocalConfig.isLocal(url)) return readLocal(url);
         Request.Builder b = new Request.Builder()
                 .url(url)
                 .header("User-Agent", UA)
@@ -219,6 +222,13 @@ public final class Net {
                 return new String(data, StandardCharsets.UTF_8);
             }
         }
+    }
+
+    /** 读取设置里导入的本地接口文件（file:// 地址）。 */
+    private static String readLocal(String fileUrl) throws IOException {
+        Context c = App.ctx();
+        if (c == null) throw new IOException("本地文件不可用，请重新选择");
+        return decode(LocalConfig.readBytes(c, fileUrl), null);
     }
 
     public static Request.Builder request(String url, Map<String, String> headers) {

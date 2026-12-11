@@ -81,6 +81,14 @@
                 android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:text="扫码" />
+
+            <Button
+                android:id="@+id/btnLocalLive"
+                style="@style/Btn"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="本地" />
         </LinearLayout>
 
         <TextView
@@ -120,6 +128,14 @@
                 android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:text="扫码" />
+
+            <Button
+                android:id="@+id/btnLocalLiveScript"
+                style="@style/Btn"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="本地" />
         </LinearLayout>
 
         <TextView
@@ -159,6 +175,14 @@
                 android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:text="扫码" />
+
+            <Button
+                android:id="@+id/btnLocalVod"
+                style="@style/Btn"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="本地" />
         </LinearLayout>
 
         <TextView
