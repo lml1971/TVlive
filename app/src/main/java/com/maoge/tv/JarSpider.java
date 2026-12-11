@@ -328,6 +328,12 @@ public final class JarSpider {
         File opt = new File(ctx.getCacheDir(), "spider_opt");
         //noinspection ResultOfMethodCallIgnored
         opt.mkdirs();
+        // Android 14+ 禁止加载可写 dex（Writable dex file ... is not allowed），必须先设只读
+        try {
+            //noinspection ResultOfMethodCallIgnored
+            jar.setReadOnly();
+        } catch (Exception ignored) {
+        }
         if (!looksLikeJar(jar)) {
             //noinspection ResultOfMethodCallIgnored
             jar.delete();
