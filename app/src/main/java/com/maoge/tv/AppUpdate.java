@@ -45,11 +45,14 @@ public final class AppUpdate {
     private static final String GH_PROXY = "https://gh-proxy.com/";
     private static final String FILE_PROVIDER_AUTH = "com.maoge.tv.fileprovider";
 
+    /** 下载中标记：避免界面重建后重复弹更新框、打断正在进行的下载。 */
+    private static volatile boolean downloading;
+
     private AppUpdate() {}
 
     /** 后台检查更新，有新版则弹窗提示用户下载。 */
     public static void check(Activity activity) {
-        if (activity == null) return;
+        if (activity == null || downloading) return;
         new Thread(() -> {
             try {
                 String current = currentVersion(activity);
@@ -108,6 +111,7 @@ public final class AppUpdate {
 
         new Thread(() -> {
             final long[] lastUi = {0};
+            downloading = true;
             try {
                 File apk = downloadApk(activity, url, tag, new ProgressListener() {
                     @Override
@@ -140,8 +144,10 @@ public final class AppUpdate {
                 final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(activity, () -> {
                     dialog.dismiss();
-                    Util.toast(activity, "下载失败：" + msg);
+                    showError(activity, msg);
                 });
+            } finally {
+                downloading = false;
             }
         }, "apk-download").start();
     }
@@ -181,9 +187,10 @@ public final class AppUpdate {
 
     private static File downloadApk(Context ctx, String url, String tag,
                                     ProgressListener listener) throws IOException {
-        // 使用应用内部存储，无需 WRITE_EXTERNAL_STORAGE 权限
+        // 使用应用内部存储，无需 WRITE_EXTERNAL_STORAGE 权限；
+        // 外部存储不可用时退到内部 files/Download（FileProvider 已声明该目录），绝不放到 cache
         File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-        if (dir == null) dir = ctx.getCacheDir();
+        if (dir == null) dir = new File(ctx.getFilesDir(), "Download");
         if (!dir.exists()) dir.mkdirs();
         File apk = new File(dir, "TVlive-" + tag + ".apk");
         if (apk.exists()) {
@@ -274,6 +281,13 @@ public final class AppUpdate {
             ResponseBody body = resp.body();
             if (body == null) throw new IOException("empty body");
             long total = body.contentLength();
+            // 空间不足时提前失败，避免写到 99% 才报错
+            if (total > 0) {
+                long usable = apk.getParentFile() == null ? 0 : apk.getParentFile().getUsableSpace();
+                if (usable > 0 && usable < total + 8L * 1024 * 1024) {
+                    throw new IOException("存储空间不足，请清理后再试");
+                }
+            }
             long done = 0;
             long startMs = System.currentTimeMillis();
             try (InputStream in = body.byteStream();
@@ -291,28 +305,63 @@ public final class AppUpdate {
     }
 
     private static void installApk(Activity activity, File apk) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (!activity.getPackageManager().canRequestPackageInstalls()) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !activity.getPackageManager().canRequestPackageInstalls()) {
                 // 跳转到"允许安装未知应用"设置页
-                Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
-                intent.setData(Uri.parse("package:" + activity.getPackageName()));
-                activity.startActivity(intent);
-                Util.toast(activity, "请允许安装，然后重新点击下载");
+                try {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                    intent.setData(Uri.parse("package:" + activity.getPackageName()));
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    activity.startActivity(intent);
+                    Util.toast(activity, "请允许安装，然后重新点击下载");
+                } catch (Exception e) {
+                    Util.toast(activity, "请到系统设置中允许安装未知应用后重试");
+                }
                 return;
             }
-        }
 
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        Uri apkUri;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            apkUri = FileProvider.getUriForFile(activity, FILE_PROVIDER_AUTH, apk);
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } else {
-            apkUri = Uri.fromFile(apk);
+            Uri apkUri;
+            // 用 application context：即使下载期间界面被重建/销毁，也能继续拉起安装
+            Context app = activity.getApplicationContext();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                apkUri = FileProvider.getUriForFile(app, FILE_PROVIDER_AUTH, apk);
+            } else {
+                apkUri = Uri.fromFile(apk);
+            }
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            if (intent.resolveActivity(activity.getPackageManager()) == null) {
+                // 部分电视盒子没有 ACTION_VIEW 的安装器，尝试旧式动作
+                intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                intent.setData(apkUri);
+                if (intent.resolveActivity(activity.getPackageManager()) == null) {
+                    throw new IllegalStateException("未找到系统安装程序");
+                }
+            }
+            app.startActivity(intent);
+        } catch (Exception e) {
+            // 安装器启动失败时不能把异常抛到主线程，否则整个应用会退出
+            Log.e(TAG, "install failed", e);
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            Util.toast(activity, "无法启动安装：" + msg + "，安装包已保存，可用文件管理器打开");
         }
-        intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-        activity.startActivity(intent);
+    }
+
+    /** 下载失败时弹出可读的错误框，而不是一闪而过的 toast，避免用户以为"更新自己退出了"。 */
+    private static void showError(Activity activity, String msg) {
+        if (activity == null || activity.isFinishing()) return;
+        try {
+            new AlertDialog.Builder(activity)
+                    .setTitle("更新未完成")
+                    .setMessage(msg + "\n\n请稍后重试；若多次失败，可到 GitHub 发布页手动下载。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+        } catch (Exception e) {
+            Util.toast(activity, "更新失败：" + msg);
+        }
     }
 
     private static String findApkUrl(JSONObject release) {
