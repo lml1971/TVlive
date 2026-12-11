@@ -19,9 +19,9 @@
     <string name="refresh">刷新</string>
     <string name="aggregate_search">聚合搜索</string>
     <string name="live_source">直播源接口（留空使用内置）</string>
-    <string name="vod_source">点播聚合接口（留空使用内置）</string>
+    <string name="vod_source">点播聚合接口（JSON / TXT，留空使用内置）</string>
     <string name="live_hint">内置直播源已隐藏，留空即用内置；也可粘贴自定义地址</string>
-    <string name="vod_hint">内置点播聚合已隐藏，留空即用内置；也可粘贴自定义地址</string>
+    <string name="vod_hint">支持 JSON 配置或 TXT 地址列表：可粘贴地址、扫码，或点「本地」选文件；留空使用内置</string>
     <string name="extra_live">追加直播源（每行一个）</string>
     <string name="extra_vod">追加点播配置（每行一个）</string>
     <string name="live_script">直播脚本（JS / PY，可选）</string>

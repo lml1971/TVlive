@@ -138,24 +138,67 @@ public final class VodCatalog {
     private static List<Line> fetchLines(Context app) throws Exception {
         List<Line> out = new ArrayList<>();
         String text = Net.getSmart(Prefs.vodUrl(app));
-        JSONObject root = new JSONObject(JsonUtil.unpack(text));
-        JSONArray urls = root.optJSONArray("urls");
-        if (urls != null) {
-            for (int i = 0; i < urls.length(); i++) {
-                Object o = urls.opt(i);
+        String rawText = text == null ? "" : text.trim();
+        if (rawText.startsWith("\uFEFF")) rawText = rawText.substring(1).trim();
+        String body = JsonUtil.unpack(text).trim();
+        // 纯文本接口文件：unpack 里的清洗会把 http:// 当成注释截断，这里直接用原文
+        if (!body.startsWith("{") && !body.startsWith("[")) body = rawText;
+        if (body.startsWith("[")) {
+            // JSON 数组：每项可以是地址字符串或 {name,url} 对象
+            JSONArray arr = new JSONArray(body);
+            for (int i = 0; i < arr.length(); i++) {
+                Object o = arr.opt(i);
                 if (o instanceof JSONObject) {
                     JSONObject j = (JSONObject) o;
                     String u = JsonUtil.optString(j, "url", "api", "config");
                     String n = JsonUtil.optString(j, "name", "title");
                     if (!u.isEmpty()) out.add(new Line(n.isEmpty() ? ("配置" + (i + 1)) : n, u));
-                } else if (o instanceof String) {
-                    String u = ((String) o).trim();
+                } else if (o != null) {
+                    String u = String.valueOf(o).trim();
                     if (!u.isEmpty()) out.add(new Line("配置" + (i + 1), u));
                 }
             }
-        }
-        if (out.isEmpty() && (root.has("sites") || root.has("lives"))) {
-            out.add(new Line("内置点播", Prefs.vodUrl(app)));
+        } else if (body.startsWith("{")) {
+            JSONObject root = new JSONObject(body);
+            JSONArray urls = root.optJSONArray("urls");
+            if (urls != null) {
+                for (int i = 0; i < urls.length(); i++) {
+                    Object o = urls.opt(i);
+                    if (o instanceof JSONObject) {
+                        JSONObject j = (JSONObject) o;
+                        String u = JsonUtil.optString(j, "url", "api", "config");
+                        String n = JsonUtil.optString(j, "name", "title");
+                        if (!u.isEmpty()) out.add(new Line(n.isEmpty() ? ("配置" + (i + 1)) : n, u));
+                    } else if (o instanceof String) {
+                        String u = ((String) o).trim();
+                        if (!u.isEmpty()) out.add(new Line("配置" + (i + 1), u));
+                    }
+                }
+            }
+            if (out.isEmpty() && (root.has("sites") || root.has("lives"))) {
+                out.add(new Line("内置点播", Prefs.vodUrl(app)));
+            }
+        } else {
+            // 纯文本接口文件：每行一个地址，支持 # 或 // 注释，支持“名称,地址”
+            int idx = 1;
+            for (String raw : body.split("\\r?\\n")) {
+                String s = raw.trim();
+                if (s.isEmpty() || s.startsWith("#") || s.startsWith("//")) continue;
+                String name = "线路" + idx;
+                String url = s;
+                int comma = s.indexOf(',');
+                if (comma > 0) {
+                    String left = s.substring(0, comma).trim();
+                    String right = s.substring(comma + 1).trim();
+                    if (right.startsWith("http") || LocalConfig.isLocal(right)) {
+                        if (!left.isEmpty()) name = left;
+                        url = right;
+                    }
+                }
+                if (!url.startsWith("http") && !LocalConfig.isLocal(url)) continue;
+                out.add(new Line(name, url));
+                idx++;
+            }
         }
         int idx = 1;
         for (String line : Prefs.extraVods(app)) {
