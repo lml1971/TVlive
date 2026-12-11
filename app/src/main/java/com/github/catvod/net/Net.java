@@ -19,6 +19,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.Call;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -216,8 +217,8 @@ public class Net {
         }
     }
 
-    private Request request(String url, String method, String body, MediaType type,
-                            Map<String, String> headers) {
+    private Call request(String url, String method, String body, MediaType type,
+                         Map<String, String> headers) {
         Request.Builder b = new Request.Builder()
                 .url(url)
                 .header("User-Agent", UA)
@@ -234,7 +235,7 @@ public class Net {
         } else {
             b.method(method, RequestBody.create(body == null ? "" : body, type == null ? JSON : type));
         }
-        return b.build();
+        return CLIENT.newCall(b.build());
     }
 
     private static String host(String url) {
