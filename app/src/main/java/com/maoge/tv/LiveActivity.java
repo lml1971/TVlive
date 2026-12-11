@@ -341,15 +341,17 @@ public class LiveActivity extends AppCompatActivity {
         } catch (Exception ignored) {
         }
         final String ver = "  v" + v;
+        final StringBuilder diag = new StringBuilder();
         releasePlayerOnly();
         loadingBox.setVisibility(View.VISIBLE);
         loadingText.setText("正在解析 " + name + ver);
         errorBox.setVisibility(View.GONE);
-        // 把插件内部阶段日志实时显示出来，便于定位卡在哪一步。
+        // 诊断：累积显示完整日志链，便于一次截图定位卡在哪一步。
         NanoHost.setPluginLogger(line -> {
-            if (isFinishing()) return;
             runOnUiThread(() -> {
-                if (token == playToken) loadingText.setText("正在解析 " + name + ver + "\n" + line);
+                if (isFinishing()) return;
+                diag.append(line).append('\n');
+                loadingText.setText("正在解析 " + name + ver + "\n" + diag);
             });
         });
         new Thread(() -> {
@@ -370,10 +372,8 @@ public class LiveActivity extends AppCompatActivity {
                 final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
                     if (token != playToken) return;
-                    loadingText.setText("解析失败 " + name + "\n" + msg);
-                    handler.postDelayed(() -> {
-                        if (token == playToken) onSourceFailed("解析失败：" + msg);
-                    }, 2500);
+                    // 诊断版：显示完整日志与错误并停住，不再自动重试，便于截图。
+                    loadingText.setText("解析失败 " + name + ver + "\n" + diag + "错误: " + msg);
                 });
             }
         }, "nano-play").start();

@@ -213,10 +213,17 @@ public final class NanoHost {
     private Resolved doResolve(String channelId) throws Exception {
         ensureReady();
         if (cachedGroups == null) throw new Exception("nanoTV 插件尚未加载");
+        PluginLogger l0 = pluginLogger;
+        if (l0 != null) {
+            try {
+                l0.onLog("doResolve " + channelId);
+            } catch (Exception ignored) {
+            }
+        }
         JSONObject req = new JSONObject();
         req.put("channelID", channelId);
         req.put("query", new JSONObject());
-        String json = invoke("resolve", "[" + req + "]", 45000);
+        String json = invoke("resolve", "[" + req + "]", 20000);
         JSONObject obj;
         try {
             obj = new JSONObject(json);
@@ -274,7 +281,16 @@ public final class NanoHost {
             runOnMain(() -> {
                 WebView w = webView;
                 if (w == null) throw new IllegalStateException("nanoTV 引擎不可用");
-                w.evaluateJavascript(js, null);
+                // ValueCallback：JS 执行完必回调，用于确认 JS 是否真的被执行。
+                w.evaluateJavascript(js, ret -> {
+                    PluginLogger l = pluginLogger;
+                    if (l != null) {
+                        try {
+                            l.onLog("cb " + name + " " + ret);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                });
             });
             if (!p.latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
                 throw new Exception("nanoTV " + name + " 超时");
@@ -332,6 +348,15 @@ public final class NanoHost {
         }
         runOnMain(() -> {
             if (webView == null) createWebView();
+            WebView w = webView;
+            if (w != null) {
+                // 确保 WebView 处于活动状态，避免后台被暂停导致 JS 不执行。
+                try {
+                    w.onResume();
+                    w.resumeTimers();
+                } catch (Exception ignored) {
+                }
+            }
         });
         CountDownLatch latch = readyLatch;
         if (latch != null && !latch.await(25, TimeUnit.SECONDS)) {
