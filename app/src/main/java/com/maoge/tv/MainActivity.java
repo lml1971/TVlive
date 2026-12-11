@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -26,10 +27,8 @@ public class MainActivity extends AppCompatActivity {
         }
         version.setText("v" + (vn == null ? "" : vn));
 
-        // 开机条幅：自用软件，禁止传播（显示 5 秒）
-        View banner = findViewById(R.id.banner);
-        banner.setVisibility(View.VISIBLE);
-        handler.postDelayed(() -> banner.setVisibility(View.GONE), 5000);
+        // 开机条幅：透明背景，文字从右向左飘过一遍，漂完即隐藏（不设固定时长）
+        startBanner();
 
         View live = findViewById(R.id.cardLive);
         View vod = findViewById(R.id.cardVod);
@@ -52,6 +51,33 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
+        View banner = findViewById(R.id.banner);
+        if (banner != null) banner.animate().cancel();
+    }
+
+    /** 条幅文字从右往左飘过（约 110dp/s），漂完自动隐藏。 */
+    private void startBanner() {
+        final View banner = findViewById(R.id.banner);
+        final TextView text = findViewById(R.id.bannerText);
+        if (banner == null || text == null) return;
+        banner.setVisibility(View.VISIBLE);
+        banner.post(() -> {
+            int parentWidth = banner.getWidth();
+            int textWidth = text.getWidth();
+            if (parentWidth <= 0 || textWidth <= 0) {
+                banner.setVisibility(View.GONE);
+                return;
+            }
+            float density = getResources().getDisplayMetrics().density;
+            long duration = (long) ((parentWidth + textWidth) / density / 110f * 1000f);
+            text.setTranslationX(parentWidth);
+            text.animate()
+                    .translationX(-textWidth)
+                    .setDuration(Math.max(2500L, duration))
+                    .setInterpolator(new LinearInterpolator())
+                    .withEndAction(() -> banner.setVisibility(View.GONE))
+                    .start();
+        });
     }
 
     private void addFocusScale(View v) {

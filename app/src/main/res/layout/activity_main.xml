@@ -176,18 +176,29 @@
         android:textColor="#55677C"
         android:textSize="11sp" />
 
-    <TextView
+    <FrameLayout
         android:id="@+id/banner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="#CCFF6B35"
-        android:gravity="center"
+        android:background="@android:color/transparent"
+        android:clipChildren="true"
         android:paddingTop="16dp"
         android:paddingBottom="16dp"
-        android:text="自用软件，禁止传播"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/bannerText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:text="茂哥学习作品，仅供家庭自用，无广告，不收费、不传播。"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:shadowColor="#000000"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:shadowRadius="3" />
+    </FrameLayout>
 </FrameLayout>
