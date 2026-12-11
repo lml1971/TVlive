@@ -192,7 +192,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:singleLine="true"
-            android:text="茂哥学习作品，仅供家庭自用，无广告，不收费、不传播。"
+            android:text="茂哥学习作品，仅供家庭自用，无广告，不收费、禁止传播。"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:textStyle="bold"
