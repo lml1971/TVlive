@@ -19,11 +19,13 @@
 
     <LinearLayout
         android:id="@+id/loadingBox"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:gravity="center"
-        android:orientation="vertical">
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingLeft="36dp"
+        android:paddingRight="36dp">
 
         <ProgressBar
             android:layout_width="42dp"
@@ -32,9 +34,12 @@
 
         <TextView
             android:id="@+id/loadingText"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
+            android:gravity="start"
+            android:maxHeight="300dp"
+            android:scrollbars="vertical"
             android:text="@string/loading"
             android:textColor="@color/text_dim"
             android:textSize="14sp" />

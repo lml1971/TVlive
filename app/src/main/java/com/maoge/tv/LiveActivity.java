@@ -14,6 +14,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
+import android.text.Layout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -82,6 +83,9 @@ public class LiveActivity extends AppCompatActivity {
     private long bufferSince = 0;
     private long lastPosition = -1;
     private int stallTicks = 0;
+    // nano 播放看门狗：startPlayer 后 N 秒仍未 READY（卡在 IDLE / 取不到本地代理清单）时上报并触发失败
+    private long nanoPlayerStartAt = 0;
+    private boolean nanoNoSignalFired = false;
 
     private boolean overlayVisible = false;
     private int overlayPane = 0; // 0：分组，1：频道
@@ -107,6 +111,7 @@ public class LiveActivity extends AppCompatActivity {
         public void run() {
             tvClock.setText(Util.time());
             checkStall();
+            checkNanoNoSignal();
             handler.postDelayed(this, 1000);
         }
     };
@@ -346,6 +351,7 @@ public class LiveActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             if (!nanoDiagActive) return;
             loadingText.setText(nanoPrefix + "\n" + nanoDiag);
+            scrollLogToBottom();
         });
     }
 
@@ -356,6 +362,18 @@ public class LiveActivity extends AppCompatActivity {
             nanoDiag.append(line).append('\n');
             if (nanoDiag.length() > 6000) nanoDiag.delete(0, nanoDiag.length() - 6000);
             loadingText.setText(nanoPrefix + "\n" + nanoDiag);
+            scrollLogToBottom();
+        });
+    }
+
+    /** 让诊断 TextView 始终滚到最新一行，避免长日志底部（hls/player 关键行）被裁掉。 */
+    private void scrollLogToBottom() {
+        loadingText.post(() -> {
+            Layout l = loadingText.getLayout();
+            if (l == null) return;
+            int want = l.getHeight() - loadingText.getHeight()
+                    + loadingText.getCompoundPaddingTop() + loadingText.getCompoundPaddingBottom();
+            loadingText.scrollTo(0, Math.max(0, want));
         });
     }
 
@@ -372,6 +390,8 @@ public class LiveActivity extends AppCompatActivity {
         nanoPrefix = "正在解析 " + name + nanoVer;
         nanoDiag.setLength(0);
         nanoDiagActive = true;
+        nanoPlayerStartAt = 0;
+        nanoNoSignalFired = false;
         releasePlayerOnly();
         loadingBox.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
@@ -401,6 +421,7 @@ public class LiveActivity extends AppCompatActivity {
                     // 解析失败：停住显示完整日志与错误，便于截图（不自动重试）。
                     nanoDiagActive = false;
                     loadingText.setText("解析失败 " + name + nanoVer + "\n" + nanoDiag + "错误: " + msg);
+                    scrollLogToBottom();
                     NanoHost.setPluginLogger(null);
                     NanoHls.setLogger(null);
                 });
@@ -421,7 +442,10 @@ public class LiveActivity extends AppCompatActivity {
         if (nanoDiagActive) {
             nanoPrefix = "正在播放 " + (current == null ? "" : current.name) + nanoVer;
             diagLog("java:startPlayer prepare");
+            nanoPlayerStartAt = System.currentTimeMillis();
+            nanoNoSignalFired = false;
         } else {
+            nanoPlayerStartAt = 0;
             loadingText.setText("正在播放 " + (current == null ? "" : current.name));
         }
         bufferSince = 0;
@@ -651,6 +675,27 @@ public class LiveActivity extends AppCompatActivity {
                 }
             }
         }
+    }
+
+    /** nano 播放看门狗：startPlayer 后 25s 仍未 READY（多为卡在 IDLE，本地代理清单没拉到），
+     *  打印一行可见日志并触发失败流程，避免一直停在「正在解析」。 */
+    private void checkNanoNoSignal() {
+        if (!nanoDiagActive || nanoNoSignalFired) return;
+        if (player == null || nanoPlayerStartAt == 0) return;
+        int state = player.getPlaybackState();
+        if (state == Player.STATE_READY) return;
+        if (System.currentTimeMillis() - nanoPlayerStartAt < 25000) return;
+        nanoNoSignalFired = true;
+        String stateName;
+        switch (state) {
+            case Player.STATE_IDLE: stateName = "IDLE"; break;
+            case Player.STATE_BUFFERING: stateName = "BUFFERING"; break;
+            case Player.STATE_ENDED: stateName = "ENDED"; break;
+            default: stateName = String.valueOf(state); break;
+        }
+        diagLog("player:NOSIGNAL 25s未出画面 状态=" + stateName
+                + "（若上方无 hls:manifest 行，说明播放器没向本地代理请求清单）");
+        onSourceFailed("播放无信号");
     }
 
     private void retryAll() {
