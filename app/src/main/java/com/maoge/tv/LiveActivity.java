@@ -379,7 +379,6 @@ public class LiveActivity extends AppCompatActivity {
 
     private void playNano() {
         final String channelId = NanoHost.channelIdOf(playingRaw);
-        final int token = ++playToken;
         final String name = current == null ? "" : current.name;
         String v = "";
         try {
@@ -392,7 +391,10 @@ public class LiveActivity extends AppCompatActivity {
         nanoDiagActive = true;
         nanoPlayerStartAt = 0;
         nanoNoSignalFired = false;
+        // 必须先 releasePlayerOnly（其内部 playToken++ 会作废旧播放器回调），再捕获 token；
+        // 否则 resolve 回调时 token != playToken 恒成立，命中守卫跳过 startPlayer，永远不出画面。
         releasePlayerOnly();
+        final int token = ++playToken;
         loadingBox.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
         refreshDiag();
