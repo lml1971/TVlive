@@ -105,7 +105,13 @@ public final class JarSpider {
         });
         try {
             String out = f.get(40, TimeUnit.SECONDS);
-            return out == null ? "" : out;
+            out = out == null ? "" : out;
+            // 记录最近一次接口返回，供“源诊断”判断是源失效还是解析问题
+            String brief = java.util.Arrays.toString(args);
+            if (brief.length() > 90) brief = brief.substring(0, 90) + "…";
+            String head = out.length() > 800 ? out.substring(0, 800) + "…" : out;
+            LAST = site.name + " · " + name + brief + " → 返回 " + out.length() + " 字符\n" + head;
+            return out;
         } catch (java.util.concurrent.ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof NoClassDefFoundError) throw new IOException(unsupported(cause), cause);
@@ -116,6 +122,13 @@ public final class JarSpider {
         } finally {
             f.cancel(true);
         }
+    }
+
+    private static volatile String LAST = "";
+
+    /** 最近一次 jar/csp 调用的返回摘要（含原始 JSON 前 800 字）。 */
+    public static String lastResult() {
+        return LAST;
     }
 
     /** 缺类错误翻译成用户能看懂的说明，避免只看到 com/github/... 或直接闪退。 */

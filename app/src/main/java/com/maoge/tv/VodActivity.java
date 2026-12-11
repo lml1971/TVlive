@@ -591,8 +591,14 @@ public class VodActivity extends AppCompatActivity {
             if (site.jar != null && !site.jar.isEmpty()) sb.append("Jar：").append(site.jar).append('\n');
         }
         sb.append("\n最近错误（完整）：\n")
-                .append(lastError == null || lastError.isEmpty() ? "无" : lastError)
-                .append("\n\n点上方分类或直接搜索可重试；把本页截图发给开发者。");
+                .append(lastError == null || lastError.isEmpty() ? "无" : lastError);
+        if (site != null && (site.isCsp() || site.isJar())) {
+            String raw = JarSpider.lastResult();
+            if (raw != null && !raw.isEmpty()) {
+                sb.append("\n\n最近接口返回（判断源失效还是解析问题）：\n").append(raw);
+            }
+        }
+        sb.append("\n\n点上方分类或直接搜索可重试；把本页截图发给开发者。");
         final String text = sb.toString();
         TextView tv = new TextView(this);
         tv.setText(text);
