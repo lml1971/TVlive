@@ -83,7 +83,9 @@ public final class CmsApi {
         if (t.startsWith("<")) {
             String low = t.substring(0, Math.min(200, t.length())).toLowerCase();
             if (low.contains("<!doctype html") || low.contains("<html")) {
-                throw new IOException("接口返回网页");
+                String title = org.jsoup.Jsoup.parse(t).title().replaceAll("\\s+", " ").trim();
+                if (title.length() > 80) title = title.substring(0, 80) + "…";
+                throw new IOException("接口返回网页" + (title.isEmpty() ? "" : "：" + title));
             }
             return t;
         }
