@@ -22,9 +22,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="7dp"
+        android:duplicateParentState="true"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/text"
+        android:textColor="@color/text_item"
         android:textSize="13sp" />
 
     <TextView
@@ -32,8 +33,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
+        android:duplicateParentState="true"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/text_dim"
+        android:textColor="@color/text_item_dim"
         android:textSize="11sp" />
 </LinearLayout>

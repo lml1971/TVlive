@@ -1146,9 +1146,9 @@ public class LiveActivity extends AppCompatActivity {
             holder.text.setText(g.name + "  (" + g.channels.size() + ")");
             boolean selected = position == groupIndex;
             holder.itemView.setSelected(selected);
-            holder.text.setTextColor(selected
-                    ? ContextCompat.getColor(LiveActivity.this, R.color.accent2)
-                    : ContextCompat.getColor(LiveActivity.this, R.color.text));
+            // 用 ColorStateList：选中态 accent2 高亮、焦点态深色（避免亮青底上白/青字看不见），
+            // 不要用 setTextColor(int) 覆盖，否则选择器状态失效。
+            holder.text.setTextColor(ContextCompat.getColorStateList(LiveActivity.this, R.color.text_item));
         }
 
         @Override
@@ -1194,9 +1194,7 @@ public class LiveActivity extends AppCompatActivity {
             holder.count.setText(c.urls.size() > 1 ? c.urls.size() + "源" : "");
             boolean isCur = position == channelIndex;
             holder.itemView.setSelected(isCur);
-            holder.name.setTextColor(isCur
-                    ? ContextCompat.getColor(LiveActivity.this, R.color.accent2)
-                    : ContextCompat.getColor(LiveActivity.this, R.color.text));
+            holder.name.setTextColor(ContextCompat.getColorStateList(LiveActivity.this, R.color.text_item));
         }
 
         @Override
