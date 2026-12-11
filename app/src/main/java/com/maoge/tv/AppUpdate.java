@@ -36,6 +36,7 @@ public final class AppUpdate {
 
     private static final String TAG = "AppUpdate";
     private static final String GITHUB_RELEASES = "https://api.github.com/repos/lml1971/TVlive/releases/latest";
+    private static final String GH_PROXY = "https://gh-proxy.com/";
     private static final String FILE_PROVIDER_AUTH = "com.maoge.tv.fileprovider";
 
     private AppUpdate() {}
@@ -103,9 +104,25 @@ public final class AppUpdate {
                 .readTimeout(60, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .build();
-        // GitHub API URL 可能需要走代理
-        String realUrl = tryUnproxy(url);
-        Request req = new Request.Builder().url(realUrl)
+        // 先走 gh-proxy 加速器下载，失败再直连原始 GitHub 地址
+        String direct = tryUnproxy(url);
+        IOException last = null;
+        for (String candidate : new String[]{GH_PROXY + direct, direct}) {
+            try {
+                downloadTo(client, candidate, apk);
+                if (apk.exists() && apk.length() > 0) return apk;
+            } catch (IOException e) {
+                last = e;
+                Log.w(TAG, "download via " + candidate + " failed: " + e.getMessage());
+                //noinspection ResultOfMethodCallIgnored
+                if (apk.exists()) apk.delete();
+            }
+        }
+        throw last == null ? new IOException("下载失败") : last;
+    }
+
+    private static void downloadTo(OkHttpClient client, String url, File apk) throws IOException {
+        Request req = new Request.Builder().url(url)
                 .header("User-Agent", Net.UA)
                 .build();
         try (Response resp = client.newCall(req).execute()) {
@@ -119,7 +136,6 @@ public final class AppUpdate {
                 while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
             }
         }
-        return apk;
     }
 
     private static void installApk(Activity activity, File apk) {
