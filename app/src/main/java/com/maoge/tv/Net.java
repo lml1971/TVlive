@@ -136,11 +136,32 @@ public final class Net {
 
     private static String GET(OkHttpClient client, String url, String referer) throws IOException {
         if (LocalConfig.isLocal(url)) return readLocal(url);
+        try {
+            return execute(client, url, referer, false);
+        } catch (IOException e) {
+            if (!isNetworkError(e)) throw e; // HTTP 404/403 这类状态错误不重试
+        }
+        // 第二轮：强制 HTTP/1.1 且不复用连接，规避老 CMS 的 keep-alive 重置（connection closed）
+        OkHttpClient h1 = client.newBuilder()
+                .protocols(Collections.singletonList(okhttp3.Protocol.HTTP_1_1))
+                .build();
+        try {
+            return execute(h1, url, referer, true);
+        } catch (IOException ignored) {
+        }
+        // 第三轮：绕过系统/VPN 的 HTTP 代理直连
+        OkHttpClient direct = h1.newBuilder().proxy(Proxy.NO_PROXY).build();
+        return execute(direct, url, referer, true);
+    }
+
+    private static String execute(OkHttpClient client, String url, String referer, boolean noReuse)
+            throws IOException {
         Request.Builder b = new Request.Builder()
                 .url(url)
                 .header("User-Agent", UA)
                 .header("Accept", "*/*")
                 .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6");
+        if (noReuse) b.header("Connection", "close");
         if (referer != null && !referer.isEmpty()) b.header("Referer", referer);
         try (Response resp = client.newCall(b.build()).execute()) {
             if (!resp.isSuccessful()) {
@@ -149,6 +170,29 @@ public final class Net {
             ResponseBody body = resp.body();
             if (body == null) return "";
             return decode(body.bytes(), body.contentType());
+        } catch (IOException e) {
+            // 把出错的主机名带进提示，便于判断是“源失效”还是“某类站点统一被网络拦截”
+            String msg = e.getMessage();
+            if (msg == null || msg.isEmpty()) msg = e.getClass().getSimpleName();
+            String host = hostOf(url);
+            if (!msg.startsWith("HTTP ") && !host.isEmpty() && !msg.contains(host)) {
+                throw new IOException(msg + " [" + host + "]", e);
+            }
+            throw e;
+        }
+    }
+
+    private static boolean isNetworkError(IOException e) {
+        String m = e.getMessage();
+        return m == null || !m.startsWith("HTTP ");
+    }
+
+    private static String hostOf(String url) {
+        try {
+            String h = new URI(url).getHost();
+            return h == null ? "" : h;
+        } catch (Exception e) {
+            return "";
         }
     }
 

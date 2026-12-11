@@ -44,6 +44,7 @@ public class VodActivity extends AppCompatActivity {
     private final java.util.Set<String> failedSites = new java.util.HashSet<>();
     private boolean userPickedLine = false;
     private int autoHops = 0;
+    private int netFailStreak = 0;
 
     private VodSite site;
     private String tid = "";
@@ -275,6 +276,15 @@ public class VodActivity extends AppCompatActivity {
     /** 当前源失败时自动尝试同线路下一个源，再尝试下一条线路。 */
     private boolean autoNextSite(String reason) {
         if (site == null) return false;
+        // 连续多个源都是网络错误时熔断：多半是 VPN/代理或当前网络问题，继续跳 230 个源没意义
+        netFailStreak = isNetError(reason) ? netFailStreak + 1 : 0;
+        if (netFailStreak >= 4) {
+            netFailStreak = 0;
+            tvStatus.setText("连续多个源连接失败（" + (reason == null ? "" : reason) + "）\n"
+                    + "疑似网络/VPN 问题：请关闭 VPN 或代理后重进点播，或点「站点」手动换源。");
+            Util.toast(this, "多个源连接失败，请检查网络或关闭 VPN");
+            return false;
+        }
         failedSites.add(site.key);
         Prefs.markBadSite(this, site.key);
         int n = allSites.size();
@@ -303,6 +313,15 @@ public class VodActivity extends AppCompatActivity {
             return true;
         }
         return false;
+    }
+
+    private static boolean isNetError(String reason) {
+        if (reason == null) return false;
+        String r = reason.toLowerCase();
+        return r.contains("connection closed") || r.contains("connection reset")
+                || r.contains("timeout") || r.contains("timed out") || r.contains("ssl")
+                || r.contains("failed to connect") || r.contains("unable to resolve host")
+                || r.contains("unexpected end of stream") || r.contains("socket");
     }
 
     private boolean autoNextLine(String reason) {
@@ -640,6 +659,7 @@ public class VodActivity extends AppCompatActivity {
             }
         });
         siteAdapter.onPick = s -> {
+            netFailStreak = 0; // 手动选源后重新计算网络失败熔断
             dialog.dismiss();
             selectSite(s);
         };
