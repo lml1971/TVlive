@@ -29,6 +29,14 @@ public class Spider {
     public void init(Context context, String extend) {
     }
 
+    public void init(Context context) {
+    }
+
+    /** 部分爬虫（如 ztha 系 Guard）用 action 做扩展指令。 */
+    public String action(String action) {
+        return "";
+    }
+
     public String homeContent(boolean filter) {
         return "";
     }

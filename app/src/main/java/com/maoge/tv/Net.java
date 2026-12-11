@@ -177,7 +177,7 @@ public final class Net {
         throw last == null ? new IOException("empty url") : last;
     }
 
-    private static String stripProxy(String url) {
+    static String stripProxy(String url) {
         String[] prefixes = {
                 "https://gh-proxy.com/", "http://gh-proxy.com/",
                 "https://gh-proxy.org/", "http://gh-proxy.org/",

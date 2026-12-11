@@ -302,7 +302,25 @@ public final class VodCatalog {
 
     private static List<VodSite> scanLine(Context app, Line line) throws Exception {
         String text = Net.getSmartQuick(line.url);
-        List<VodSite> part = parseConfig(text, line);
+        String trimmed = text == null ? "" : text.trim();
+        List<VodSite> part;
+        if (trimmed.startsWith("<")) {
+            // 部分线路（如 http://肥猫.net/）返回网页而非 JSON，从中提取真实配置地址
+            part = new ArrayList<>();
+            for (String u : extractJsonLinks(trimmed)) {
+                if (u.equals(line.url)) continue;
+                try {
+                    List<VodSite> p = parseConfig(Net.getSmartQuick(u), line);
+                    if (!p.isEmpty()) {
+                        part = p;
+                        break;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        } else {
+            part = parseConfig(text, line);
+        }
         Map<String, VodSite> dedup = new java.util.LinkedHashMap<>();
         for (VodSite s : part) {
             String key = s.kind + "|" + s.api + "|" + s.ext;
@@ -319,6 +337,16 @@ public final class VodCatalog {
             }
         });
         return out;
+    }
+
+    /** 从网页中提取 JSON 配置地址（用于返回 HTML 的线路）。 */
+    private static List<String> extractJsonLinks(String html) {
+        java.util.LinkedHashSet<String> urls = new java.util.LinkedHashSet<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("https?://[^\\s\"'<>]+?\\.json(?:\\?[^\\s\"'<>]*)?")
+                .matcher(html);
+        while (m.find() && urls.size() < 3) urls.add(m.group());
+        return new ArrayList<>(urls);
     }
 
     private static int kindOrder(VodSite s) {

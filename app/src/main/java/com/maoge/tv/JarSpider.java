@@ -172,6 +172,9 @@ public final class JarSpider {
             throw new IOException(unsupported(e), e);
         } catch (ClassNotFoundException e) {
             throw new IOException("jar 中未找到爬虫类：" + className, e);
+        } catch (Throwable e) {
+            // native guard 等可能抛 UnsatisfiedLinkError，不能让它击穿后台线程导致闪退
+            throw new IOException("JAR 爬虫初始化失败：" + e, e);
         }
         // TVBox 会把站点 key 注入基类字段，部分爬虫靠它做缓存
         try {
@@ -191,17 +194,27 @@ public final class JarSpider {
     }
 
     private static String resolveJar(VodSite site) {
-        String jar = site.jar == null ? "" : site.jar.trim();
-        if (jar.toLowerCase(Locale.US).contains(".jar")) {
-            int semi = jar.indexOf(';');
-            return semi > 0 ? jar.substring(0, semi) : jar;
+        String jar = usableJar(site.jar);
+        if (!jar.isEmpty()) return jar;
+        return usableJar(site.spiderJar);
+    }
+
+    /**
+     * spider 字段不一定以 .jar 结尾：饭太硬/聚玩盒等配置用 fan.txt 伪装 jar；
+     * 也有配置把 spider 错填成 logo 图片，需要排除。
+     */
+    private static String usableJar(String raw) {
+        if (raw == null) return "";
+        String u = raw.trim();
+        if (u.isEmpty()) return "";
+        int semi = u.indexOf(';');
+        if (semi > 0) u = u.substring(0, semi).trim();
+        String low = u.toLowerCase(Locale.US);
+        if (low.matches(".*\\.(jpg|jpeg|png|gif|webp|ico|bmp)(\\?.*)?")) return "";
+        if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("file://")) {
+            return u;
         }
-        String spider = site.spiderJar == null ? "" : site.spiderJar.trim();
-        if (spider.toLowerCase(Locale.US).contains(".jar")) {
-            int semi = spider.indexOf(';');
-            return semi > 0 ? spider.substring(0, semi) : spider;
-        }
-        return "";
+        return low.contains(".jar") ? u : "";
     }
 
     private static String resolveClass(DexClassLoader loader, VodSite site, String jarUrl) {
@@ -257,6 +270,19 @@ public final class JarSpider {
         }
     }
 
+    /** 校验 spider 文件确实是 jar(zip) 或 dex，避免把图片/HTML 当 dex 加载。 */
+    private static boolean looksLikeJar(File f) {
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] h = new byte[4];
+            int n = in.read(h);
+            if (n < 4) return false;
+            return (h[0] == 'P' && h[1] == 'K')
+                    || (h[0] == 'd' && h[1] == 'e' && h[2] == 'x' && h[3] == '\n');
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static byte[] readEntry(File zip, String name) {
         try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(zip)) {
             java.util.zip.ZipEntry e = zf.getEntry(name);
@@ -302,6 +328,11 @@ public final class JarSpider {
         File opt = new File(ctx.getCacheDir(), "spider_opt");
         //noinspection ResultOfMethodCallIgnored
         opt.mkdirs();
+        if (!looksLikeJar(jar)) {
+            //noinspection ResultOfMethodCallIgnored
+            jar.delete();
+            throw new IOException("spider 不是有效的 JAR（可能指向图片或下载被拦截）");
+        }
         DexClassLoader loader = new DexClassLoader(jar.getAbsolutePath(),
                 opt.getAbsolutePath(), null, JarSpider.class.getClassLoader());
         tryInit(ctx, loader);
@@ -341,6 +372,16 @@ public final class JarSpider {
     }
 
     private static byte[] download(String url) {
+        byte[] d = downloadOnce(url);
+        if (d == null) {
+            // 代理加速失效时回退直连，避免 spider jar 拉不到导致整条 CSP 线路不可用
+            String direct = Net.stripProxy(url);
+            if (!direct.equals(url)) d = downloadOnce(direct);
+        }
+        return d;
+    }
+
+    private static byte[] downloadOnce(String url) {
         OkHttpClient client = Net.api();
         for (int i = 0; i < 2; i++) {
             try (Response resp = client.newCall(new Request.Builder()
