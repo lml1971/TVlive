@@ -81,10 +81,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void addFocusScale(View v) {
-        v.setOnFocusChangeListener((view, hasFocus) -> view.animate()
-                .scaleX(hasFocus ? 1.035f : 1f)
-                .scaleY(hasFocus ? 1.035f : 1f)
-                .setDuration(130)
-                .start());
+        v.setOnFocusChangeListener((view, hasFocus) -> {
+            // 抬升 Z 轴，避免放大后右侧相邻卡片把选中边框压住
+            view.setTranslationZ(hasFocus ? 4f : 0f);
+            view.animate()
+                    .scaleX(hasFocus ? 1.035f : 1f)
+                    .scaleY(hasFocus ? 1.035f : 1f)
+                    .setDuration(130)
+                    .start();
+        });
     }
 }
