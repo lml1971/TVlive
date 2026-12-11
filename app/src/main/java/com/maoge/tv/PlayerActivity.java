@@ -3,11 +3,14 @@ package com.maoge.tv;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -44,6 +47,12 @@ public class PlayerActivity extends AppCompatActivity {
     private RecyclerView rvEpisodes;
     private View topBar;
     private View bottomBar;
+    private TextView tvFastSpeed;
+    private long skipIntroMs = 0;
+    private long skipOutroMs = 0;
+    private boolean outroHandled = false;
+    private boolean holdingSpeed = false;
+    private float speedBeforeHold = 1f;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService resolver = Executors.newSingleThreadExecutor();
@@ -74,6 +83,29 @@ public class PlayerActivity extends AppCompatActivity {
     private int attemptMode = 0;
     private String playingRaw = "";
 
+    private final Runnable skipOutroCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (player != null && !outroHandled && skipOutroMs > 0 && player.isPlaying()) {
+                long duration = player.getDuration();
+                long position = player.getCurrentPosition();
+                long remaining = duration - position;
+                if (duration > 1000 && skipOutroMs < duration - 1000
+                        && remaining >= 0 && remaining <= skipOutroMs) {
+                    outroHandled = true;
+                    VodDetail.VodSource src = detail.source(sourceIndex);
+                    if (src != null && episodeIndex + 1 < src.episodes.size()) {
+                        Util.toast(PlayerActivity.this, "已跳过片尾，自动播放下一集");
+                        step(1);
+                    } else {
+                        player.seekTo(duration);
+                    }
+                }
+            }
+            ui.postDelayed(this, 500);
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -99,6 +131,7 @@ public class PlayerActivity extends AppCompatActivity {
         rvEpisodes = findViewById(R.id.rvEpisodes);
         topBar = findViewById(R.id.topBar);
         bottomBar = findViewById(R.id.bottomBar);
+        tvFastSpeed = findViewById(R.id.tvFastSpeed);
 
         adapter = new EpisodeAdapter();
         rvEpisodes.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
@@ -106,6 +139,7 @@ public class PlayerActivity extends AppCompatActivity {
         refreshEpisodes();
 
         findViewById(R.id.btnBackTop).setOnClickListener(v -> finish());
+        findViewById(R.id.btnSkipConfig).setOnClickListener(v -> showSkipSettings());
         findViewById(R.id.btnPrev).setOnClickListener(v -> step(-1));
         findViewById(R.id.btnNext).setOnClickListener(v -> step(1));
         findViewById(R.id.btnRewind).setOnClickListener(v -> seekBy(-10000));
@@ -119,6 +153,8 @@ public class PlayerActivity extends AppCompatActivity {
                 togglePlay();
             }
         });
+        bindFastPlay(playerView);
+        bindFastPlay(findViewById(R.id.btnForward));
 
         VodDetail.VodSource src = detail.source(sourceIndex);
         if (src == null || src.episodes.isEmpty()) {
@@ -128,6 +164,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (episodeIndex < 0 || episodeIndex >= src.episodes.size()) episodeIndex = 0;
         playCurrent();
+        ui.post(skipOutroCheck);
         // 从历史记录进入时恢复上次播放进度
         resumePos = getIntent().getLongExtra("position", 0);
         findViewById(R.id.btnPlayPause).requestFocus();
@@ -146,6 +183,10 @@ public class PlayerActivity extends AppCompatActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_UP && holdingSpeed) {
+            stopFastPlay();
+            return true;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             int kc = event.getKeyCode();
             if (kc == KeyEvent.KEYCODE_MEDIA_REWIND) {
@@ -200,12 +241,121 @@ public class PlayerActivity extends AppCompatActivity {
         return String.format(java.util.Locale.US, "%02d:%02d", m, s);
     }
 
+    private String skipKey() {
+        VodSite site = detail.site != null ? detail.site : VodSession.site;
+        String id = detail.id == null ? "" : detail.id.trim();
+        if (id.isEmpty() && detail.name != null) id = detail.name.trim();
+        if (id.isEmpty() && VodSession.item != null && VodSession.item.name != null) {
+            id = VodSession.item.name.trim();
+        }
+        return (site == null ? "" : site.key) + "|" + id;
+    }
+
+    private void loadSkipSettings() {
+        String key = skipKey();
+        skipIntroMs = Prefs.skipIntro(this, key) * 1000L;
+        skipOutroMs = Prefs.skipOutro(this, key) * 1000L;
+    }
+
+    private void showSkipSettings() {
+        loadSkipSettings();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Util.dp(this, 20);
+        box.setPadding(pad, Util.dp(this, 8), pad, 0);
+        final EditText intro = skipInput("片头秒数（0 不跳过）", skipIntroMs / 1000);
+        final EditText outro = skipInput("片尾秒数（0 不跳过）", skipOutroMs / 1000);
+        box.addView(intro);
+        box.addView(outro);
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("按影片保存片头片尾")
+                .setView(box)
+                .setPositiveButton("保存", (d, w) -> {
+                    int in = parseSeconds(intro);
+                    int out = parseSeconds(outro);
+                    if (in < 0 || out < 0) {
+                        Util.toast(this, "请输入 0 到 3600 之间的秒数");
+                        return;
+                    }
+                    Prefs.setSkipTimes(this, skipKey(), in, out);
+                    loadSkipSettings();
+                    outroHandled = false;
+                    if (player != null && skipIntroMs > 0
+                            && player.getCurrentPosition() < skipIntroMs) {
+                        long duration = player.getDuration();
+                        if (duration <= 0 || skipIntroMs < duration - 1000) {
+                            player.seekTo(skipIntroMs);
+                        }
+                    }
+                    Util.toast(this, "已保存：片头 " + in + " 秒，片尾 " + out + " 秒");
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private EditText skipInput(String hint, long value) {
+        EditText input = new EditText(this);
+        input.setHint(hint);
+        input.setText(String.valueOf(value));
+        input.setSelectAllOnFocus(true);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        return input;
+    }
+
+    private int parseSeconds(EditText input) {
+        try {
+            int value = Integer.parseInt(input.getText().toString().trim());
+            return value >= 0 && value <= 3600 ? value : -1;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private void bindFastPlay(View view) {
+        view.setOnLongClickListener(v -> {
+            startFastPlay();
+            return true;
+        });
+        view.setOnTouchListener((v, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_UP
+                    || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                stopFastPlay();
+            }
+            return false;
+        });
+    }
+
+    private void startFastPlay() {
+        if (player == null || holdingSpeed) return;
+        speedBeforeHold = player.getPlaybackParameters().speed;
+        if (speedBeforeHold <= 0) speedBeforeHold = 1f;
+        player.setPlaybackSpeed(3f);
+        player.play();
+        holdingSpeed = true;
+        tvFastSpeed.setVisibility(View.VISIBLE);
+    }
+
+    private void stopFastPlay() {
+        if (!holdingSpeed) return;
+        holdingSpeed = false;
+        if (player != null) {
+            try {
+                player.setPlaybackSpeed(speedBeforeHold);
+            } catch (Exception ignored) {
+            }
+        }
+        if (tvFastSpeed != null) tvFastSpeed.setVisibility(View.GONE);
+    }
+
     private void playCurrent() {
         playCurrent(false);
     }
 
     private void playCurrent(boolean auto) {
         if (!auto) cancelAuto();
+        outroHandled = false;
+        loadSkipSettings();
         VodDetail.VodSource src = detail.source(sourceIndex);
         if (src == null || src.episodes.isEmpty()) return;
         if (episodeIndex < 0 || episodeIndex >= src.episodes.size()) episodeIndex = 0;
@@ -274,13 +424,19 @@ public class PlayerActivity extends AppCompatActivity {
                 if (state == Player.STATE_READY) {
                     progress.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
-                    if (resumePos > 0) {
+                    long startAt = resumePos;
+                    long duration = player.getDuration();
+                    if (resumePos <= 0 && skipIntroMs > 0
+                            && (duration <= 0 || skipIntroMs < duration - 1000)) {
+                        startAt = skipIntroMs;
+                    }
+                    if (startAt > 0) {
                         try {
-                            player.seekTo(resumePos);
+                            player.seekTo(startAt);
                         } catch (Exception ignored) {
                         }
-                        resumePos = 0;
                     }
+                    resumePos = 0;
                     if (autoRunning) {
                         autoRunning = false;
                         autoHops = 0;
@@ -291,6 +447,10 @@ public class PlayerActivity extends AppCompatActivity {
                 } else if (state == Player.STATE_ENDED) {
                     tvTitle.post(() -> {
                         if (token != playToken) return;
+                        if (outroHandled) {
+                            Util.toast(PlayerActivity.this, "已跳过片尾，播放结束");
+                            return;
+                        }
                         VodDetail.VodSource src = detail.source(sourceIndex);
                         if (src != null && episodeIndex + 1 < src.episodes.size()) {
                             step(1);
@@ -478,6 +638,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void releasePlayer() {
+        stopFastPlay();
         playToken++;
         if (player != null) {
             try {
@@ -492,6 +653,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        stopFastPlay();
         saveHistory();
         if (player != null && player.isPlaying()) {
             wasPlaying = true;

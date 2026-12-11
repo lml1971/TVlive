@@ -249,8 +249,8 @@ public final class JarSpider {
     }
 
     /**
-     * spider 字段不一定以 .jar 结尾：饭太硬/聚玩盒等配置用 fan.txt 伪装 jar；
-     * 也有配置把 spider 错填成 logo 图片，需要排除。
+     * spider 字段不一定以 .jar 结尾：fan.txt、jpg 等都可能是伪装 jar；
+     * 不凭后缀排除，下载后由 looksLikeJar 按 ZIP/DEX 魔数校验。
      */
     private static String usableJar(String raw) {
         if (raw == null) return "";
@@ -259,7 +259,6 @@ public final class JarSpider {
         int semi = u.indexOf(';');
         if (semi > 0) u = u.substring(0, semi).trim();
         String low = u.toLowerCase(Locale.US);
-        if (low.matches(".*\\.(jpg|jpeg|png|gif|webp|ico|bmp)(\\?.*)?")) return "";
         if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("file://")) {
             return u;
         }

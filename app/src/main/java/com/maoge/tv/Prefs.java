@@ -173,6 +173,21 @@ public final class Prefs {
         sp(c).edit().remove("bad_sites").apply();
     }
 
+    public static int skipIntro(Context c, String key) {
+        return sp(c).getInt("skip_intro_" + Util.md5(key), 0);
+    }
+
+    public static int skipOutro(Context c, String key) {
+        return sp(c).getInt("skip_outro_" + Util.md5(key), 0);
+    }
+
+    public static void setSkipTimes(Context c, String key, int intro, int outro) {
+        sp(c).edit()
+                .putInt("skip_intro_" + Util.md5(key), Math.max(0, intro))
+                .putInt("skip_outro_" + Util.md5(key), Math.max(0, outro))
+                .apply();
+    }
+
     private static List<String> lines(String raw) {
         List<String> out = new ArrayList<>();
         if (raw == null) return out;
