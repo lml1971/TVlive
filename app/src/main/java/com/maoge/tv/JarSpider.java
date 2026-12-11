@@ -98,6 +98,9 @@ public final class JarSpider {
     }
 
     private static String invoke(Context ctx, VodSite site, String name, Object[] args) throws Exception {
+        String brief = java.util.Arrays.toString(args);
+        if (brief.length() > 90) brief = brief.substring(0, 90) + "…";
+        LAST_CALL = site.name + " · " + name + brief;
         final Object spider = obtain(ctx, site);
         Future<String> f = EXEC.submit(() -> {
             Method m = findMethod(spider.getClass(), name, args);
@@ -111,15 +114,21 @@ public final class JarSpider {
             String out = f.get(40, TimeUnit.SECONDS);
             out = out == null ? "" : out;
             // 记录最近一次接口返回，供“源诊断”判断是源失效还是解析问题
-            String brief = java.util.Arrays.toString(args);
-            if (brief.length() > 90) brief = brief.substring(0, 90) + "…";
             String parsed = "";
             if (name.startsWith("home") || name.equals("categoryContent")
                     || name.equals("searchContent")) {
                 parsed = "；解析分类 " + CmsParser.parseClasses(out).size()
                         + " 个，影片 " + CmsParser.parseList(out, site).size() + " 条";
+            } else if (name.equals("detailContent")) {
+                VodDetail d = CmsParser.parseDetail(out, site);
+                int episodes = 0;
+                for (VodDetail.VodSource src : d.sources) episodes += src.episodes.size();
+                parsed = "；解析线路 " + d.sources.size() + " 条，选集 " + episodes + " 个";
             }
             String head = out.length() > 800 ? out.substring(0, 800) + "…" : out;
+            if (name.equals("detailContent") && out.length() > 800) {
+                head += "\n末尾返回：\n" + out.substring(out.length() - 800);
+            }
             LAST = site.name + " · " + name + brief + " → 返回 " + out.length() + " 字符"
                     + parsed + "\n" + head;
             return out;
@@ -146,10 +155,16 @@ public final class JarSpider {
     }
 
     private static volatile String LAST = "";
+    private static volatile String LAST_CALL = "";
 
     /** 最近一次 jar/csp 调用的返回摘要（含原始 JSON 前 800 字）。 */
     public static String lastResult() {
         return LAST;
+    }
+
+    /** 最近一次实际调用，失败时也能区分 home/category/detail。 */
+    public static String lastCall() {
+        return LAST_CALL;
     }
 
     /** 缺类错误翻译成用户能看懂的说明，避免只看到 com/github/... 或直接闪退。 */

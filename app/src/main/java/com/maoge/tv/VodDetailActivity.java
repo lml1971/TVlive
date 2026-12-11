@@ -37,6 +37,7 @@ public class VodDetailActivity extends AppCompatActivity {
     private boolean pendingPlay = false;
     private int pendingEpisode = 0;
     private boolean suggestSearch = false;
+    private String lastError = "";
     private TextView btnPlay;
 
     private ImageView imgPoster;
@@ -73,6 +74,7 @@ public class VodDetailActivity extends AppCompatActivity {
         tvMeta = findViewById(R.id.tvMeta);
         tvDesc = findViewById(R.id.tvDesc);
         tvStatus = findViewById(R.id.tvStatus);
+        tvStatus.setOnClickListener(v -> showDiag());
         tvSourceLabel = findViewById(R.id.tvSourceLabel);
         tvEpisodeLabel = findViewById(R.id.tvEpisodeLabel);
         sourceBar = findViewById(R.id.sourceBar);
@@ -98,6 +100,55 @@ public class VodDetailActivity extends AppCompatActivity {
         loadDetail();
     }
 
+    private void showDiag() {
+        if (site == null) return;
+        StringBuilder sb = new StringBuilder();
+        sb.append("源：").append(site.name).append("  [").append(site.kindLabel()).append("]\n")
+                .append("API：").append(site.api).append('\n');
+        if (site.ext != null && !site.ext.isEmpty()) sb.append("EXT：").append(site.ext).append('\n');
+        if (site.spiderJar != null && !site.spiderJar.isEmpty()) {
+            sb.append("Spider：").append(site.spiderJar).append('\n');
+        }
+        if (site.jar != null && !site.jar.isEmpty()) sb.append("Jar：").append(site.jar).append('\n');
+        if (item != null) {
+            sb.append("影片：").append(item.name).append('\n')
+                    .append("详情 ID：").append(item.id).append('\n');
+        }
+        sb.append("\n最近错误（完整）：\n")
+                .append(lastError.isEmpty() ? "无" : lastError);
+        if (site.isCsp() || site.isJar()) {
+            String call = JarSpider.lastCall();
+            if (!call.isEmpty()) sb.append("\n\n最近接口调用：").append(call);
+            String raw = JarSpider.lastResult();
+            if (raw != null && !raw.isEmpty()) {
+                sb.append("\n\n最近接口返回（含详情解析结果）：\n").append(raw);
+            }
+        }
+        sb.append("\n\n复制本页内容发给开发者。");
+        final String text = sb.toString();
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(13);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(Util.dp(this, 16), Util.dp(this, 12), Util.dp(this, 16), Util.dp(this, 12));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("详情诊断")
+                .setView(sv)
+                .setPositiveButton("复制", (d, w) -> {
+                    try {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                getSystemService(CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("detail_diag", text));
+                        Util.toast(this, "已复制");
+                    } catch (Exception ignored) {
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
     private void loadDetail() {
         if (item.id != null && item.id.startsWith("douban:")) {
             loadDoubanDetail();
@@ -114,17 +165,19 @@ public class VodDetailActivity extends AppCompatActivity {
                 }
                 d = SpiderHub.detail(site, id);
             } catch (Exception e) {
-                err = e.getMessage();
+                err = e.toString();
             }
             final VodDetail result = d;
             final String error = err;
             runOnUiThread(() -> {
                 if (result == null || (result.sources.isEmpty() && result.name.isEmpty())) {
-                    tvStatus.setText("详情加载失败" + (error == null ? "" : "：" + error));
+                    lastError = error == null ? "详情接口没有返回可解析内容" : error;
+                    tvStatus.setText("详情加载失败：" + lastError + "（点我查看诊断）");
                     tvDesc.setText("没有取到播放地址，可返回换一个站点试试。");
                     return;
                 }
                 detail = result;
+                lastError = result.sources.isEmpty() ? "该接口没有返回播放地址" : "";
                 bindDetail();
             });
         });
@@ -208,6 +261,10 @@ public class VodDetailActivity extends AppCompatActivity {
             loadDoubanDetail();
             return;
         }
+        if (!lastError.isEmpty()) {
+            Util.toast(this, "详情加载失败，点状态文字查看原因");
+            return;
+        }
         Util.toast(this, "详情还在加载中");
     }
 
@@ -244,7 +301,7 @@ public class VodDetailActivity extends AppCompatActivity {
         buildSourceChips();
         buildEpisodes();
         tvStatus.setText(detail.sources.isEmpty()
-                ? "该接口没有返回播放地址"
+                ? "该接口没有返回播放地址 · 点我诊断"
                 : "线路 " + (sourceIndex + 1) + "/" + detail.sources.size());
     }
 

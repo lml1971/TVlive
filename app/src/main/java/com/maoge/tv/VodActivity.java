@@ -593,6 +593,8 @@ public class VodActivity extends AppCompatActivity {
         sb.append("\n最近错误（完整）：\n")
                 .append(lastError == null || lastError.isEmpty() ? "无" : lastError);
         if (site != null && (site.isCsp() || site.isJar())) {
+            String call = JarSpider.lastCall();
+            if (!call.isEmpty()) sb.append("\n\n最近接口调用：").append(call);
             String raw = JarSpider.lastResult();
             if (raw != null && !raw.isEmpty()) {
                 sb.append("\n\n最近接口返回（判断源失效还是解析问题）：\n").append(raw);
