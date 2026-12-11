@@ -298,6 +298,26 @@ public final class DrpySpider {
         return r;
     }
 
+    private static String engineUrl;
+    private static String engineCode;
+
+    /** 下载 drpy2 引擎（api 字段指向的 drpy2.min.js），同一地址只取一次。 */
+    private static synchronized String engineCode(VodSite site) {
+        String api = site.api == null ? "" : site.api;
+        if (!api.contains("drpy") || !api.startsWith("http")) return "";
+        if (api.equals(engineUrl)) return engineCode == null ? "" : engineCode;
+        try {
+            String c = Net.get(api);
+            if (c != null && c.length() > 1000) {
+                engineUrl = api;
+                engineCode = c;
+                return c;
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
     /** 尝试加载规则同目录（或 drpy 引擎同目录）的 muban.js 模板库。 */
     private static String mubanCode(VodSite site) {
         String codeUrl = site.isDrpy() && !site.ext.isEmpty() ? site.ext : site.api;
@@ -322,8 +342,19 @@ public final class DrpySpider {
             cx.setOptimizationLevel(-1);
             cx.setLanguageVersion(Context.VERSION_ES6);
             Scriptable scope = cx.initStandardObjects();
+            // drpy 规则依赖引擎里的 muban 模板与工具函数，先尝试执行 drpy2 引擎
+            String engine = engineCode(site);
+            if (!engine.isEmpty()) {
+                try {
+                    cx.evaluateString(scope, "var window=this;var navigator={};var document={};",
+                            "env.js", 1, null);
+                    cx.evaluateString(scope, engine, "drpy.engine.js", 1, null);
+                } catch (Throwable ignored) {
+                    // 引擎含浏览器依赖时允许失败，后面仍有 muban.js 与 stub 兜底
+                }
+            }
             // drpy 规则常写 Object.assign(muban.首图, {...})，模板在同目录 muban.js
-            if (code.contains("muban")) {
+            if (code.contains("muban") && !(scope.get("muban", scope) instanceof Scriptable)) {
                 String muban = mubanCode(site);
                 if (!muban.isEmpty()) {
                     try {

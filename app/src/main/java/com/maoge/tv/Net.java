@@ -141,17 +141,72 @@ public final class Net {
         } catch (IOException e) {
             if (!isNetworkError(e)) throw e; // HTTP 404/403 这类状态错误不重试
         }
+        IOException last;
         // 第二轮：强制 HTTP/1.1 且不复用连接，规避老 CMS 的 keep-alive 重置（connection closed）
         OkHttpClient h1 = client.newBuilder()
                 .protocols(Collections.singletonList(okhttp3.Protocol.HTTP_1_1))
                 .build();
         try {
             return execute(h1, url, referer, true);
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            last = e;
         }
         // 第三轮：绕过系统/VPN 的 HTTP 代理直连
         OkHttpClient direct = h1.newBuilder().proxy(Proxy.NO_PROXY).build();
-        return execute(direct, url, referer, true);
+        try {
+            return execute(direct, url, referer, true);
+        } catch (IOException e) {
+            last = e;
+        }
+        // 第四轮：老 CMS 的证书链/TLS 版本不兼容（Read error: ssl=...），用宽松 TLS 再试
+        if (isSslError(last)) {
+            try {
+                return execute(insecure(direct), url, referer, true);
+            } catch (IOException e) {
+                last = e;
+            }
+        }
+        // 第五轮：很多 CMS 同时提供 http，https 握手失败时回退 http
+        if (url.startsWith("https://")) {
+            return execute(direct, "http://" + url.substring(8), referer, true);
+        }
+        throw last;
+    }
+
+    private static boolean isSslError(IOException e) {
+        String m = e.getMessage();
+        if (m == null) return false;
+        String s = m.toLowerCase();
+        return s.contains("ssl") || s.contains("certificate") || s.contains("handshake")
+                || s.contains("tls") || s.contains("protocol");
+    }
+
+    /** 仅在前面几轮都失败后才使用：兼容老采集站的证书/TLS 问题，不用于账号类请求。 */
+    private static OkHttpClient insecure(OkHttpClient base) {
+        try {
+            final javax.net.ssl.X509TrustManager tm = new javax.net.ssl.X509TrustManager() {
+                @Override
+                public void checkClientTrusted(java.security.cert.X509Certificate[] c, String a) {
+                }
+
+                @Override
+                public void checkServerTrusted(java.security.cert.X509Certificate[] c, String a) {
+                }
+
+                @Override
+                public java.security.cert.X509Certificate[] getAcceptedIssuers() {
+                    return new java.security.cert.X509Certificate[0];
+                }
+            };
+            javax.net.ssl.SSLContext sc = javax.net.ssl.SSLContext.getInstance("TLS");
+            sc.init(null, new javax.net.ssl.TrustManager[]{tm}, new java.security.SecureRandom());
+            return base.newBuilder()
+                    .sslSocketFactory(sc.getSocketFactory(), tm)
+                    .hostnameVerifier((h, s) -> true)
+                    .build();
+        } catch (Exception e) {
+            return base;
+        }
     }
 
     private static String execute(OkHttpClient client, String url, String referer, boolean noReuse)

@@ -45,6 +45,7 @@ public class VodActivity extends AppCompatActivity {
     private boolean userPickedLine = false;
     private int autoHops = 0;
     private int netFailStreak = 0;
+    private String lastError = "";
 
     private VodSite site;
     private String tid = "";
@@ -74,6 +75,9 @@ public class VodActivity extends AppCompatActivity {
 
         tvSite = findViewById(R.id.tvSite);
         tvStatus = findViewById(R.id.tvStatus);
+        tvStatus.setFocusable(true);
+        tvStatus.setClickable(true);
+        tvStatus.setOnClickListener(v -> showDiag());
         etSearch = findViewById(R.id.etSearch);
         catBar = findViewById(R.id.catBar);
         rvVideos = findViewById(R.id.rvVideos);
@@ -386,6 +390,7 @@ public class VodActivity extends AppCompatActivity {
                 }
                 buildCategoryChips(-1);
                 if (error != null) {
+                    lastError = "分类读取：" + error;
                     tvStatus.setText("分类读取失败，仍可浏览最新内容（" + error + "）");
                 }
                 if (!autoKeyword.isEmpty()) {
@@ -537,6 +542,7 @@ public class VodActivity extends AppCompatActivity {
                 hasMore = result.size() >= 12;
                 adapter.notifyDataSetChanged();
                 if (error != null) {
+                    lastError = error;
                     if (!searchMode && p == 1 && autoNextSite(error)) return;
                     tvStatus.setText("加载失败：" + error);
                     return;
@@ -569,6 +575,46 @@ public class VodActivity extends AppCompatActivity {
                 }
             });
         });
+    }
+
+    /** 点状态栏查看完整错误与接口地址，toast 截断后也能拿到原文。 */
+    private void showDiag() {
+        StringBuilder sb = new StringBuilder();
+        if (line != null) sb.append("线路：").append(line.name).append('\n');
+        if (site != null) {
+            sb.append("源：").append(site.name).append("  [").append(site.kindLabel()).append("]\n");
+            sb.append("API：").append(site.api).append('\n');
+            if (site.ext != null && !site.ext.isEmpty()) sb.append("EXT：").append(site.ext).append('\n');
+            if (site.spiderJar != null && !site.spiderJar.isEmpty()) {
+                sb.append("Spider：").append(site.spiderJar).append('\n');
+            }
+            if (site.jar != null && !site.jar.isEmpty()) sb.append("Jar：").append(site.jar).append('\n');
+        }
+        sb.append("\n最近错误（完整）：\n")
+                .append(lastError == null || lastError.isEmpty() ? "无" : lastError)
+                .append("\n\n点上方分类或直接搜索可重试；把本页截图发给开发者。");
+        final String text = sb.toString();
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(13);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(Util.dp(this, 16), Util.dp(this, 12), Util.dp(this, 16), Util.dp(this, 12));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("源诊断")
+                .setView(sv)
+                .setPositiveButton("复制", (d, w) -> {
+                    try {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                getSystemService(CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("diag", text));
+                        Util.toast(this, "已复制");
+                    } catch (Exception ignored) {
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
     }
 
     private void hideKeyboard() {
