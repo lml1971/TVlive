@@ -11,9 +11,9 @@ public final class Prefs {
     public static final String DEFAULT_LIVE =
             "https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/tv.txt";
     public static final String DEFAULT_VOD = "https://lml1971.ccwu.cc/";
-    /** 内置直播脚本（nanoTV 插件），未自定义时默认使用。 */
+    /** 内置直播脚本，未自定义时默认使用。 */
     public static final String DEFAULT_LIVE_SCRIPT =
-            "https://wj.lmlcyp.ccwu.cc/raw/ysp%E8%84%9A%E6%9C%AC/ysp-live-v20261203.js";
+            "https://ysp.999.team/ysp-live-latest.py";
 
     // 直播源模式：内置 / 点播配置里的 lives / JS-PY 脚本
     public static final String LIVE_MODE_BUILTIN = "builtin";
