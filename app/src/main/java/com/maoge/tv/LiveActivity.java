@@ -83,6 +83,9 @@ public class LiveActivity extends AppCompatActivity {
     private int scriptRefreshes = 0;
     /** 正在用缓存播放、后台刷新频道列表；刷新失败不打断播放。 */
     private boolean refreshing = false;
+    /** 开机正在播缓存列表；出图前失败不弹解析错误，直接回到正常加载。 */
+    private boolean cacheBoot = false;
+    private long cacheBootAt = 0;
     private long readySince = 0;
 
     private boolean overlayVisible = false;
@@ -108,6 +111,13 @@ public class LiveActivity extends AppCompatActivity {
         @Override
         public void run() {
             tvClock.setText(Util.time());
+            // 缓存地址整体失效时播放器可能一直缓冲，4 秒内没出图就回退到正常加载
+            if (cacheBoot && System.currentTimeMillis() - cacheBootAt > 4000
+                    && (player == null || player.getPlaybackState() != Player.STATE_READY)) {
+                cacheBoot = false;
+                refreshing = false;
+                loadSource(false);
+            }
             checkStall();
             handler.postDelayed(this, 1000);
         }
@@ -215,8 +225,11 @@ public class LiveActivity extends AppCompatActivity {
         root.requestFocus();
         currentMode = Prefs.liveMode(this);
 
-        // 先播上次缓存的分组，避免开机后干等脚本执行；随后后台刷新列表。
-        List<LiveGroup> cached = LiveCache.load(this);
+        // 先播缓存列表（原文重新解析），避免开机后干等脚本执行；随后后台刷新。
+        String cachedText = LiveCache.loadText(this);
+        List<LiveGroup> cached = cachedText == null ? null
+                : LiveParser.parse(cachedText, "cache");
+        if (cached != null && cached.isEmpty()) cached = null;
         boolean cacheStarted = false;
         if (cached != null) {
             groups.clear();
@@ -235,6 +248,8 @@ public class LiveActivity extends AppCompatActivity {
             }
             if (cacheStarted) {
                 refreshing = true;
+                cacheBoot = true;
+                cacheBootAt = System.currentTimeMillis();
                 playAt(gi, ci, si, true);
                 loadingBox.setVisibility(View.GONE);
                 // 让首帧先出来，再跑脚本刷新列表，避免抢带宽拖慢出图
@@ -289,7 +304,7 @@ public class LiveActivity extends AppCompatActivity {
                 return;
             }
             refreshing = false;
-            LiveCache.save(this, result);
+            LiveCache.saveText(this, LiveCache.toText(result));
             groups.clear();
             groups.addAll(result);
             loaded = true;
@@ -495,6 +510,7 @@ public class LiveActivity extends AppCompatActivity {
                     loadingBox.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
                     bufferSince = 0;
+                    cacheBoot = false;
                     if (readySince == 0) readySince = System.currentTimeMillis();
                 } else if (state == Player.STATE_ENDED) {
                     handler.post(() -> {
@@ -528,6 +544,14 @@ public class LiveActivity extends AppCompatActivity {
         if (current == null) return;
 
         Log.w(TAG, "source failed: " + reason + " " + playingRaw);
+
+        // 缓存列表整体过期时，不显示解析/播放错误，直接回到正常加载
+        if (cacheBoot && readySince == 0) {
+            cacheBoot = false;
+            refreshing = false;
+            loadSource(false);
+            return;
+        }
 
         // 稳定播放超过 15 秒后再出问题，重新给同一线路 2 次机会
         if (readySince > 0 && now - readySince > 15000) {
@@ -605,6 +629,12 @@ public class LiveActivity extends AppCompatActivity {
     }
 
     private void onChannelFailed(String reason) {
+        if (cacheBoot && readySince == 0) {
+            cacheBoot = false;
+            refreshing = false;
+            loadSource(false);
+            return;
+        }
         if (current != null) failedChannels.add(current.key());
         int total = totalChannels();
         if (total == 0) {

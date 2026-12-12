@@ -3,7 +3,6 @@ package com.maoge.tv;
 import android.content.Context;
 import android.util.Log;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -11,15 +10,14 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 直播分组磁盘缓存。
- * 脚本/配置直播首次加载要跑脚本或解析远程列表，开机等待明显；
- * 先播上次缓存的分组，再后台刷新，可把出图时间压到起播缓冲级别。
+ * 直播磁盘缓存：只缓存「播放列表原文」，不缓存解析后的节目。
+ * 开机用与在线加载相同的 LiveParser 重新解析，避免把旧地址当成已解析结果直接播放；
+ * 脚本直播的脚本执行结果就是 m3u/txt，缓存它可省掉脚本执行等待。
  */
 final class LiveCache {
 
@@ -39,10 +37,10 @@ final class LiveCache {
         return Prefs.liveMode(c) + "|" + Prefs.liveScript(c);
     }
 
-    static List<LiveGroup> load(Context c) {
+    static String loadText(Context c) {
         File f = new File(c.getFilesDir(), FILE);
         if (!f.exists()) return null;
-        // 超过 7 天的缓存地址大概率已失效，直接走正常加载
+        // 超过 7 天的列表大概率已整体失效，直接走正常加载
         if (System.currentTimeMillis() - f.lastModified() > 7L * 24 * 3600 * 1000) return null;
         try {
             byte[] data = new byte[(int) f.length()];
@@ -56,61 +54,24 @@ final class LiveCache {
             }
             JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
             if (!key(c).equals(root.optString("key"))) return null;
-            JSONArray gs = root.optJSONArray("groups");
-            if (gs == null) return null;
-            List<LiveGroup> out = new ArrayList<>();
-            for (int i = 0; i < gs.length(); i++) {
-                JSONObject g = gs.optJSONObject(i);
-                if (g == null) continue;
-                LiveGroup group = new LiveGroup(g.optString("name"));
-                JSONArray cs = g.optJSONArray("channels");
-                if (cs != null) {
-                    for (int j = 0; j < cs.length(); j++) {
-                        JSONObject ch = cs.optJSONObject(j);
-                        if (ch == null) continue;
-                        Channel channel = new Channel(ch.optString("name"), group.name);
-                        JSONArray us = ch.optJSONArray("urls");
-                        if (us != null) {
-                            for (int k = 0; k < us.length(); k++) channel.addUrl(us.optString(k));
-                        }
-                        if (!channel.urls.isEmpty()) group.channels.add(channel);
-                    }
-                }
-                out.add(group);
-            }
-            return out.isEmpty() ? null : out;
+            String list = root.optString("list");
+            return list == null || list.trim().isEmpty() ? null : list;
         } catch (Throwable e) {
             Log.w(TAG, "read cache failed: " + e);
             return null;
         }
     }
 
-    static void save(Context c, List<LiveGroup> groups) {
-        if (groups == null || groups.isEmpty()) return;
+    static void saveText(Context c, String list) {
+        if (list == null || list.trim().isEmpty()) return;
         final String key = key(c);
         final Context app = c.getApplicationContext();
         IO.execute(() -> {
             try {
-                JSONArray gs = new JSONArray();
-                for (LiveGroup group : groups) {
-                    JSONObject g = new JSONObject();
-                    g.put("name", group.name);
-                    JSONArray cs = new JSONArray();
-                    for (Channel channel : group.channels) {
-                        JSONObject ch = new JSONObject();
-                        ch.put("name", channel.name);
-                        JSONArray us = new JSONArray();
-                        for (String url : channel.urls) us.put(url);
-                        ch.put("urls", us);
-                        cs.put(ch);
-                    }
-                    g.put("channels", cs);
-                    gs.put(g);
-                }
                 JSONObject root = new JSONObject();
                 root.put("key", key);
                 root.put("time", System.currentTimeMillis());
-                root.put("groups", gs);
+                root.put("list", list);
                 byte[] bytes = root.toString().getBytes(StandardCharsets.UTF_8);
 
                 File f = new File(app.getFilesDir(), FILE);
@@ -128,6 +89,31 @@ final class LiveCache {
                 Log.w(TAG, "write cache failed: " + e);
             }
         });
+    }
+
+    /** 把频道列表序列化成标准 m3u 原文，供下次开机重新解析。 */
+    static String toText(List<LiveGroup> groups) {
+        if (groups == null || groups.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("#EXTM3U\n");
+        for (LiveGroup g : groups) {
+            for (Channel c : g.channels) {
+                for (String url : c.urls) {
+                    if (url == null || url.trim().isEmpty()) continue;
+                    sb.append("#EXTINF:-1 tvg-name=\"").append(escape(c.name))
+                            .append("\" group-title=\"").append(escape(g.name)).append('"');
+                    if (c.logo != null && !c.logo.isEmpty()) {
+                        sb.append(" tvg-logo=\"").append(escape(c.logo)).append('"');
+                    }
+                    sb.append(',').append(c.name).append('\n');
+                    sb.append(url).append('\n');
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String escape(String s) {
+        return s == null ? "" : s.replace("\"", "'").replace("\n", " ").replace(",", "，");
     }
 
     static void clear(Context c) {
