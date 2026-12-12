@@ -207,6 +207,17 @@ public final class JarSpider {
 
         DexClassLoader loader = loadJar(ctx, jarUrl, site.spiderMd5);
         String className = resolveClass(loader, site, jarUrl);
+        if (className.isEmpty()) {
+            // 兼容层验证失败或缓存里固化了旧/损坏 JAR 时，清缓存重新下载加载一次再判断
+            LOADERS.remove(jarUrl);
+            File stale = jarCacheFile(ctx, jarUrl);
+            if (stale.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                stale.delete();
+            }
+            loader = loadJar(ctx, jarUrl, site.spiderMd5);
+            className = resolveClass(loader, site, jarUrl);
+        }
         if (className.isEmpty()) throw new ClassNotFoundException("jar 中未找到爬虫类");
 
         com.github.catvod.Runtime.init(ctx);
@@ -272,6 +283,11 @@ public final class JarSpider {
             if (!base.isEmpty()) {
                 candidates.add("com.github.catvod.spider." + base);
                 candidates.add("com.github.catvod.spider." + base + "Guard");
+                if (base.endsWith("Guard") && base.length() > 5) {
+                    String noGuard = base.substring(0, base.length() - 5);
+                    candidates.add("com.github.catvod.spider." + noGuard);
+                    candidates.add("com.github.catvod.spider." + noGuard + "Guard");
+                }
             }
         } else {
             String cls = site.jarClass == null ? "" : site.jarClass.trim();
