@@ -777,7 +777,7 @@ public class LiveActivity extends AppCompatActivity {
         if (overlayVisible) hideOverlay();
         final String[] modes = {
                 Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG};
-        final String[] labels = {"脚本直播源（内置JS）", "内置直播源", "配置直播源"};
+        final String[] labels = {"脚本直播源", "内置直播源", "配置直播源"};
         int checked = 0;
         for (int i = 0; i < modes.length; i++) {
             if (modes[i].equals(currentMode)) checked = i;
