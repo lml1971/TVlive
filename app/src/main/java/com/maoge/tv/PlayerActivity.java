@@ -9,6 +9,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -52,7 +53,6 @@ public class PlayerActivity extends AppCompatActivity {
     private long skipOutroMs = 0;
     private boolean outroHandled = false;
     private boolean holdingSpeed = false;
-    private float speedBeforeHold = 1f;
 
     /** 时移定位：左右键沿进度条移动，确认后从该处播放。 */
     private View seekBox;
@@ -63,6 +63,11 @@ public class PlayerActivity extends AppCompatActivity {
     private int seekStepCount = 0;
     private boolean seekStartedPlaying = false;
     private final Runnable autoCommitSeek = () -> commitSeek();
+
+    /** 常驻倍速：0.5x ~ 3x 循环切换，切集后沿用。 */
+    private TextView btnSpeed;
+    private float playSpeed = 1f;
+    private static final float[] SPEED_STEPS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService resolver = Executors.newSingleThreadExecutor();
@@ -145,6 +150,10 @@ public class PlayerActivity extends AppCompatActivity {
         seekBox = findViewById(R.id.seekBox);
         tvSeekTarget = findViewById(R.id.tvSeekTarget);
         seekBar = findViewById(R.id.seekBar);
+        btnSpeed = findViewById(R.id.btnSpeed);
+        playSpeed = Prefs.speed(this);
+        updateSpeedButton();
+        btnSpeed.setOnClickListener(v -> cycleSpeed());
 
         adapter = new EpisodeAdapter();
         rvEpisodes.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
@@ -315,8 +324,42 @@ public class PlayerActivity extends AppCompatActivity {
         Util.toast(this, "已取消定位");
     }
 
-    private void seekBy(long deltaMs) {
-        if (player == null) {
+    /** 循环切换常驻倍速：0.5x → 0.75x → 1x → 1.25x → 1.5x → 2x → 3x。 */
+    private void cycleSpeed() {
+        int idx = 0;
+        for (int i = 0; i < SPEED_STEPS.length; i++) {
+            if (Math.abs(SPEED_STEPS[i] - playSpeed) < 0.01f) {
+                idx = i;
+                break;
+            }
+        }
+        playSpeed = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
+        Prefs.setSpeed(this, playSpeed);
+        updateSpeedButton();
+        if (player != null && !holdingSpeed) {
+            try {
+                player.setPlaybackSpeed(playSpeed);
+            } catch (Exception ignored) {
+            }
+        }
+        Util.toast(this, "倍速 " + formatSpeed(playSpeed));
+    }
+
+    private void updateSpeedButton() {
+        if (btnSpeed != null) btnSpeed.setText(formatSpeed(playSpeed));
+    }
+
+    private String formatSpeed(float speed) {
+        if (Math.abs(speed - Math.round(speed)) < 0.01f) {
+            return Math.round(speed) + "x";
+        }
+        String s = String.format(java.util.Locale.US, "%.2f", speed);
+        while (s.endsWith("0")) s = s.substring(0, s.length() - 1);
+        if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        return s + "x";
+    }
+
+    private void seekBy(long deltaMs) {        if (player == null) {
             Util.toast(this, "播放器未就绪");
             return;
         }
@@ -357,17 +400,72 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void showSkipSettings() {
         loadSkipSettings();
+        final boolean[] showing = {true};
+
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = Util.dp(this, 20);
-        box.setPadding(pad, Util.dp(this, 8), pad, 0);
+        box.setPadding(pad, Util.dp(this, 6), pad, 0);
+
+        final TextView now = new TextView(this);
+        now.setTextSize(13);
+        now.setTextColor(0xFF2BE0C8);
+        now.setText("当前播放进度：--");
+        box.addView(now);
+
         final EditText intro = skipInput("片头秒数（0 不跳过）", skipIntroMs / 1000);
-        final EditText outro = skipInput("片尾秒数（0 不跳过）", skipOutroMs / 1000);
+        final EditText outro = skipInput("片尾秒数（最后多少秒算片尾，0 不跳过）",
+                skipOutroMs / 1000);
+
+        box.addView(skipLabel("片头：播到片头结束的位置，点下面按钮自动填入"));
         box.addView(intro);
+        box.addView(skipAction("用当前播放进度设为片头", v -> {
+            if (player == null) {
+                Util.toast(this, "播放器未就绪");
+                return;
+            }
+            int sec = (int) Math.min(3600, Math.max(0, player.getCurrentPosition() / 1000));
+            intro.setText(String.valueOf(sec));
+            Util.toast(this, "片头 = " + clock(sec * 1000L));
+        }));
+
+        box.addView(skipLabel("片尾：播到片尾开始的位置，点下面按钮按剩余时长自动填入"));
         box.addView(outro);
-        new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("按影片保存片头片尾")
-                .setView(box)
+        box.addView(skipAction("用当前播放进度设为片尾", v -> {
+            if (player == null || player.getDuration() <= 0) {
+                Util.toast(this, "当前时长未知，无法自动计算，请手动填写");
+                return;
+            }
+            long remain = Math.max(0, player.getDuration() - player.getCurrentPosition());
+            int sec = (int) Math.min(3600, remain / 1000);
+            outro.setText(String.valueOf(sec));
+            Util.toast(this, "片尾 = 最后 " + clock(sec * 1000L));
+        }));
+        box.addView(skipAction("清除片头片尾", v -> {
+            intro.setText("0");
+            outro.setText("0");
+            Util.toast(this, "已清为 0，点保存生效");
+        }));
+
+        final Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (!showing[0]) return;
+                if (player != null) {
+                    long pos = player.getCurrentPosition();
+                    long dur = player.getDuration();
+                    now.setText("当前进度 " + clock(pos)
+                            + (dur > 0 ? " / " + clock(dur) + " · 距结尾 " + clock(dur - pos) : ""));
+                }
+                ui.postDelayed(this, 500);
+            }
+        };
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        androidx.appcompat.app.AlertDialog dlg = new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("片头片尾 · 按当前进度定位")
+                .setView(sv)
                 .setPositiveButton("保存", (d, w) -> {
                     int in = parseSeconds(intro);
                     int out = parseSeconds(outro);
@@ -388,7 +486,28 @@ public class PlayerActivity extends AppCompatActivity {
                     Util.toast(this, "已保存：片头 " + in + " 秒，片尾 " + out + " 秒");
                 })
                 .setNegativeButton("取消", null)
-                .show();
+                .create();
+        dlg.setOnDismissListener(d -> showing[0] = false);
+        dlg.show();
+        ui.post(tick);
+    }
+
+    private TextView skipLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(12);
+        tv.setTextColor(0xFF9AA9B8);
+        tv.setPadding(0, Util.dp(this, 10), 0, 0);
+        return tv;
+    }
+
+    private Button skipAction(String text, View.OnClickListener listener) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        button.setOnClickListener(listener);
+        return button;
     }
 
     private EditText skipInput(String hint, long value) {
@@ -426,8 +545,6 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void startFastPlay() {
         if (player == null || holdingSpeed) return;
-        speedBeforeHold = player.getPlaybackParameters().speed;
-        if (speedBeforeHold <= 0) speedBeforeHold = 1f;
         player.setPlaybackSpeed(3f);
         player.play();
         holdingSpeed = true;
@@ -439,7 +556,7 @@ public class PlayerActivity extends AppCompatActivity {
         holdingSpeed = false;
         if (player != null) {
             try {
-                player.setPlaybackSpeed(speedBeforeHold);
+                player.setPlaybackSpeed(playSpeed > 0 ? playSpeed : 1f);
             } catch (Exception ignored) {
             }
         }
@@ -510,6 +627,7 @@ public class PlayerActivity extends AppCompatActivity {
 
         try {
             player = Players.build(this, p.headers);
+            player.setPlaybackSpeed(playSpeed);
         } catch (Exception e) {
             showError("播放器启动失败：" + e.getMessage());
             return;

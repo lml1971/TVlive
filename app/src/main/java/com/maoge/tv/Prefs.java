@@ -188,6 +188,15 @@ public final class Prefs {
                 .apply();
     }
 
+    /** 常驻播放倍速，切集和重进播放器都沿用。 */
+    public static float speed(Context c) {
+        return sp(c).getFloat("play_speed", 1f);
+    }
+
+    public static void setSpeed(Context c, float speed) {
+        sp(c).edit().putFloat("play_speed", speed).apply();
+    }
+
     private static List<String> lines(String raw) {
         List<String> out = new ArrayList<>();
         if (raw == null) return out;
