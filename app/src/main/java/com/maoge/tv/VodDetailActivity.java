@@ -298,6 +298,17 @@ public class VodDetailActivity extends AppCompatActivity {
         String desc = detail.desc == null ? "" : detail.desc.trim();
         tvDesc.setText(desc.isEmpty() ? "暂无简介" : desc);
         sourceIndex = 0;
+        // 恢复该站点上次选中的播放源（线路）
+        VodSite srcSite = detail.site != null ? detail.site : site;
+        String lastSrc = srcSite == null ? "" : Prefs.lastVodSource(this, srcSite.key);
+        if (!lastSrc.isEmpty()) {
+            for (int i = 0; i < detail.sources.size(); i++) {
+                if (lastSrc.equals(detail.sources.get(i).name)) {
+                    sourceIndex = i;
+                    break;
+                }
+            }
+        }
         buildSourceChips();
         buildEpisodes();
         tvStatus.setText(detail.sources.isEmpty()
@@ -352,6 +363,9 @@ public class VodDetailActivity extends AppCompatActivity {
             sourceBar.addView(chip, lp);
             chip.setOnClickListener(v -> {
                 sourceIndex = index;
+                VodSite picked = detail.site != null ? detail.site : site;
+                Prefs.setLastVodSource(this, picked == null ? "" : picked.key,
+                        detail.sources.get(index).name);
                 buildSourceChips();
                 buildEpisodes();
                 tvStatus.setText("线路 " + (sourceIndex + 1) + "/" + detail.sources.size());

@@ -197,6 +197,18 @@ public final class Prefs {
         sp(c).edit().putFloat("play_speed", speed).apply();
     }
 
+    /** 每个站点记住上次选中的播放源（线路）名称。 */
+    public static String lastVodSource(Context c, String siteKey) {
+        if (siteKey == null || siteKey.isEmpty()) return "";
+        return sp(c).getString("last_vod_src_" + Util.md5(siteKey), "");
+    }
+
+    public static void setLastVodSource(Context c, String siteKey, String sourceName) {
+        if (siteKey == null || siteKey.isEmpty()) return;
+        if (sourceName == null || sourceName.trim().isEmpty()) return;
+        sp(c).edit().putString("last_vod_src_" + Util.md5(siteKey), sourceName.trim()).apply();
+    }
+
     private static List<String> lines(String raw) {
         List<String> out = new ArrayList<>();
         if (raw == null) return out;

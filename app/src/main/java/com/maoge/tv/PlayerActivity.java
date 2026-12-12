@@ -583,6 +583,8 @@ public class PlayerActivity extends AppCompatActivity {
         rvEpisodes.scrollToPosition(episodeIndex);
         VodSession.sourceIndex = sourceIndex;
         VodSession.episodeIndex = episodeIndex;
+        VodSite srcSite = detail.site != null ? detail.site : VodSession.site;
+        if (srcSite != null) Prefs.setLastVodSource(this, srcSite.key, src.name);
         showControls();
 
         final VodSite site = detail.site != null ? detail.site : VodSession.site;
@@ -820,6 +822,10 @@ public class PlayerActivity extends AppCompatActivity {
         VodSession.item = item;
         VodSession.sourceIndex = sourceIndex;
         VodSession.episodeIndex = episodeIndex;
+        VodDetail.VodSource autoSrc = detail.source(sourceIndex);
+        if (autoSrc != null) {
+            Prefs.setLastVodSource(this, site == null ? "" : site.key, autoSrc.name);
+        }
 
         refreshEpisodes();
         if (detail.name != null && !detail.name.trim().isEmpty()) {
