@@ -79,6 +79,8 @@ public class LiveActivity extends AppCompatActivity {
     private int stallTicks = 0;
     /** 同一线路原地重连次数，避免一次网络抖动就直接换台。 */
     private int sameSourceRetries = 0;
+    /** 脚本直播地址带时效，重连无效时重新执行脚本换新地址。 */
+    private int scriptRefreshes = 0;
     private long readySince = 0;
 
     private boolean overlayVisible = false;
@@ -202,8 +204,11 @@ public class LiveActivity extends AppCompatActivity {
 
         // 把 nanoTV 隐藏 WebView 挂到 1px 容器，避免未 attach 导致 JS 事件循环/桥不推进。
         FrameLayout nanoContainer = new FrameLayout(this);
-        nanoContainer.setVisibility(View.INVISIBLE);
-        ((ViewGroup) root).addView(nanoContainer, 1, 1);
+        // 用“几乎透明但可见”的容器：部分 WebView 会把不可见视图当后台，
+        // 暂停 JS 定时器/请求，表现为脚本直播播一会儿就断流。
+        nanoContainer.setAlpha(0.01f);
+        nanoContainer.setVisibility(View.VISIBLE);
+        ((ViewGroup) root).addView(nanoContainer, 2, 2);
         NanoHost.get(this).attachTo(nanoContainer);
         root.requestFocus();
         currentMode = Prefs.liveMode(this);
@@ -448,7 +453,10 @@ public class LiveActivity extends AppCompatActivity {
         Log.w(TAG, "source failed: " + reason + " " + playingRaw);
 
         // 稳定播放超过 15 秒后再出问题，重新给同一线路 2 次机会
-        if (readySince > 0 && now - readySince > 15000) sameSourceRetries = 0;
+        if (readySince > 0 && now - readySince > 15000) {
+            sameSourceRetries = 0;
+            scriptRefreshes = 0;
+        }
 
         if (!NanoHost.isNanoUrl(playingRaw) && sameSourceRetries < 2) {
             sameSourceRetries++;
@@ -484,6 +492,17 @@ public class LiveActivity extends AppCompatActivity {
             attemptMode++;
             Players.ParsedUrl p = Players.parse(playingRaw);
             startPlayer(p, modes[attemptMode]);
+            return;
+        }
+
+        // 脚本直播的播放地址通常带时效，过期后重连同一地址必然失败，
+        // 重新执行脚本换取新地址再回到当前频道。
+        if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode) && scriptRefreshes < 1) {
+            scriptRefreshes++;
+            Util.toast(this, "直播地址已失效，正在刷新脚本源…");
+            handler.postDelayed(() -> {
+                if (!isFinishing() && current != null) loadSource(false);
+            }, 600);
             return;
         }
 
@@ -564,9 +583,9 @@ public class LiveActivity extends AppCompatActivity {
         if (g.channels.isEmpty()) return;
         int ci = (channelIndex + delta) % g.channels.size();
         if (ci < 0) ci += g.channels.size();
+        scriptRefreshes = 0;
         playAt(groupIndex, ci, 0, true);
-        Util.toast(this, g.channels.get(ci).name);
-    }
+        Util.toast(this, g.channels.get(ci).name);    }
 
     private void switchSource(int delta) {
         if (current == null) return;
@@ -576,6 +595,7 @@ public class LiveActivity extends AppCompatActivity {
         }
         failedUrls.clear();
         sameSourceRetries = 0;
+        scriptRefreshes = 0;
         readySince = 0;
         sourceIndex = (sourceIndex + delta) % current.urls.size();
         if (sourceIndex < 0) sourceIndex += current.urls.size();
@@ -632,6 +652,7 @@ public class LiveActivity extends AppCompatActivity {
         failedChannels.clear();
         failedUrls.clear();
         sameSourceRetries = 0;
+        scriptRefreshes = 0;
         readySince = 0;
         errorBox.setVisibility(View.GONE);
         closeNanoSession();
