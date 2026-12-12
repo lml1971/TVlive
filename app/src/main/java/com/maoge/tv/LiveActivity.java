@@ -77,6 +77,9 @@ public class LiveActivity extends AppCompatActivity {
     private long bufferSince = 0;
     private long lastPosition = -1;
     private int stallTicks = 0;
+    /** 同一线路原地重连次数，避免一次网络抖动就直接换台。 */
+    private int sameSourceRetries = 0;
+    private long readySince = 0;
 
     private boolean overlayVisible = false;
     private int overlayPane = 0; // 0：分组，1：频道
@@ -303,6 +306,8 @@ public class LiveActivity extends AppCompatActivity {
         groupIndex = gi;
         channelIndex = ci;
         current = g.channels.get(ci);
+        sameSourceRetries = 0;
+        readySince = 0;
         if (manual) {
             failedChannels.clear();
             failedUrls.clear();
@@ -391,9 +396,10 @@ public class LiveActivity extends AppCompatActivity {
         bufferSince = 0;
         lastPosition = -1;
         stallTicks = 0;
+        readySince = 0;
 
         try {
-            player = Players.build(this, p.headers);
+            player = Players.buildLive(this, p.headers);
         } catch (Exception e) {
             showError("播放器启动失败：" + e.getMessage());
             return;
@@ -407,6 +413,7 @@ public class LiveActivity extends AppCompatActivity {
                     loadingBox.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
                     bufferSince = 0;
+                    if (readySince == 0) readySince = System.currentTimeMillis();
                 } else if (state == Player.STATE_ENDED) {
                     handler.post(() -> {
                         if (token == playToken) onSourceFailed("播放结束");
@@ -439,6 +446,21 @@ public class LiveActivity extends AppCompatActivity {
         if (current == null) return;
 
         Log.w(TAG, "source failed: " + reason + " " + playingRaw);
+
+        // 稳定播放超过 15 秒后再出问题，重新给同一线路 2 次机会
+        if (readySince > 0 && now - readySince > 15000) sameSourceRetries = 0;
+
+        if (!NanoHost.isNanoUrl(playingRaw) && sameSourceRetries < 2) {
+            sameSourceRetries++;
+            Util.toast(this, "直播中断，正在重连（" + sameSourceRetries + "/2）…");
+            final Channel target = current;
+            final String raw = playingRaw;
+            handler.postDelayed(() -> {
+                if (current != target || !raw.equals(playingRaw)) return;
+                playCurrent();
+            }, 1200);
+            return;
+        }
 
         if (NanoHost.isNanoUrl(playingRaw)) {
             String sid = nanoSessionId;
@@ -553,6 +575,8 @@ public class LiveActivity extends AppCompatActivity {
             return;
         }
         failedUrls.clear();
+        sameSourceRetries = 0;
+        readySince = 0;
         sourceIndex = (sourceIndex + delta) % current.urls.size();
         if (sourceIndex < 0) sourceIndex += current.urls.size();
         updateOsd();
@@ -607,6 +631,8 @@ public class LiveActivity extends AppCompatActivity {
     private void retryAll() {
         failedChannels.clear();
         failedUrls.clear();
+        sameSourceRetries = 0;
+        readySince = 0;
         errorBox.setVisibility(View.GONE);
         closeNanoSession();
         nanoReopenCount = 0;

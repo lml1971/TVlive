@@ -71,15 +71,32 @@ public final class Players {
     }
 
     public static ExoPlayer build(Context ctx, Map<String, String> headers) {
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(15000, 90000, 1200, 3000)
+                .build();
+        return build(ctx, headers, loadControl);
+    }
+
+    /**
+     * 直播专用：缓冲门槛更低（一旦卡顿能更快恢复），并限制最大缓冲，
+     * 避免直播越播越落后；长时间播放由 setWakeMode 保持网络唤醒。
+     */
+    public static ExoPlayer buildLive(Context ctx, Map<String, String> headers) {
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(5000, 30000, 1500, 4000)
+                .setBackBuffer(15000, false)
+                .build();
+        return build(ctx, headers, loadControl);
+    }
+
+    private static ExoPlayer build(Context ctx, Map<String, String> headers,
+                                   DefaultLoadControl loadControl) {
         OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(Net.player());
         http.setUserAgent(Net.UA);
         if (headers != null && !headers.isEmpty()) {
             http.setDefaultRequestProperties(headers);
         }
         DefaultMediaSourceFactory factory = new DefaultMediaSourceFactory(http);
-        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15000, 90000, 1200, 3000)
-                .build();
         ExoPlayer player = new ExoPlayer.Builder(ctx)
                 .setMediaSourceFactory(factory)
                 .setLoadControl(loadControl)
@@ -90,6 +107,8 @@ public final class Players {
                 .build();
         player.setAudioAttributes(attrs, true);
         player.setHandleAudioBecomingNoisy(true);
+        // 电视盒子空闲时 CPU/WiFi 会休眠，直播表现为“播放一会就断流”
+        player.setWakeMode(C.WAKE_MODE_NETWORK);
         return player;
     }
 
