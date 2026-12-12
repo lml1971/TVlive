@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -63,6 +64,9 @@ public class VodActivity extends AppCompatActivity {
     private TextView tvStatus;
     private EditText etSearch;
     private LinearLayout catBar;
+    private HorizontalScrollView catScroll;
+    private final List<VodCategory> shownCats = new ArrayList<>();
+    private final java.util.Set<String> emptyCats = new java.util.HashSet<>();
     private RecyclerView rvVideos;
 
     private VideoAdapter adapter;
@@ -80,6 +84,7 @@ public class VodActivity extends AppCompatActivity {
         tvStatus.setOnClickListener(v -> showDiag());
         etSearch = findViewById(R.id.etSearch);
         catBar = findViewById(R.id.catBar);
+        catScroll = findViewById(R.id.catScroll);
         rvVideos = findViewById(R.id.rvVideos);
 
         String kw = getIntent().getStringExtra("keyword");
@@ -228,6 +233,8 @@ public class VodActivity extends AppCompatActivity {
         items.clear();
         adapter.notifyDataSetChanged();
         catBar.removeAllViews();
+        emptyCats.clear();
+        updateCatBarVisibility();
         tvSite.setText("");
         loadSitesFor(line, true);
     }
@@ -357,6 +364,8 @@ public class VodActivity extends AppCompatActivity {
         adapter.showSite = false;
         adapter.notifyDataSetChanged();
         catBar.removeAllViews();
+        emptyCats.clear();
+        updateCatBarVisibility();
         hasMore = false;
         requestSeq++;
         catSeq++;
@@ -417,14 +426,41 @@ public class VodActivity extends AppCompatActivity {
 
     private void buildCategoryChips(int focusIndex) {
         catBar.removeAllViews();
+        shownCats.clear();
         addChip("全部", 0, focusIndex == 0);
-        for (int i = 0; i < categories.size(); i++) {
-            addChip(categories.get(i).name, i + 1, focusIndex == i + 1);
+        for (VodCategory c : categories) {
+            if (emptyCats.contains(catKey(c))) continue;
+            shownCats.add(c);
+            addChip(c.name, shownCats.size(), focusIndex == shownCats.size());
         }
+        updateCatBarVisibility();
         if (focusIndex >= 0 && focusIndex < catBar.getChildCount()) {
             final View chip = catBar.getChildAt(focusIndex);
             chip.post(chip::requestFocus);
         }
+    }
+
+    /** 无分类（或分类全被判定为空）的站点不再占用屏幕显示分类栏。 */
+    private void updateCatBarVisibility() {
+        if (catScroll == null) return;
+        int visible = 0;
+        for (VodCategory c : categories) {
+            if (!emptyCats.contains(catKey(c))) visible++;
+        }
+        catScroll.setVisibility(visible > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private String catKey(VodCategory c) {
+        if (c == null) return "";
+        if (c.id != null && !c.id.isEmpty()) return "id:" + c.id;
+        return "name:" + c.name;
+    }
+
+    private VodCategory findCategory(String typeId) {
+        for (VodCategory c : categories) {
+            if (catId(c).equals(typeId)) return c;
+        }
+        return null;
     }
 
     private void addChip(String label, int index, boolean focused) {
@@ -450,8 +486,8 @@ public class VodActivity extends AppCompatActivity {
         chip.setOnClickListener(v -> {
             if (loading) return;
             selectedCat = index;
-            tid = index == 0 || index - 1 >= categories.size()
-                    ? "" : catId(categories.get(index - 1));
+            tid = index == 0 || index - 1 >= shownCats.size()
+                    ? "" : catId(shownCats.get(index - 1));
             keyword = "";
             etSearch.setText("");
             adapter.showSite = false;
@@ -489,11 +525,8 @@ public class VodActivity extends AppCompatActivity {
         final String word = keyword;
         final String typeId = tid;
         final boolean searchMode = !word.isEmpty();
-        // 只有豆瓣类站点才走豆瓣首页；以前是无条件优先豆瓣，把站点自己的内容全覆盖了
-        final String apiLow = curSite.api == null ? "" : curSite.api.toLowerCase();
-        final boolean doubanSite = apiLow.contains("doudou")
-                || (curSite.name != null && curSite.name.contains("豆瓣"));
-        final boolean doubanHome = !searchMode && typeId.isEmpty() && doubanSite;
+        // 恢复首页豆瓣热播（国产最新优先）；点具体分类仍看站点自己的内容
+        final boolean doubanHome = !searchMode && typeId.isEmpty();
         loading = true;
         if (!append) {
             tvStatus.setText("加载中…");
@@ -511,7 +544,13 @@ public class VodActivity extends AppCompatActivity {
                         doubanLoaded = !list.isEmpty();
                     } catch (Exception ignored) {
                     }
-                    if (!doubanLoaded && p == 1) list = SpiderHub.list(curSite, typeId, p);
+                    if (!doubanLoaded && p == 1) {
+                        try {
+                            list = SpiderHub.homeItems(curSite);
+                        } catch (Exception ignored) {
+                        }
+                        if (list.isEmpty()) list = SpiderHub.list(curSite, typeId, p);
+                    }
                 } else if (typeId.isEmpty() && p == 1) {
                     // 首页优先站点自己的推荐；没有分类的站点也能出内容
                     try {
@@ -553,6 +592,17 @@ public class VodActivity extends AppCompatActivity {
                     } else if (!categories.isEmpty() && typeId.isEmpty()) {
                         tvStatus.setText("该源需先点上方具体分类，或直接输入片名搜索");
                     } else if (!typeId.isEmpty()) {
+                        VodCategory empty = findCategory(typeId);
+                        if (empty != null) {
+                            // 该分类没有内容就隐藏，回到全部，避免空分类一直占位置
+                            emptyCats.add(catKey(empty));
+                            selectedCat = 0;
+                            tid = "";
+                            buildCategoryChips(0);
+                            Util.toast(VodActivity.this, "「" + empty.name + "」暂无内容，已隐藏");
+                            loadItems(false);
+                            return;
+                        }
                         tvStatus.setText("该分类返回空列表，可换分类、换源，或直接搜索片名");
                     } else {
                         tvStatus.setText("暂无内容，可尝试输入片名搜索");

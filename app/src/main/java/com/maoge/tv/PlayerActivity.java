@@ -54,6 +54,16 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean holdingSpeed = false;
     private float speedBeforeHold = 1f;
 
+    /** 时移定位：左右键沿进度条移动，确认后从该处播放。 */
+    private View seekBox;
+    private TextView tvSeekTarget;
+    private ProgressBar seekBar;
+    private boolean seeking = false;
+    private long seekTargetMs = 0;
+    private int seekStepCount = 0;
+    private boolean seekStartedPlaying = false;
+    private final Runnable autoCommitSeek = () -> commitSeek();
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService resolver = Executors.newSingleThreadExecutor();
     private final ExecutorService autoExecutor = Executors.newSingleThreadExecutor();
@@ -132,6 +142,9 @@ public class PlayerActivity extends AppCompatActivity {
         topBar = findViewById(R.id.topBar);
         bottomBar = findViewById(R.id.bottomBar);
         tvFastSpeed = findViewById(R.id.tvFastSpeed);
+        seekBox = findViewById(R.id.seekBox);
+        tvSeekTarget = findViewById(R.id.tvSeekTarget);
+        seekBar = findViewById(R.id.seekBar);
 
         adapter = new EpisodeAdapter();
         rvEpisodes.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
@@ -183,23 +196,44 @@ public class PlayerActivity extends AppCompatActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_UP && holdingSpeed) {
+        int kc = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_UP && holdingSpeed && !seeking) {
             stopFastPlay();
             return true;
         }
+        if (event.getAction() == KeyEvent.ACTION_UP && seeking
+                && (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            commitSeek();
+            return true;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            int kc = event.getKeyCode();
             if (kc == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                seekBy(-10000);
+                stepSeek(-1);
                 return true;
             }
             if (kc == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                seekBy(10000);
+                stepSeek(1);
                 return true;
+            }
+            if (seeking) {
+                if (kc == KeyEvent.KEYCODE_DPAD_CENTER || kc == KeyEvent.KEYCODE_ENTER
+                        || kc == KeyEvent.KEYCODE_NUMPAD_ENTER
+                        || kc == KeyEvent.KEYCODE_SPACE) {
+                    commitSeek();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_BACK) {
+                    cancelSeek();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    stepSeek(kc == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+                    return true;
+                }
             }
             boolean hidden = bottomBar == null || bottomBar.getVisibility() != View.VISIBLE;
             if (hidden && (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                seekBy(kc == KeyEvent.KEYCODE_DPAD_LEFT ? -10000 : 10000);
+                stepSeek(kc == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
                 return true;
             }
             if (hidden) {
@@ -215,6 +249,70 @@ public class PlayerActivity extends AppCompatActivity {
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    /**
+     * 时移定位：左右键沿时间轴移动，连续按会加速（10s → 30s → 60s → 5min），
+     * 松开或按 OK 从当前位置播放，按返回取消。
+     */
+    private void stepSeek(int dir) {
+        if (player == null) {
+            Util.toast(this, "播放器未就绪");
+            return;
+        }
+        if (!seeking) {
+            if (holdingSpeed) stopFastPlay();
+            seeking = true;
+            seekStepCount = 0;
+            seekTargetMs = player.getCurrentPosition();
+            seekStartedPlaying = player.isPlaying();
+            if (seekStartedPlaying) player.pause();
+            seekBox.setVisibility(View.VISIBLE);
+        }
+        seekStepCount++;
+        long step = 10000L;
+        if (seekStepCount > 30) step = 300000L;
+        else if (seekStepCount > 15) step = 60000L;
+        else if (seekStepCount > 5) step = 30000L;
+        seekTargetMs += dir * step;
+        long dur = player.getDuration();
+        if (seekTargetMs < 0) seekTargetMs = 0;
+        if (dur > 1000 && seekTargetMs > dur - 1000) seekTargetMs = dur - 1000;
+        updateSeekBox(dur);
+        ui.removeCallbacks(autoCommitSeek);
+        ui.postDelayed(autoCommitSeek, 1200);
+    }
+
+    private void updateSeekBox(long duration) {
+        String total = duration > 0 ? " / " + clock(duration) : "";
+        tvSeekTarget.setText("定位 " + clock(seekTargetMs) + total);
+        seekBar.setProgress(duration > 0
+                ? (int) Math.min(1000, Math.max(0, seekTargetMs * 1000 / duration)) : 0);
+    }
+
+    private void commitSeek() {
+        ui.removeCallbacks(autoCommitSeek);
+        if (!seeking) return;
+        seeking = false;
+        seekStepCount = 0;
+        seekBox.setVisibility(View.GONE);
+        if (player == null) return;
+        try {
+            player.seekTo(seekTargetMs);
+            if (seekStartedPlaying) player.play();
+            Util.toast(this, "已定位到 " + clock(seekTargetMs));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void cancelSeek() {
+        ui.removeCallbacks(autoCommitSeek);
+        if (!seeking) return;
+        seeking = false;
+        seekStepCount = 0;
+        seekBox.setVisibility(View.GONE);
+        if (player != null && seekStartedPlaying) player.play();
+        Util.toast(this, "已取消定位");
     }
 
     private void seekBy(long deltaMs) {
@@ -639,6 +737,10 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void releasePlayer() {
         stopFastPlay();
+        ui.removeCallbacks(autoCommitSeek);
+        seeking = false;
+        seekStepCount = 0;
+        if (seekBox != null) seekBox.setVisibility(View.GONE);
         playToken++;
         if (player != null) {
             try {
@@ -654,6 +756,10 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         stopFastPlay();
+        ui.removeCallbacks(autoCommitSeek);
+        seeking = false;
+        seekStepCount = 0;
+        if (seekBox != null) seekBox.setVisibility(View.GONE);
         saveHistory();
         if (player != null && player.isPlaying()) {
             wasPlaying = true;
