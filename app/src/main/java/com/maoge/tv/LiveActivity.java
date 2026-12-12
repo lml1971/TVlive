@@ -559,7 +559,9 @@ public class LiveActivity extends AppCompatActivity {
             scriptRefreshes = 0;
         }
 
-        if (!NanoHost.isNanoUrl(playingRaw) && sameSourceRetries < 2) {
+        // 只有成功出图后的中断才原地重连；首次连接就失败的地址直接换下一条，
+        // 避免缓存刷新后反复重试失效线路，长时间停在“正在重连”。
+        if (readySince > 0 && !NanoHost.isNanoUrl(playingRaw) && sameSourceRetries < 2) {
             sameSourceRetries++;
             Util.toast(this, "直播中断，正在重连（" + sameSourceRetries + "/2）…");
             final Channel target = current;
