@@ -45,7 +45,9 @@ public final class SpiderHub {
         }
         if (s.isPy()) {
             if (!PySpider.available()) throw new Exception("Python 运行时不可用");
-            return CmsParser.parseList(PySpider.home(s), s);
+            List<VodItem> out = CmsParser.parseList(PySpider.home(s), s);
+            if (!out.isEmpty()) return out;
+            return CmsParser.parseList(PySpider.homeVideo(s), s);
         }
         return list(s, "", 1);
     }

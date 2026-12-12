@@ -137,6 +137,19 @@ public final class VodCatalog {
 
     private static List<Line> fetchLines(Context app) throws Exception {
         List<Line> out = new ArrayList<>();
+        String script = Prefs.vodScript(app);
+        if (!script.isEmpty()) out.add(new Line("点播脚本", script));
+        try {
+            out.addAll(fetchConfigLines(app));
+        } catch (Exception e) {
+            // 自定义脚本不依赖聚合接口；聚合不可用时仍保留脚本线路。
+            if (out.isEmpty()) throw e;
+        }
+        return out;
+    }
+
+    private static List<Line> fetchConfigLines(Context app) throws Exception {
+        List<Line> out = new ArrayList<>();
         String text = Net.getSmart(Prefs.vodUrl(app));
         String rawText = text == null ? "" : text.trim();
         if (rawText.startsWith("\uFEFF")) rawText = rawText.substring(1).trim();
@@ -301,6 +314,21 @@ public final class VodCatalog {
     }
 
     private static List<VodSite> scanLine(Context app, Line line) throws Exception {
+        if (isPythonScript(line.url)) {
+            VodSite site = new VodSite();
+            site.name = "Python 脚本";
+            site.key = Util.md5(VodSite.KIND_PY + "|" + line.url + "|");
+            site.type = "4";
+            site.api = line.url;
+            site.ext = "";
+            site.configName = line.name;
+            site.configUrl = line.url;
+            site.kind = VodSite.KIND_PY;
+            site.searchable = true;
+            List<VodSite> out = new ArrayList<>();
+            out.add(site);
+            return out;
+        }
         String text = Net.getSmartQuick(line.url);
         String trimmed = text == null ? "" : text.trim();
         List<VodSite> part;
@@ -337,6 +365,10 @@ public final class VodCatalog {
             }
         });
         return out;
+    }
+
+    private static boolean isPythonScript(String url) {
+        return url != null && url.toLowerCase(Locale.US).matches(".*\\.py([?#].*)?");
     }
 
     /** 从网页中提取 JSON 配置地址（用于返回 HTML 的线路）。 */

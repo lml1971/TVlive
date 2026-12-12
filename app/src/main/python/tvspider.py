@@ -5,10 +5,24 @@ _spider = None
 _loaded = ""
 
 
+def reset():
+    global _spider, _loaded
+    if _spider is not None:
+        try:
+            destroy = getattr(_spider, "destroy", None)
+            if destroy is not None:
+                destroy()
+        except Exception:
+            pass
+    _spider = None
+    _loaded = ""
+
+
 def load(path):
     global _spider, _loaded
     if _spider is not None and _loaded == path:
         return True
+    reset()
     spec = importlib.util.spec_from_file_location("maoge_user_spider", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

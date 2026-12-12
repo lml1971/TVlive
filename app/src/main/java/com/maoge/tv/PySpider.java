@@ -35,6 +35,10 @@ public final class PySpider {
         return call(site, "homeContent", true);
     }
 
+    public static String homeVideo(VodSite site) throws Exception {
+        return call(site, "homeVideoContent");
+    }
+
     public static String category(VodSite site, String tid, int page) throws Exception {
         return call(site, "categoryContent", tid == null ? "" : tid,
                 String.valueOf(Math.max(1, page)), true, new HashMap<String, String>());
@@ -62,7 +66,7 @@ public final class PySpider {
         Python py = Python.getInstance();
         PyObject mod = py.getModule("tvspider");
         mod.callAttr("load", path);
-        if (INITED.add(site.key)) {
+        if (INITED.add(site.key + "|" + path)) {
             try {
                 mod.callAttr("call", "init", site.ext == null ? "" : site.ext);
             } catch (Throwable ignored) {
@@ -78,15 +82,21 @@ public final class PySpider {
     }
 
     private static String ensureScript(Context ctx, String url) throws Exception {
-        if (url == null || !url.toLowerCase().startsWith("http")) {
+        if (url == null) throw new Exception("Python 脚本地址无效");
+        boolean local = LocalConfig.isLocal(url);
+        String low = url.toLowerCase();
+        if (!local && !low.startsWith("http://") && !low.startsWith("https://")) {
             throw new Exception("Python 脚本地址无效");
         }
+        String code = local
+                ? new String(LocalConfig.readBytes(ctx, url), StandardCharsets.UTF_8) : null;
         File dir = new File(ctx.getFilesDir(), "py");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
-        File f = new File(dir, Util.md5(url) + ".py");
+        // 本地文件按内容生成缓存名，重新导入同名脚本后也能立即加载新版本。
+        File f = new File(dir, Util.md5(local ? url + "|" + code : url) + ".py");
         if (!f.exists() || f.length() < 16) {
-            String code = Net.get(url);
+            if (code == null) code = Net.get(url);
             if (code == null || code.trim().isEmpty()) throw new Exception("Python 脚本下载为空");
             try (FileOutputStream fos = new FileOutputStream(f)) {
                 fos.write(code.getBytes(StandardCharsets.UTF_8));
@@ -97,5 +107,9 @@ public final class PySpider {
 
     public static void clear() {
         INITED.clear();
+        try {
+            if (Python.isStarted()) Python.getInstance().getModule("tvspider").callAttr("reset");
+        } catch (Throwable ignored) {
+        }
     }
 }
