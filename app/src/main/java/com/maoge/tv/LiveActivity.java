@@ -63,6 +63,8 @@ public class LiveActivity extends AppCompatActivity {
     private TextView tvDateTime;
     private TextView tvSpeed;
     private long lastRxBytes = -1;
+    private String lastSpeedText = "";
+    private String lastDateTimeText = "";
     private final SimpleDateFormat dateFmt =
             new SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault());
     private View overlay;
@@ -1251,14 +1253,23 @@ public class LiveActivity extends AppCompatActivity {
     // ---- 右上角日期时间 / 右下角网速 ----
 
     private void updateDateTime() {
-        if (tvDateTime != null) tvDateTime.setText(dateFmt.format(new Date()));
+        if (tvDateTime == null) return;
+        String text = dateFmt.format(new Date());
+        if (!text.equals(lastDateTimeText)) {
+            lastDateTimeText = text;
+            tvDateTime.setText(text);
+        }
     }
 
     private void updateSpeed() {
         if (tvSpeed == null) return;
         long now = rxBytes();
         if (lastRxBytes >= 0 && now >= lastRxBytes) {
-            tvSpeed.setText(formatSpeed(now - lastRxBytes));
+            String text = formatSpeed(now - lastRxBytes);
+            if (!text.equals(lastSpeedText)) {
+                lastSpeedText = text;
+                tvSpeed.setText(text);
+            }
         }
         lastRxBytes = now;
     }
