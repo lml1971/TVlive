@@ -1,13 +1,19 @@
 package com.maoge.tv;
 
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
 
@@ -22,8 +28,7 @@ public class SettingsActivity extends AppCompatActivity {
     private EditText etLiveScript;
     private EditText etVod;
     private EditText etVodScript;
-    private EditText etExtraLive;
-    private EditText etExtraVod;
+    private LinearLayout listCustom;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -34,8 +39,7 @@ public class SettingsActivity extends AppCompatActivity {
         etLiveScript = findViewById(R.id.etLiveScript);
         etVod = findViewById(R.id.etVod);
         etVodScript = findViewById(R.id.etVodScript);
-        etExtraLive = findViewById(R.id.etExtraLive);
-        etExtraVod = findViewById(R.id.etExtraVod);
+        listCustom = findViewById(R.id.listCustom);
 
         fill();
 
@@ -43,70 +47,165 @@ public class SettingsActivity extends AppCompatActivity {
         Button def = findViewById(R.id.btnDefault);
         Button clear = findViewById(R.id.btnClear);
 
-        save.setOnClickListener(v -> saveAndExit());
+        save.setOnClickListener(v -> saveAndAdd());
         findViewById(R.id.btnQrLive).setOnClickListener(v -> scan(etLive, "扫码填写直播源", "填写完整 http 地址"));
         findViewById(R.id.btnQrLiveScript).setOnClickListener(v ->
                 scan(etLiveScript, "扫码填写直播脚本", "填写 .js 或 .py 的 http 地址"));
         findViewById(R.id.btnQrVod).setOnClickListener(v -> scan(etVod, "扫码填写点播接口", "填写完整 http 地址"));
         findViewById(R.id.btnQrVodScript).setOnClickListener(v ->
                 scan(etVodScript, "扫码填写点播脚本", "填写 TVBox Python .py 脚本地址"));
-        findViewById(R.id.btnQrExtraLive).setOnClickListener(v ->
-                scan(etExtraLive, "扫码填写扩展直播源", "每行一个地址，发送后覆盖本框内容"));
-        findViewById(R.id.btnQrExtraVod).setOnClickListener(v ->
-                scan(etExtraVod, "扫码填写扩展点播接口", "每行一个地址，发送后覆盖本框内容"));
         findViewById(R.id.btnLocalLive).setOnClickListener(v -> pickLocal(REQ_LOCAL_LIVE));
         findViewById(R.id.btnLocalLiveScript).setOnClickListener(v -> pickLocal(REQ_LOCAL_SCRIPT));
         findViewById(R.id.btnLocalVod).setOnClickListener(v -> pickLocal(REQ_LOCAL_VOD));
         findViewById(R.id.btnLocalVodScript).setOnClickListener(v -> pickLocal(REQ_LOCAL_VOD_SCRIPT));
         def.setOnClickListener(v -> {
+            Prefs.restoreBuiltin(this);
             etLive.setText("");
             etLiveScript.setText("");
             etVod.setText("");
             etVodScript.setText("");
-            etExtraLive.setText("");
-            etExtraVod.setText("");
-            Util.toast(this, "已恢复内置源，点保存后生效");
+            buildCustomList();
+            clearCaches();
+            Util.toast(this, "已恢复内置源，自定义接口已全部清空");
         });
         clear.setOnClickListener(v -> {
-            VodCatalog.clear(this);
-            Prefs.clearBadSites(this);
-            PySpider.clear();
-            JarSpider.clear(this);
-            Glide.get(this).clearMemory();
-            new Thread(() -> Glide.get(getApplicationContext()).clearDiskCache()).start();
+            clearCaches();
             Util.toast(this, "缓存已清空，下次进入点播会重新扫描当前线路");
         });
     }
 
+    private void clearCaches() {
+        VodCatalog.clear(this);
+        LiveCache.clear(this);
+        Prefs.clearBadSites(this);
+        PySpider.clear();
+        JarSpider.clear(this);
+        Glide.get(this).clearMemory();
+        new Thread(() -> Glide.get(getApplicationContext()).clearDiskCache()).start();
+    }
+
     private void fill() {
-        etLive.setText(Prefs.customLiveUrl(this));
-        etLiveScript.setText(Prefs.customLiveScript(this));
-        etVod.setText(Prefs.customVodUrl(this));
-        etVodScript.setText(Prefs.customVodScript(this));
-        etExtraLive.setText(join(Prefs.extraLives(this)));
-        etExtraVod.setText(join(Prefs.extraVods(this)));
+        // 输入框只用于“新增”，已有接口在下面的列表里单独删除
+        etLive.setText("");
+        etLiveScript.setText("");
+        etVod.setText("");
+        etVodScript.setText("");
+        buildCustomList();
     }
 
-    private String join(java.util.List<String> lines) {
-        StringBuilder sb = new StringBuilder();
-        for (String s : lines) {
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(s);
+    /** 渲染已添加的接口，每条都可单独删除；内置源不在列表中，也不会被删除。 */
+    private void buildCustomList() {
+        if (listCustom == null) return;
+        listCustom.removeAllViews();
+        int count = 0;
+        String live = Prefs.customLiveUrl(this);
+        if (!live.isEmpty()) {
+            addRow("直播接口", live, () -> Prefs.removeLiveUrl(this, live));
+            count++;
         }
-        return sb.toString();
+        for (String v : Prefs.extraLives(this)) {
+            final String item = v;
+            addRow("直播接口", item, () -> Prefs.removeLiveUrl(this, item));
+            count++;
+        }
+        String liveScript = Prefs.customLiveScript(this);
+        if (!liveScript.isEmpty()) {
+            addRow("直播脚本", liveScript, () -> Prefs.removeLiveScript(this, liveScript));
+            count++;
+        }
+        for (String v : Prefs.extraLiveScripts(this)) {
+            final String item = v;
+            addRow("直播脚本", item, () -> Prefs.removeLiveScript(this, item));
+            count++;
+        }
+        String vod = Prefs.customVodUrl(this);
+        if (!vod.isEmpty()) {
+            addRow("点播接口", vod, () -> Prefs.removeVodUrl(this, vod));
+            count++;
+        }
+        for (String v : Prefs.extraVods(this)) {
+            final String item = v;
+            addRow("点播接口", item, () -> Prefs.removeVodUrl(this, item));
+            count++;
+        }
+        String vodScript = Prefs.customVodScript(this);
+        if (!vodScript.isEmpty()) {
+            addRow("点播脚本", vodScript, () -> Prefs.removeVodScript(this, vodScript));
+            count++;
+        }
+        for (String v : Prefs.extraVodScripts(this)) {
+            final String item = v;
+            addRow("点播脚本", item, () -> Prefs.removeVodScript(this, item));
+            count++;
+        }
+        if (count == 0) {
+            TextView empty = new TextView(this);
+            empty.setText("当前仅使用内置源");
+            empty.setTextColor(ContextCompat.getColor(this, R.color.text_faint));
+            empty.setTextSize(12);
+            empty.setPadding(0, dp(8), 0, dp(8));
+            listCustom.addView(empty);
+        }
     }
 
-    private void saveAndExit() {
+    private void addRow(String type, String url, Runnable deleteAction) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(7), 0, dp(7));
+
+        TextView label = new TextView(this);
+        label.setText(type + "  " + url);
+        label.setTextColor(ContextCompat.getColor(this, R.color.text_dim));
+        label.setTextSize(12);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setTypeface(Typeface.MONOSPACE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        label.setLayoutParams(lp);
+        row.addView(label);
+
+        TextView del = new TextView(this);
+        del.setText("删除");
+        del.setTextColor(ContextCompat.getColor(this, R.color.text));
+        del.setTextSize(12);
+        del.setGravity(Gravity.CENTER);
+        del.setPadding(dp(12), dp(6), dp(12), dp(6));
+        del.setBackgroundResource(R.drawable.bg_chip);
+        del.setClickable(true);
+        del.setFocusable(true);
+        del.setOnClickListener(v -> {
+            deleteAction.run();
+            buildCustomList();
+            clearCaches();
+            Util.toast(this, "已删除，返回直播/点播后生效");
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        dlp.setMarginStart(dp(10));
+        del.setLayoutParams(dlp);
+        row.addView(del);
+
+        listCustom.addView(row);
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private void saveAndAdd() {
         String live = etLive.getText().toString().trim();
         String liveScript = etLiveScript.getText().toString().trim();
         String vod = etVod.getText().toString().trim();
         String vodScript = etVodScript.getText().toString().trim();
         if (!live.isEmpty() && !live.startsWith("http") && !LocalConfig.isLocal(live)) {
-            Util.toast(this, "直播源需要以 http 开头，或点「本地」选择文件，或留空使用内置源");
+            Util.toast(this, "直播源需要以 http 开头，或点「本地」选择文件");
             return;
         }
         if (!vod.isEmpty() && !vod.startsWith("http") && !LocalConfig.isLocal(vod)) {
-            Util.toast(this, "点播聚合地址需要以 http 开头，或点「本地」选择文件，或留空使用内置源");
+            Util.toast(this, "点播聚合地址需要以 http 开头，或点「本地」选择文件");
             return;
         }
         if (!liveScript.isEmpty()) {
@@ -126,16 +225,22 @@ public class SettingsActivity extends AppCompatActivity {
                 return;
             }
         }
-        Prefs.setLiveUrl(this, live);
-        Prefs.setLiveScript(this, liveScript);
-        Prefs.setVodUrl(this, vod);
-        Prefs.setVodScript(this, vodScript);
-        Prefs.setExtraLives(this, etExtraLive.getText().toString());
-        Prefs.setExtraVods(this, etExtraVod.getText().toString());
+        if (live.isEmpty() && liveScript.isEmpty() && vod.isEmpty() && vodScript.isEmpty()) {
+            Util.toast(this, "输入框为空，没有新增接口");
+            return;
+        }
+        Prefs.addLiveUrl(this, live);
+        Prefs.addLiveScript(this, liveScript);
+        Prefs.addVodUrl(this, vod);
+        Prefs.addVodScript(this, vodScript);
+        etLive.setText("");
+        etLiveScript.setText("");
+        etVod.setText("");
+        etVodScript.setText("");
         VodCatalog.clear(this);
         PySpider.clear();
-        Util.toast(this, "已保存，下次进入生效");
-        finish();
+        buildCustomList();
+        Util.toast(this, "已添加，内置源保留；返回直播/点播后生效");
     }
 
     /** 选择本地接口文件：导入到私有目录后，把 file:// 地址填进对应输入框。 */
@@ -214,7 +319,7 @@ public class SettingsActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     target.setText(url);
                     target.setSelection(target.getText().length());
-                    Util.toast(this, "已导入本地文件，点保存后生效");
+                    Util.toast(this, "已导入本地文件，点「保存」后追加");
                 });
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -228,7 +333,7 @@ public class SettingsActivity extends AppCompatActivity {
             if (text == null || text.isEmpty()) return;
             target.setText(text);
             target.setSelection(target.getText().length());
-            Util.toast(this, "已填入，修改后点保存生效");
+            Util.toast(this, "已填入，点「保存」后追加");
         });
     }
 

@@ -34,7 +34,7 @@ final class LiveCache {
 
     /** 模式 + 脚本地址共同作为 key，换源或换脚本后旧缓存自动失效。 */
     private static String key(Context c) {
-        return Prefs.liveMode(c) + "|" + Prefs.liveScript(c);
+        return Prefs.liveMode(c) + "|" + Prefs.liveScripts(c);
     }
 
     static String loadText(Context c) {

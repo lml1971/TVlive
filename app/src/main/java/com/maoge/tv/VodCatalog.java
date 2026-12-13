@@ -137,9 +137,13 @@ public final class VodCatalog {
 
     private static List<Line> fetchLines(Context app) throws Exception {
         List<Line> out = new ArrayList<>();
-        // 内置或自定义 Python 点播脚本始终排第一，且独立于聚合接口。
-        String script = Prefs.vodScript(app);
-        if (!script.isEmpty()) out.add(new Line("点播脚本", script));
+        // 用户添加的 Python 点播脚本逐条成为独立线路，内置脚本始终排在最后。
+        int scriptNo = 1;
+        for (String script : Prefs.vodScripts(app)) {
+            if (script == null || script.trim().isEmpty()) continue;
+            out.add(new Line(scriptNo == 1 ? "点播脚本" : "点播脚本" + scriptNo, script.trim()));
+            scriptNo++;
+        }
         try {
             out.addAll(fetchConfigLines(app));
         } catch (Exception e) {
@@ -151,7 +155,25 @@ public final class VodCatalog {
 
     private static List<Line> fetchConfigLines(Context app) throws Exception {
         List<Line> out = new ArrayList<>();
-        String text = Net.getSmart(Prefs.vodUrl(app));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        Exception lastError = null;
+        // 内置接口 + 用户添加的接口全部加载，互不覆盖。
+        for (String source : Prefs.vodUrls(app)) {
+            try {
+                String text = Net.getSmart(source);
+                for (Line line : parseConfigText(text, source)) {
+                    if (seen.add(line.url)) out.add(line);
+                }
+            } catch (Exception e) {
+                lastError = e;
+            }
+        }
+        if (out.isEmpty() && lastError != null) throw lastError;
+        return out;
+    }
+
+    private static List<Line> parseConfigText(String text, String sourceUrl) throws Exception {
+        List<Line> out = new ArrayList<>();
         String rawText = text == null ? "" : text.trim();
         if (rawText.startsWith("\uFEFF")) rawText = rawText.substring(1).trim();
         String body = JsonUtil.unpack(text).trim();
@@ -190,7 +212,7 @@ public final class VodCatalog {
                 }
             }
             if (out.isEmpty() && (root.has("sites") || root.has("lives"))) {
-                out.add(new Line("内置点播", Prefs.vodUrl(app)));
+                out.add(new Line("内置点播", sourceUrl));
             }
         } else {
             // 纯文本接口文件：每行一个地址，支持 # 或 // 注释，支持“名称,地址”
@@ -213,22 +235,6 @@ public final class VodCatalog {
                 out.add(new Line(name, url));
                 idx++;
             }
-        }
-        int idx = 1;
-        for (String line : Prefs.extraVods(app)) {
-            String name = "追加" + idx;
-            String url = line;
-            int comma = line.indexOf(',');
-            if (comma > 0) {
-                String left = line.substring(0, comma).trim();
-                String right = line.substring(comma + 1).trim();
-                if (right.startsWith("http")) {
-                    name = left.isEmpty() ? name : left;
-                    url = right;
-                }
-            }
-            if (url.startsWith("http")) out.add(new Line(name, url));
-            idx++;
         }
         return out;
     }
