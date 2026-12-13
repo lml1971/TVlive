@@ -82,7 +82,7 @@ public class SettingsActivity extends AppCompatActivity {
         etLive.setText(Prefs.customLiveUrl(this));
         etLiveScript.setText(Prefs.customLiveScript(this));
         etVod.setText(Prefs.customVodUrl(this));
-        etVodScript.setText(Prefs.vodScript(this));
+        etVodScript.setText(Prefs.customVodScript(this));
         etExtraLive.setText(join(Prefs.extraLives(this)));
         etExtraVod.setText(join(Prefs.extraVods(this)));
     }

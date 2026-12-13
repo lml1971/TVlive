@@ -49,7 +49,7 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
-    private static final int SCHEMA = 3;
+    private static final int SCHEMA = 4;
     private static final String LINES_FILE = "vod_lines.json";
     private static final String SITES_PREFIX = "vod_sites_v2_";
 
@@ -137,7 +137,7 @@ public final class VodCatalog {
 
     private static List<Line> fetchLines(Context app) throws Exception {
         List<Line> out = new ArrayList<>();
-        // 用户在设置里直接导入的 Python 点播脚本，作为独立线路，不依赖聚合接口。
+        // 内置或自定义 Python 点播脚本始终排第一，且独立于聚合接口。
         String script = Prefs.vodScript(app);
         if (!script.isEmpty()) out.add(new Line("点播脚本", script));
         try {
@@ -318,7 +318,8 @@ public final class VodCatalog {
         if (isPythonScript(line.url)) {
             // 单个 .py 脚本直接生成一个 PY 站点，省去先下载再解析配置的步骤。
             VodSite site = new VodSite();
-            site.name = "Python 脚本";
+            site.name = Prefs.DEFAULT_VOD_SCRIPT.equals(line.url)
+                    ? "大师兄（内置）" : "Python 脚本";
             site.key = Util.md5(VodSite.KIND_PY + "|" + line.url + "|");
             site.type = "4";
             site.api = line.url;
