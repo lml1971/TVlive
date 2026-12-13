@@ -71,11 +71,22 @@ public class VodActivity extends AppCompatActivity {
 
     private VideoAdapter adapter;
     private final ExecutorService executor = Executors.newFixedThreadPool(6);
+    private Hud hud;
+    private final android.os.Handler hudHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable hudTick = new Runnable() {
+        @Override
+        public void run() {
+            if (hud != null) hud.tick();
+            hudHandler.postDelayed(this, 1000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_vod);
+        hud = new Hud(this);
 
         tvSite = findViewById(R.id.tvSite);
         tvStatus = findViewById(R.id.tvStatus);
@@ -894,8 +905,28 @@ public class VodActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (hud != null) {
+            hud.setSpeedVisible(true);
+            hud.start();
+        }
+        hudHandler.removeCallbacks(hudTick);
+        hudHandler.post(hudTick);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        hudHandler.removeCallbacks(hudTick);
+        if (hud != null) hud.stop();
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
+        hudHandler.removeCallbacks(hudTick);
+        if (hud != null) hud.stop();
         requestSeq++;
         lineSeq++;
         executor.shutdownNow();

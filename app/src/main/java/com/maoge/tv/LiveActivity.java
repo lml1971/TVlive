@@ -1,11 +1,9 @@
 package com.maoge.tv;
 
 import androidx.appcompat.app.AlertDialog;
-import android.net.TrafficStats;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
 import android.util.Log;
 import android.view.GestureDetector;
 import android.view.KeyEvent;
@@ -14,7 +12,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -32,9 +29,7 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -58,15 +53,7 @@ public class LiveActivity extends AppCompatActivity {
     private TextView tvClock;
     private TextView tvInput;
     private View inputOsd;
-    private View marqueeBar;
-    private TextView tvMarquee;
-    private TextView tvDateTime;
-    private TextView tvSpeed;
-    private long lastRxBytes = -1;
-    private String lastSpeedText = "";
-    private String lastDateTimeText = "";
-    private final SimpleDateFormat dateFmt =
-            new SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault());
+    private Hud hud;
     private View overlay;
     private TextView tvGroupTitle;
     private RecyclerView rvGroups;
@@ -153,8 +140,7 @@ public class LiveActivity extends AppCompatActivity {
             }
             checkStall();
             updateEpgBar();
-            updateDateTime();
-            updateSpeed();
+            if (hud != null) hud.tick();
             handler.postDelayed(this, 1000);
         }
     };
@@ -181,10 +167,7 @@ public class LiveActivity extends AppCompatActivity {
         epgBar = findViewById(R.id.epgBar);
         tvEpgNow = findViewById(R.id.tvEpgNow);
         tvEpgNext = findViewById(R.id.tvEpgNext);
-        marqueeBar = findViewById(R.id.marqueeBar);
-        tvMarquee = findViewById(R.id.tvMarquee);
-        tvDateTime = findViewById(R.id.tvDateTime);
-        tvSpeed = findViewById(R.id.tvSpeed);
+        hud = new Hud(this);
         // 手机竖屏时只显示“正在播出”，避免和右上角日期时间重叠
         float density = getResources().getDisplayMetrics().density;
         int widthDp = Math.round(getResources().getDisplayMetrics().widthPixels / density);
@@ -192,8 +175,6 @@ public class LiveActivity extends AppCompatActivity {
             tvEpgNext.setVisibility(View.GONE);
             tvEpgNow.setMaxWidth(Math.round(widthDp * 0.55f * density));
         }
-        lastRxBytes = rxBytes();
-        startNotice();
         overlay = findViewById(R.id.overlay);
         tvGroupTitle = findViewById(R.id.tvGroupTitle);
         rvGroups = findViewById(R.id.rvGroups);
@@ -1189,6 +1170,7 @@ public class LiveActivity extends AppCompatActivity {
     private void showOsd() {
         topOsd.setVisibility(View.VISIBLE);
         bottomOsd.setVisibility(View.VISIBLE);
+        if (hud != null) hud.setSpeedVisible(false);
         updateEpgBar();
         handler.removeCallbacks(hideOsd);
         handler.postDelayed(hideOsd, 6000);
@@ -1199,6 +1181,7 @@ public class LiveActivity extends AppCompatActivity {
             topOsd.setVisibility(View.GONE);
             bottomOsd.setVisibility(View.GONE);
             if (epgBar != null) epgBar.setVisibility(View.GONE);
+            if (hud != null) hud.setSpeedVisible(true);
         }
     };
 
@@ -1207,86 +1190,8 @@ public class LiveActivity extends AppCompatActivity {
             topOsd.setVisibility(View.GONE);
             bottomOsd.setVisibility(View.GONE);
             if (epgBar != null) epgBar.setVisibility(View.GONE);
+            if (hud != null) hud.setSpeedVisible(true);
         }
-    }
-
-    // ---- 顶部跑马灯（内容来自仓库 notice.txt，改文本即可生效） ----
-
-    private void startNotice() {
-        Notice.load(this, () -> runOnUiThread(this::applyNotice));
-    }
-
-    private void applyNotice() {
-        if (marqueeBar == null || tvMarquee == null) return;
-        String t = Notice.text();
-        if (t == null || t.trim().isEmpty()) {
-            marqueeBar.setVisibility(View.GONE);
-            return;
-        }
-        tvMarquee.setText(t);
-        marqueeBar.setVisibility(View.VISIBLE);
-        tvMarquee.post(this::animateMarquee);
-    }
-
-    private void animateMarquee() {
-        if (isFinishing() || tvMarquee == null || marqueeBar == null) return;
-        int parent = marqueeBar.getWidth();
-        int tw = tvMarquee.getWidth();
-        if (parent <= 0 || tw <= 0) {
-            handler.postDelayed(this::animateMarquee, 1500);
-            return;
-        }
-        float density = getResources().getDisplayMetrics().density;
-        long duration = (long) ((parent + tw) / density
-                / Math.max(20, Notice.speedDp()) * 1000f);
-        tvMarquee.setTranslationX(parent);
-        tvMarquee.animate()
-                .translationX(-tw)
-                .setDuration(Math.max(5000L, duration))
-                .setInterpolator(new LinearInterpolator())
-                .withEndAction(() -> handler.postDelayed(() -> {
-                    if (!isFinishing()) animateMarquee();
-                }, Notice.intervalMs()))
-                .start();
-    }
-
-    // ---- 右上角日期时间 / 右下角网速 ----
-
-    private void updateDateTime() {
-        if (tvDateTime == null) return;
-        String text = dateFmt.format(new Date());
-        if (!text.equals(lastDateTimeText)) {
-            lastDateTimeText = text;
-            tvDateTime.setText(text);
-        }
-    }
-
-    private void updateSpeed() {
-        if (tvSpeed == null) return;
-        long now = rxBytes();
-        if (lastRxBytes >= 0 && now >= lastRxBytes) {
-            String text = formatSpeed(now - lastRxBytes);
-            if (!text.equals(lastSpeedText)) {
-                lastSpeedText = text;
-                tvSpeed.setText(text);
-            }
-        }
-        lastRxBytes = now;
-    }
-
-    private long rxBytes() {
-        try {
-            long b = TrafficStats.getUidRxBytes(Process.myUid());
-            return b < 0 ? TrafficStats.getTotalRxBytes() : b;
-        } catch (Throwable e) {
-            return TrafficStats.getTotalRxBytes();
-        }
-    }
-
-    private String formatSpeed(long bytesPerSec) {
-        if (bytesPerSec < 1024) return "0 KB/s";
-        if (bytesPerSec < 1024 * 1024) return (bytesPerSec / 1024) + " KB/s";
-        return String.format(Locale.US, "%.1f MB/s", bytesPerSec / 1048576.0);
     }
 
     private void toggleResize() {
@@ -1607,11 +1512,16 @@ public class LiveActivity extends AppCompatActivity {
             readySince = 0;
             playCurrent();
         }
+        if (hud != null) {
+            hud.setSpeedVisible(topOsd == null || topOsd.getVisibility() != View.VISIBLE);
+            hud.start();
+        }
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        if (hud != null) hud.stop();
         releasePlayerOnly();
         closeNanoSession();
     }
@@ -1619,7 +1529,7 @@ public class LiveActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (tvMarquee != null) tvMarquee.animate().cancel();
+        if (hud != null) hud.stop();
         handler.removeCallbacksAndMessages(null);
         releasePlayerOnly();
         closeNanoSession();
