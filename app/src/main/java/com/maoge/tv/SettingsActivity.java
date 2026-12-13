@@ -40,8 +40,8 @@ public class SettingsActivity extends AppCompatActivity {
         etVod = findViewById(R.id.etVod);
         etVodScript = findViewById(R.id.etVodScript);
         listCustom = findViewById(R.id.listCustom);
-
         fill();
+        bindVersion();
 
         Button save = findViewById(R.id.btnSave);
         Button def = findViewById(R.id.btnDefault);
@@ -65,23 +65,39 @@ public class SettingsActivity extends AppCompatActivity {
             etVod.setText("");
             etVodScript.setText("");
             buildCustomList();
-            clearCaches();
+            invalidateSources();
             Util.toast(this, "已恢复内置源，自定义接口已全部清空");
         });
         clear.setOnClickListener(v -> {
-            clearCaches();
+            clearAllCaches();
             Util.toast(this, "缓存已清空，下次进入点播会重新扫描当前线路");
         });
     }
 
-    private void clearCaches() {
+    private void invalidateSources() {
         VodCatalog.clear(this);
         LiveCache.clear(this);
         Prefs.clearBadSites(this);
         PySpider.clear();
         JarSpider.clear(this);
+    }
+
+    private void clearAllCaches() {
+        invalidateSources();
         Glide.get(this).clearMemory();
         new Thread(() -> Glide.get(getApplicationContext()).clearDiskCache()).start();
+    }
+
+    /** 说明里的版本号取实际安装版本，避免和构建号不一致。 */
+    private void bindVersion() {
+        TextView about = findViewById(R.id.tvAbout);
+        if (about == null) return;
+        String vn = "";
+        try {
+            vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        about.setText(getString(R.string.about_text, "v" + (vn == null ? "" : vn)));
     }
 
     private void fill() {
@@ -178,7 +194,7 @@ public class SettingsActivity extends AppCompatActivity {
         del.setOnClickListener(v -> {
             deleteAction.run();
             buildCustomList();
-            clearCaches();
+            invalidateSources();
             Util.toast(this, "已删除，返回直播/点播后生效");
         });
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
