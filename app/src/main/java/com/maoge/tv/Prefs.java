@@ -11,6 +11,9 @@ public final class Prefs {
     public static final String DEFAULT_LIVE =
             "https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/tv.txt";
     public static final String DEFAULT_VOD = "https://lml1971.ccwu.cc/";
+    /** 内置大师兄点播脚本，未自定义时默认使用并作为首选线路。 */
+    public static final String DEFAULT_VOD_SCRIPT =
+            "https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/dsxv1.0.3.py";
     /** 内置直播脚本，未自定义时默认使用。 */
     public static final String DEFAULT_LIVE_SCRIPT =
             "https://ysp.999.team/ysp-live-latest.py";
@@ -47,8 +50,14 @@ public final class Prefs {
         sp(c).edit().putString("vod_url", v).apply();
     }
 
-    /** 用户直接导入的 TVBox Python 点播脚本；为空时不额外添加脚本线路。 */
+    /** 实际使用的点播脚本：用户自定义优先，留空使用内置大师兄。 */
     public static String vodScript(Context c) {
+        String v = sp(c).getString("vod_script", "");
+        return v == null || v.trim().isEmpty() ? DEFAULT_VOD_SCRIPT : v.trim();
+    }
+
+    /** 设置页只显示用户自定义地址，避免把内置地址当成用户配置。 */
+    public static String customVodScript(Context c) {
         String v = sp(c).getString("vod_script", "");
         return v == null ? "" : v.trim();
     }
