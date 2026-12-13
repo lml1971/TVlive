@@ -45,8 +45,8 @@ public class MainActivity extends AppCompatActivity {
         addFocusScale(settings);
         live.requestFocus();
 
-        // 启动时检查更新（不阻塞 UI）
-        AppUpdate.check(this);
+        // 启动时自动检查更新（不阻塞 UI）；用户取消过后不再主动提示
+        AppUpdate.check(this, false);
     }
 
     @Override
