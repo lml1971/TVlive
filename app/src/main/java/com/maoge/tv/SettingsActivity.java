@@ -1,6 +1,8 @@
 package com.maoge.tv;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -9,6 +11,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -16,6 +19,13 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.MultiFormatWriter;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class SettingsActivity extends AppCompatActivity {
 
@@ -29,6 +39,11 @@ public class SettingsActivity extends AppCompatActivity {
     private EditText etVod;
     private EditText etVodScript;
     private LinearLayout listCustom;
+    private LinearLayout mirrorChips;
+    private TextView tvSpeedTestResult;
+    private TextView tvAutoUpdate;
+    private final List<TextView> chipViews = new ArrayList<>();
+    private boolean speedTesting = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,6 +57,7 @@ public class SettingsActivity extends AppCompatActivity {
         listCustom = findViewById(R.id.listCustom);
         fill();
         bindVersion();
+        bindUpdatePanel();
 
         Button save = findViewById(R.id.btnSave);
         Button def = findViewById(R.id.btnDefault);
@@ -98,6 +114,156 @@ public class SettingsActivity extends AppCompatActivity {
         } catch (Exception ignored) {
         }
         about.setText(getString(R.string.about_text, "v" + (vn == null ? "" : vn)));
+    }
+
+    /** GitHub 镜像源面板：测速、手动检查更新、主页、二维码、自动更新开关。 */
+    private void bindUpdatePanel() {
+        mirrorChips = findViewById(R.id.mirrorChips);
+        tvSpeedTestResult = findViewById(R.id.tvSpeedTestResult);
+        tvAutoUpdate = findViewById(R.id.tvAutoUpdate);
+        buildMirrorChips();
+        refreshMirrorHighlight();
+        refreshAutoUpdate();
+
+        int best = Prefs.bestMirrorLine(this);
+        if (best >= 0) {
+            tvSpeedTestResult.setText("上次最快：" + GhMirrors.LINES[best].name);
+        } else if (best == -1) {
+            tvSpeedTestResult.setText("上次最快：直连");
+        }
+
+        Button btnSpeed = findViewById(R.id.btnSpeedTest);
+        btnSpeed.setOnClickListener(v -> runSpeedTest());
+        findViewById(R.id.btnCheckUpdate).setOnClickListener(v -> AppUpdate.check(this, true));
+        findViewById(R.id.rowGithubHome).setOnClickListener(v -> openUrl(GhMirrors.HOME));
+        ((TextView) findViewById(R.id.tvGithubUrl)).setText(GhMirrors.HOME);
+        showQr((ImageView) findViewById(R.id.ivGithubQr), GhMirrors.HOME);
+        loadAuthorQr((ImageView) findViewById(R.id.ivAuthorQr));
+
+        tvAutoUpdate.setOnClickListener(v -> {
+            Prefs.setAutoUpdate(this, !Prefs.autoUpdate(this));
+            refreshAutoUpdate();
+            Util.toast(this, Prefs.autoUpdate(this)
+                    ? "已开启启动自动检查更新" : "已关闭自动检查更新");
+        });
+    }
+
+    private void buildMirrorChips() {
+        if (mirrorChips == null) return;
+        mirrorChips.removeAllViews();
+        chipViews.clear();
+        String[] names = GhMirrors.names();
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            TextView chip = new TextView(this);
+            chip.setText(names[i]);
+            chip.setTextColor(ContextCompat.getColor(this, R.color.text));
+            chip.setTextSize(12);
+            chip.setGravity(Gravity.CENTER);
+            int pad = dp(9);
+            chip.setPadding(pad, dp(6), pad, dp(6));
+            chip.setBackgroundResource(R.drawable.bg_chip);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(8));
+            chip.setLayoutParams(lp);
+            chip.setTag(idx);
+            chip.setOnClickListener(v -> selectMirror(idx));
+            mirrorChips.addView(chip);
+            chipViews.add(chip);
+        }
+    }
+
+    /** 点选某条线路作为优先线路（前缀线路还会用于查询/下载）。 */
+    private void selectMirror(int idx) {
+        GhMirrors.Line line = GhMirrors.LINES[idx];
+        if (line.isPrefix()) Prefs.setBestMirrorPrefix(this, idx);
+        Prefs.setBestMirrorLine(this, idx);
+        refreshMirrorHighlight();
+        tvSpeedTestResult.setText("已选择：" + line.name
+                + (line.isPrefix() ? "（查询/下载优先）" : "（仅 raw 加速）"));
+    }
+
+    private void refreshMirrorHighlight() {
+        int best = Prefs.bestMirrorLine(this);
+        for (TextView chip : chipViews) {
+            Object tag = chip.getTag();
+            int idx = tag instanceof Integer ? (Integer) tag : -2;
+            if (idx == best) {
+                chip.setBackgroundResource(R.drawable.bg_chip_selected);
+                chip.setTextColor(Color.BLACK);
+            } else {
+                chip.setBackgroundResource(R.drawable.bg_chip);
+                chip.setTextColor(ContextCompat.getColor(this, R.color.text));
+            }
+        }
+    }
+
+    private void refreshAutoUpdate() {
+        if (tvAutoUpdate == null) return;
+        tvAutoUpdate.setText(Prefs.autoUpdate(this)
+                ? R.string.auto_update_on : R.string.auto_update_off);
+    }
+
+    private void runSpeedTest() {
+        if (speedTesting) return;
+        speedTesting = true;
+        Button btn = findViewById(R.id.btnSpeedTest);
+        btn.setText("测速中…");
+        btn.setEnabled(false);
+        tvSpeedTestResult.setText("正在并发测速所有线路…");
+        GhMirrors.speedTest(this, (text, bestIdx) -> {
+            speedTesting = false;
+            btn.setText(R.string.auto_speed_test);
+            btn.setEnabled(true);
+            tvSpeedTestResult.setText(text);
+            refreshMirrorHighlight();
+            Util.toast(SettingsActivity.this, text);
+        });
+    }
+
+    private void openUrl(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Util.toast(this, "无法打开：" + url);
+        }
+    }
+
+    private void showQr(ImageView iv, String text) {
+        try {
+            int size = dp(150);
+            BitMatrix matrix = new MultiFormatWriter()
+                    .encode(text, BarcodeFormat.QR_CODE, size, size);
+            int w = matrix.getWidth();
+            int h = matrix.getHeight();
+            int[] pixels = new int[w * h];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    pixels[y * w + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
+                }
+            }
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+            bmp.setPixels(pixels, 0, w, 0, 0, w, h);
+            iv.setImageBitmap(bmp);
+        } catch (WriterException e) {
+            Util.toast(this, "二维码生成失败");
+        }
+    }
+
+    /** 作者二维码图放在 res/drawable/author_qr.jpg；缺失时占位，避免编译/运行崩溃。 */
+    private void loadAuthorQr(ImageView iv) {
+        int id = getResources().getIdentifier("author_qr", "drawable", getPackageName());
+        if (id != 0) {
+            iv.setImageResource(id);
+        } else {
+            iv.setBackgroundColor(Color.WHITE);
+            iv.setImageDrawable(null);
+        }
     }
 
     private void fill() {

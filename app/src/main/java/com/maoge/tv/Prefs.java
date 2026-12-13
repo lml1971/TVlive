@@ -394,6 +394,33 @@ public final class Prefs {
         sp(c).edit().putFloat("play_speed", speed).apply();
     }
 
+    /** 启动时是否自动检查更新；用户在更新框点“稍后”后关闭，仅手动检查。 */
+    public static boolean autoUpdate(Context c) {
+        return sp(c).getBoolean("auto_update", true);
+    }
+
+    public static void setAutoUpdate(Context c, boolean v) {
+        sp(c).edit().putBoolean("auto_update", v).apply();
+    }
+
+    /** 测速选出的最快前缀线路下标（用于查询 release / 下载），-1 表示暂无。 */
+    public static int bestMirrorPrefix(Context c) {
+        return sp(c).getInt("best_mirror_prefix", -1);
+    }
+
+    public static void setBestMirrorPrefix(Context c, int idx) {
+        sp(c).edit().putInt("best_mirror_prefix", idx).apply();
+    }
+
+    /** 测速选出的最快线路下标（含直连 -1 / 全部不可达 -2），仅用于展示高亮。 */
+    public static int bestMirrorLine(Context c) {
+        return sp(c).getInt("best_mirror_line", -2);
+    }
+
+    public static void setBestMirrorLine(Context c, int idx) {
+        sp(c).edit().putInt("best_mirror_line", idx).apply();
+    }
+
     /** 每个站点记住上次选中的播放源（线路）名称。 */
     public static String lastVodSource(Context c, String siteKey) {
         if (siteKey == null || siteKey.isEmpty()) return "";

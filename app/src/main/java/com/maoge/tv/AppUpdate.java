@@ -41,8 +41,6 @@ import okhttp3.ResponseBody;
 public final class AppUpdate {
 
     private static final String TAG = "AppUpdate";
-    private static final String GITHUB_RELEASES = "https://api.github.com/repos/lml1971/TVlive/releases/latest";
-    private static final String GH_PROXY = "https://gh-proxy.com/";
     private static final String FILE_PROVIDER_AUTH = "com.maoge.tv.fileprovider";
 
     /** 下载中标记：避免界面重建后重复弹更新框、打断正在进行的下载。 */
@@ -50,28 +48,53 @@ public final class AppUpdate {
 
     private AppUpdate() {}
 
-    /** 后台检查更新，有新版则弹窗提示用户下载。 */
-    public static void check(Activity activity) {
-        if (activity == null || downloading) return;
+    /**
+     * 检查更新。manual=false 时受「自动更新」开关控制：用户在更新框点过“稍后”后不再主动检查；
+     * manual=true（设置页手动点检查更新）始终执行，并在无更新/失败时给出提示。
+     */
+    public static void check(Activity activity, boolean manual) {
+        if (activity == null) return;
+        if (!manual && !Prefs.autoUpdate(activity)) return;
+        if (downloading) {
+            if (manual) Util.toast(activity, "正在下载更新，请稍候");
+            return;
+        }
         new Thread(() -> {
             try {
                 String current = currentVersion(activity);
-                JSONObject release = fetchLatest();
-                if (release == null) return;
+                JSONObject release = GhMirrors.fetchLatestRelease(activity);
+                if (release == null) {
+                    if (manual) toast(activity, "检查更新失败，请稍后重试");
+                    return;
+                }
                 String tag = release.optString("tag_name", "");
                 // tag_name 可能是 "v1.0.20" 或 "1.0.20"
                 int remoteRun = parseRunNumber(tag);
                 int localRun = parseRunNumber(current);
-                if (remoteRun <= 0 || localRun <= 0) return;
-                if (remoteRun <= localRun) return; // 已是最新
+                if (remoteRun <= 0 || localRun <= 0) {
+                    if (manual) toast(activity, "无法识别版本号");
+                    return;
+                }
+                if (remoteRun <= localRun) { // 已是最新
+                    if (manual) toast(activity, "已是最新版本");
+                    return;
+                }
                 String downloadUrl = findApkUrl(release);
-                if (downloadUrl == null || downloadUrl.isEmpty()) return;
+                if (downloadUrl == null || downloadUrl.isEmpty()) {
+                    if (manual) toast(activity, "未找到安装包");
+                    return;
+                }
                 String note = release.optString("body", "");
                 runOnUiThread(activity, () -> showUpdateDialog(activity, tag, downloadUrl, note));
             } catch (Exception e) {
                 Log.w(TAG, "check failed: " + e.getMessage());
+                if (manual) toast(activity, "检查更新失败：" + e.getMessage());
             }
         }, "app-update").start();
+    }
+
+    private static void toast(Activity activity, String msg) {
+        runOnUiThread(activity, () -> Util.toast(activity, msg));
     }
 
     private static void showUpdateDialog(Activity activity, String tag, String url, String note) {
@@ -79,7 +102,11 @@ public final class AppUpdate {
                 .setTitle("发现新版本 " + tag)
                 .setMessage(note.isEmpty() ? "是否下载更新？" : (note.length() > 200 ? note.substring(0, 200) + "…" : note))
                 .setPositiveButton("下载安装", (d, which) -> downloadAndInstall(activity, url, tag))
-                .setNegativeButton("稍后", null)
+                .setNegativeButton("稍后", (d, which) -> {
+                    // 用户取消本次更新后，不再主动弹出；仍可在设置页手动检查
+                    Prefs.setAutoUpdate(activity, false);
+                    Util.toast(activity, "已关闭自动更新，可在设置里手动检查更新");
+                })
                 .show();
     }
 
@@ -210,17 +237,8 @@ public final class AppUpdate {
                 .readTimeout(60, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .build();
-        // 加速线路依次尝试，全部失败再直连原始 GitHub 地址
-        String direct = tryUnproxy(url);
-        String[][] lines = {
-                {"gh-proxy 加速", GH_PROXY + direct},
-                {"ghfast 加速", "https://ghfast.top/" + direct},
-                {"ghproxy 加速", "https://ghproxy.net/" + direct},
-                {"moeyy 加速", "https://github.moeyy.xyz/" + direct},
-                {"llkk 加速", "https://gh.llkk.cc/" + direct},
-                {"gitmirror 加速", "https://hub.gitmirror.com/" + direct},
-                {"直连", direct},
-        };
+        // 按测速结果：最快镜像优先，其余依次，全部失败再直连原始 GitHub 地址
+        java.util.List<String[]> lines = GhMirrors.downloadLines(ctx, url);
         IOException last = null;
         for (String[] line : lines) {
             listener.onAttempt(line[0]);
@@ -381,34 +399,6 @@ public final class AppUpdate {
             return a == null ? null : a.optString("browser_download_url", "");
         }
         return null;
-    }
-
-    private static JSONObject fetchLatest() {
-        try {
-            // 用 gh-proxy 镜像加速 GitHub API
-            String url = "https://gh-proxy.com/" + GITHUB_RELEASES;
-            String json = Net.getSmartQuick(url);
-            return new JSONObject(json);
-        } catch (Exception e) {
-            Log.w(TAG, "fetch latest failed via proxy: " + e.getMessage());
-            try {
-                String json = Net.get(GITHUB_RELEASES);
-                return new JSONObject(json);
-            } catch (Exception ex) {
-                Log.w(TAG, "fetch latest failed direct: " + ex.getMessage());
-                return null;
-            }
-        }
-    }
-
-    private static String tryUnproxy(String url) {
-        if (url.startsWith("https://github.com/")) return url;
-        if (url.contains("github.com/")) {
-            // 去掉 gh-proxy 前缀
-            int idx = url.indexOf("github.com/");
-            if (idx >= 0) return url.substring(idx);
-        }
-        return url;
     }
 
     /** 从类似 "v1.0.19" 或 "1.0.19" 中提取第三段（run number）。 */
