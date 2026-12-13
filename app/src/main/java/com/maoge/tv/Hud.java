@@ -145,7 +145,16 @@ final class Hud {
     private void updateSpeed() {
         if (speed == null) return;
         long now = rxBytes();
-        if (lastRxBytes >= 0 && now >= lastRxBytes) {
+        if (now < 0 || lastRxBytes < 0) {
+            // 部分电视盒子不支持 TrafficStats，或第一次采样，先显示 0 避免整块消失
+            if (now >= 0) lastRxBytes = now;
+            if (!"0 KB/s".equals(lastSpeedText)) {
+                lastSpeedText = "0 KB/s";
+                if (speedVisible) speed.setText(lastSpeedText);
+            }
+            return;
+        }
+        if (now >= lastRxBytes) {
             String text = formatSpeed(now - lastRxBytes);
             if (!text.equals(lastSpeedText)) {
                 lastSpeedText = text;
