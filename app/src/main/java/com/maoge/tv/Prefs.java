@@ -32,22 +32,103 @@ public final class Prefs {
         return c.getApplicationContext().getSharedPreferences(NAME, Context.MODE_PRIVATE);
     }
 
+    /** 内置直播接口始终保留，用户添加的接口见 liveUrls()。 */
     public static String liveUrl(Context c) {
-        String v = sp(c).getString("live_url", "");
-        return v == null || v.trim().isEmpty() ? DEFAULT_LIVE : v.trim();
+        return DEFAULT_LIVE;
     }
 
     public static void setLiveUrl(Context c, String v) {
-        sp(c).edit().putString("live_url", v).apply();
+        sp(c).edit().putString("live_url", v == null ? "" : v.trim()).apply();
     }
 
     public static String vodUrl(Context c) {
-        String v = sp(c).getString("vod_url", "");
-        return v == null || v.trim().isEmpty() ? DEFAULT_VOD : v.trim();
+        return DEFAULT_VOD;
     }
 
     public static void setVodUrl(Context c, String v) {
-        sp(c).edit().putString("vod_url", v).apply();
+        sp(c).edit().putString("vod_url", v == null ? "" : v.trim()).apply();
+    }
+
+    /** 内置 + 用户添加的直播接口；内置始终保留。 */
+    public static List<String> liveUrls(Context c) {
+        List<String> out = new ArrayList<>();
+        addUrl(out, DEFAULT_LIVE);
+        addUrl(out, customLiveUrl(c));
+        for (String s : extraLives(c)) addUrl(out, s);
+        return out;
+    }
+
+    /** 内置 + 用户添加的点播聚合接口；内置始终保留。 */
+    public static List<String> vodUrls(Context c) {
+        List<String> out = new ArrayList<>();
+        addUrl(out, DEFAULT_VOD);
+        addUrl(out, customVodUrl(c));
+        for (String s : extraVods(c)) addUrl(out, s);
+        return out;
+    }
+
+    private static void addUrl(List<String> out, String url) {
+        if (url == null) return;
+        String s = url.trim();
+        if (!s.isEmpty() && !out.contains(s)) out.add(s);
+    }
+
+    /** 追加直播接口：第一条存自定义位，其余进入追加列表。 */
+    public static void addLiveUrl(Context c, String v) {
+        String s = v == null ? "" : v.trim();
+        if (s.isEmpty() || s.equals(DEFAULT_LIVE)) return;
+        if (customLiveUrl(c).isEmpty()) {
+            setLiveUrl(c, s);
+            return;
+        }
+        List<String> list = extraLives(c);
+        if (!list.contains(s)) {
+            list.add(s);
+            setExtraLives(c, joinLines(list));
+        }
+    }
+
+    public static void addVodUrl(Context c, String v) {
+        String s = v == null ? "" : v.trim();
+        if (s.isEmpty() || s.equals(DEFAULT_VOD)) return;
+        if (customVodUrl(c).isEmpty()) {
+            setVodUrl(c, s);
+            return;
+        }
+        List<String> list = extraVods(c);
+        if (!list.contains(s)) {
+            list.add(s);
+            setExtraVods(c, joinLines(list));
+        }
+    }
+
+    public static void removeLiveUrl(Context c, String v) {
+        if (v == null) return;
+        if (v.equals(customLiveUrl(c))) {
+            sp(c).edit().remove("live_url").apply();
+            return;
+        }
+        List<String> list = extraLives(c);
+        if (list.remove(v)) setExtraLives(c, joinLines(list));
+    }
+
+    public static void removeVodUrl(Context c, String v) {
+        if (v == null) return;
+        if (v.equals(customVodUrl(c))) {
+            sp(c).edit().remove("vod_url").apply();
+            return;
+        }
+        List<String> list = extraVods(c);
+        if (list.remove(v)) setExtraVods(c, joinLines(list));
+    }
+
+    private static String joinLines(List<String> list) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : list) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(s);
+        }
+        return sb.toString();
     }
 
     /** 实际使用的点播脚本：用户自定义优先，留空使用内置大师兄。 */
@@ -90,6 +171,103 @@ public final class Prefs {
 
     public static void setExtraVods(Context c, String v) {
         sp(c).edit().putString("extra_vods", v == null ? "" : v.trim()).apply();
+    }
+
+    public static List<String> extraLiveScripts(Context c) {
+        return lines(sp(c).getString("extra_live_scripts", ""));
+    }
+
+    public static void setExtraLiveScripts(Context c, String v) {
+        sp(c).edit().putString("extra_live_scripts", v == null ? "" : v.trim()).apply();
+    }
+
+    public static List<String> extraVodScripts(Context c) {
+        return lines(sp(c).getString("extra_vod_scripts", ""));
+    }
+
+    public static void setExtraVodScripts(Context c, String v) {
+        sp(c).edit().putString("extra_vod_scripts", v == null ? "" : v.trim()).apply();
+    }
+
+    /** 用户脚本优先，内置脚本始终作为最后的兜底。 */
+    public static List<String> liveScripts(Context c) {
+        List<String> out = new ArrayList<>();
+        addUrl(out, customLiveScript(c));
+        for (String s : extraLiveScripts(c)) addUrl(out, s);
+        addUrl(out, DEFAULT_LIVE_SCRIPT);
+        return out;
+    }
+
+    public static List<String> vodScripts(Context c) {
+        List<String> out = new ArrayList<>();
+        addUrl(out, customVodScript(c));
+        for (String s : extraVodScripts(c)) addUrl(out, s);
+        addUrl(out, DEFAULT_VOD_SCRIPT);
+        return out;
+    }
+
+    public static void addLiveScript(Context c, String v) {
+        String s = v == null ? "" : v.trim();
+        if (s.isEmpty() || s.equals(DEFAULT_LIVE_SCRIPT)) return;
+        if (customLiveScript(c).isEmpty()) {
+            setLiveScript(c, s);
+            return;
+        }
+        List<String> list = extraLiveScripts(c);
+        if (!list.contains(s)) {
+            list.add(s);
+            setExtraLiveScripts(c, joinLines(list));
+        }
+    }
+
+    public static void addVodScript(Context c, String v) {
+        String s = v == null ? "" : v.trim();
+        if (s.isEmpty() || s.equals(DEFAULT_VOD_SCRIPT)) return;
+        if (customVodScript(c).isEmpty()) {
+            setVodScript(c, s);
+            return;
+        }
+        List<String> list = extraVodScripts(c);
+        if (!list.contains(s)) {
+            list.add(s);
+            setExtraVodScripts(c, joinLines(list));
+        }
+    }
+
+    public static void removeLiveScript(Context c, String v) {
+        if (v == null) return;
+        if (v.equals(customLiveScript(c))) {
+            sp(c).edit().remove("live_script").apply();
+            return;
+        }
+        List<String> list = extraLiveScripts(c);
+        if (list.remove(v)) setExtraLiveScripts(c, joinLines(list));
+    }
+
+    public static void removeVodScript(Context c, String v) {
+        if (v == null) return;
+        if (v.equals(customVodScript(c))) {
+            sp(c).edit().remove("vod_script").apply();
+            return;
+        }
+        List<String> list = extraVodScripts(c);
+        if (list.remove(v)) setExtraVodScripts(c, joinLines(list));
+    }
+
+    /** 恢复内置源：清空所有用户添加的接口与脚本，只保留内置。 */
+    public static void restoreBuiltin(Context c) {
+        sp(c).edit()
+                .remove("live_url")
+                .remove("vod_url")
+                .remove("live_script")
+                .remove("vod_script")
+                .remove("extra_lives")
+                .remove("extra_vods")
+                .remove("extra_live_scripts")
+                .remove("extra_vod_scripts")
+                .remove("last_vod_line")
+                .remove("last_vod_site")
+                .apply();
     }
 
     public static String lastLiveGroup(Context c) {

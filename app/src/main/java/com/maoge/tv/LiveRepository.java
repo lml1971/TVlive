@@ -47,13 +47,10 @@ public final class LiveRepository {
         }, "live-loader").start();
     }
 
-    /** 内置直播源：内置 tv.txt + 自定义追加。 */
+    /** 内置直播源：内置 tv.txt + 用户添加的直播接口（内置始终保留）。 */
     private static String loadBuiltin(Context app, List<LiveGroup> all) {
         StringBuilder err = new StringBuilder();
-        List<String> urls = new ArrayList<>();
-        urls.add(Prefs.liveUrl(app));
-        urls.addAll(Prefs.extraLives(app));
-        for (String url : urls) {
+        for (String url : Prefs.liveUrls(app)) {
             if (url == null || url.trim().isEmpty()) continue;
             try {
                 String text = Net.getSmart(url.trim());
@@ -72,8 +69,9 @@ public final class LiveRepository {
         List<String> urls = new ArrayList<>();
         String last = Prefs.lastVodLine(app);
         if (last != null && !last.isEmpty()) urls.add(last);
-        String main = Prefs.vodUrl(app);
-        if (main != null && !main.isEmpty() && !urls.contains(main)) urls.add(main);
+        for (String u : Prefs.vodUrls(app)) {
+            if (!urls.contains(u)) urls.add(u);
+        }
         for (String url : urls) {
             try {
                 String text = Net.getSmartQuick(url);
@@ -87,10 +85,20 @@ public final class LiveRepository {
         return err.length() == 0 ? "点播配置里没有可用的直播源" : "配置直播加载失败：" + err;
     }
 
-    /** 设置里填写的 JS / PY 直播脚本，nanoTV 插件优先走宿主，取不到时再按本地服务脚本启动。 */
+    /** 依次尝试用户添加的 JS / PY 脚本，并把结果合并；内置脚本始终参与加载。 */
     private static String loadScript(Context app, List<LiveGroup> all) {
-        String script = Prefs.liveScript(app);
-        if (script == null || script.isEmpty()) return "未配置直播脚本，请到设置里填写";
+        String firstError = null;
+        for (String script : Prefs.liveScripts(app)) {
+            if (script == null || script.trim().isEmpty()) continue;
+            String err = loadOneScript(app, script.trim(), all);
+            if (firstError == null && err != null) firstError = err;
+        }
+        return all.isEmpty()
+                ? (firstError == null ? "未配置直播脚本，请到设置里添加" : firstError)
+                : null;
+    }
+
+    private static String loadOneScript(Context app, String script, List<LiveGroup> all) {
         String firstError = null;
         String code = null;
         try {
