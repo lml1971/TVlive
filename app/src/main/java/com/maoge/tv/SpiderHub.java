@@ -115,49 +115,55 @@ public final class SpiderHub {
     }
 
     /** 某些接口的播放地址需要在点击时二次解析。 */
-    public static String play(VodSite s, String flag, String id) {
-        try {
-            if (s.isDrpy()) return DrpySpider.play(s, flag, id);
-            String json;
-            if (s.isJar() || s.isCsp()) json = JarSpider.player(App.ctx(), s, flag, id);
-            else if (s.isPy()) json = PySpider.player(s, flag, id);
-            else return id;
-            return parsePlayer(json, id);
-        } catch (Exception e) {
-            return id;
-        }
+    public static String play(VodSite s, String flag, String id) throws Exception {
+        if (s.isDrpy()) return DrpySpider.play(s, flag, id);
+        String json;
+        if (s.isJar() || s.isCsp()) json = JarSpider.player(App.ctx(), s, flag, id);
+        else if (s.isPy()) json = PySpider.player(s, flag, id);
+        else return id;
+        return parsePlayer(json, id);
     }
 
-    private static String parsePlayer(String json, String fallback) {
-        if (json == null || json.trim().isEmpty()) return fallback;
-        try {
-            String t = json.trim();
-            if (!t.startsWith("{")) {
-                if (t.startsWith("http")) return t;
-                return fallback;
-            }
-            JSONObject o = new JSONObject(t);
-            String url = JsonUtil.optString(o, "url", "playUrl");
-            if (url.isEmpty()) return fallback;
-            JSONObject header = o.optJSONObject("header");
-            if (header == null) header = o.optJSONObject("headers");
-            if (header != null && header.length() > 0) {
-                StringBuilder sb = new StringBuilder(url).append('|');
-                boolean first = true;
-                Iterator<String> it = header.keys();
-                while (it.hasNext()) {
-                    String k = it.next();
-                    String v = header.optString(k);
-                    if (k == null || k.isEmpty() || v == null) continue;
-                    if (!first) sb.append('&');
-                    sb.append(k).append('=').append(v);
-                    first = false;
-                }
-                return sb.toString();
-            }
-            return url;
-        } catch (Exception e) {
-            return fallback;
+    private static String parsePlayer(String json, String fallback) throws Exception {
+        if (json == null || json.trim().isEmpty()) return directFallback(fallback);
+        String t = json.trim();
+        if (!t.startsWith("{")) {
+            if (t.startsWith("http")) return t;
+            return directFallback(fallback);
         }
+        JSONObject o = new JSONObject(t);
+        String url = JsonUtil.optString(o, "url", "playUrl");
+        // TVBox 允许 url 返回数组，取第一个可播放地址。
+        if (url.startsWith("[")) {
+            String first = new org.json.JSONArray(url).optString(0, "");
+            url = first == null ? "" : first.trim();
+        }
+        if (url.isEmpty()) return directFallback(fallback);
+        JSONObject header = o.optJSONObject("header");
+        if (header == null) header = o.optJSONObject("headers");
+        if (header == null || header.length() == 0) return url;
+
+        StringBuilder sb = new StringBuilder();
+        Iterator<String> it = header.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            String v = header.optString(k);
+            if (k == null || k.isEmpty() || v == null) continue;
+            if (sb.length() > 0) sb.append('&');
+            // Players.parse 会再解码，避免 Cookie 等值里的 &、+、% 被误拆。
+            sb.append(k).append('=').append(java.net.URLEncoder.encode(v, "UTF-8"));
+        }
+        return sb.length() == 0 ? url : url + "|" + sb;
+    }
+
+    private static String directFallback(String id) throws Exception {
+        String url = id == null ? "" : id.trim();
+        String low = url.toLowerCase(java.util.Locale.US);
+        if (low.startsWith("http://") || low.startsWith("https://")
+                || low.startsWith("rtmp://") || low.startsWith("rtsp://")
+                || low.startsWith("magnet:")) {
+            return url;
+        }
+        throw new Exception("脚本未返回有效播放地址");
     }
 }

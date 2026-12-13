@@ -45,9 +45,7 @@ public final class Players {
                     v = URLDecoder.decode(v, "UTF-8");
                 } catch (Exception ignored) {
                 }
-                if (!k.equalsIgnoreCase("User-Agent")) {
-                    p.headers.put(k, v);
-                }
+                p.headers.put(k, v);
             }
         } else {
             p.url = s;
@@ -92,7 +90,17 @@ public final class Players {
     private static ExoPlayer build(Context ctx, Map<String, String> headers,
                                    DefaultLoadControl loadControl) {
         OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(Net.player());
-        http.setUserAgent(Net.UA);
+        String userAgent = Net.UA;
+        if (headers != null) {
+            for (Map.Entry<String, String> header : headers.entrySet()) {
+                if ("User-Agent".equalsIgnoreCase(header.getKey())
+                        && !header.getValue().isEmpty()) {
+                    userAgent = header.getValue();
+                    break;
+                }
+            }
+        }
+        http.setUserAgent(userAgent);
         if (headers != null && !headers.isEmpty()) {
             http.setDefaultRequestProperties(headers);
         }

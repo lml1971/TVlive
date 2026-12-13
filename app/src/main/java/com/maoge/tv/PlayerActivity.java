@@ -593,11 +593,21 @@ public class PlayerActivity extends AppCompatActivity {
             progress.setVisibility(View.VISIBLE);
             errorBox.setVisibility(View.GONE);
             resolver.execute(() -> {
-                String resolved = SpiderHub.play(site, src.name, raw);
-                runOnUiThread(() -> {
-                    if (seq != resolveSeq) return;
-                    startWith(resolved == null || resolved.isEmpty() ? raw : resolved, auto);
-                });
+                try {
+                    String resolved = SpiderHub.play(site, src.name, raw);
+                    runOnUiThread(() -> {
+                        if (seq != resolveSeq) return;
+                        startWith(resolved, auto);
+                    });
+                } catch (Exception e) {
+                    String message = e.getMessage();
+                    final String error = message == null || message.trim().isEmpty()
+                            ? e.getClass().getSimpleName() : message;
+                    runOnUiThread(() -> {
+                        if (seq != resolveSeq) return;
+                        showError("播放地址解析失败：" + error);
+                    });
+                }
             });
         } else {
             startWith(raw, auto);

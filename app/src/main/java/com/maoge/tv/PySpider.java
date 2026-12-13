@@ -8,11 +8,7 @@ import com.chaquo.python.Python;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /** 基于 Chaquopy 的内置 Python 爬虫运行时。 */
@@ -43,13 +39,11 @@ public final class PySpider {
 
     public static String category(VodSite site, String tid, int page) throws Exception {
         return call(site, "categoryContent", tid == null ? "" : tid,
-                String.valueOf(Math.max(1, page)), true, new HashMap<String, String>());
+                String.valueOf(Math.max(1, page)), true, pythonDict());
     }
 
     public static String detail(VodSite site, String id) throws Exception {
-        List<String> ids = new ArrayList<>();
-        ids.add(id == null ? "" : id);
-        return call(site, "detailContent", ids);
+        return call(site, "detailContent", pythonList(id == null ? "" : id));
     }
 
     public static String search(VodSite site, String word) throws Exception {
@@ -57,9 +51,19 @@ public final class PySpider {
     }
 
     public static String player(VodSite site, String flag, String id) throws Exception {
-        List<String> flags = new ArrayList<>();
         return call(site, "playerContent", flag == null ? "" : flag,
-                id == null ? "" : id, flags);
+                id == null ? "" : id, pythonList());
+    }
+
+    /** TVBox 脚本会对参数取下标或调用 dict.get，必须传 Python 原生容器。 */
+    private static PyObject pythonList(String... values) {
+        PyObject list = Python.getInstance().getModule("builtins").callAttr("list");
+        for (String value : values) list.callAttr("append", value);
+        return list;
+    }
+
+    private static PyObject pythonDict() {
+        return Python.getInstance().getModule("builtins").callAttr("dict");
     }
 
     private static String call(VodSite site, String method, Object... args) throws Exception {
@@ -78,7 +82,8 @@ public final class PySpider {
             Object[] all = new Object[args.length + 1];
             all[0] = method;
             for (int i = 0; i < args.length; i++) {
-                all[i + 1] = PyObject.fromJava(args[i]);
+                all[i + 1] = args[i] instanceof PyObject
+                        ? args[i] : PyObject.fromJava(args[i]);
             }
             PyObject res = mod.callAttr("call", all);
             return res == null ? "" : res.toString();
