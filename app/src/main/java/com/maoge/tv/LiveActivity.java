@@ -88,6 +88,25 @@ public class LiveActivity extends AppCompatActivity {
     private long cacheBootAt = 0;
     private long readySince = 0;
 
+    /** 置顶节目单。 */
+    private View epgBar;
+    private TextView tvEpgNow;
+    private TextView tvEpgNext;
+    private String epgNowText = "";
+    private String epgNextText = "";
+    private String lastEpgChannel = "";
+
+    /** 跨直播源回退：换到其它模式后要回到同名节目。 */
+    private String pendingChannelName;
+    private String pendingChannelGroup;
+    private final Set<String> triedModes = new HashSet<>();
+    private long lastModeFallbackAt = 0;
+    /** 脚本直播地址有时效，出图后在后台提前刷新，避免 5-7 分钟后断源。 */
+    private boolean scriptRefreshing = false;
+    private boolean refreshRestart = false;
+    private long lastScriptRefreshAt = 0;
+    private static final long SCRIPT_REFRESH_MS = 210_000L;
+
     private boolean overlayVisible = false;
     private int overlayPane = 0; // 0：分组，1：频道
     private boolean osdNavigation = false;
@@ -119,6 +138,7 @@ public class LiveActivity extends AppCompatActivity {
                 loadSource(false);
             }
             checkStall();
+            updateEpgBar();
             handler.postDelayed(this, 1000);
         }
     };
@@ -142,6 +162,9 @@ public class LiveActivity extends AppCompatActivity {
         tvClock = findViewById(R.id.tvClock);
         tvInput = findViewById(R.id.tvInput);
         inputOsd = findViewById(R.id.inputOsd);
+        epgBar = findViewById(R.id.epgBar);
+        tvEpgNow = findViewById(R.id.tvEpgNow);
+        tvEpgNext = findViewById(R.id.tvEpgNext);
         overlay = findViewById(R.id.overlay);
         tvGroupTitle = findViewById(R.id.tvGroupTitle);
         rvGroups = findViewById(R.id.rvGroups);
@@ -166,10 +189,12 @@ public class LiveActivity extends AppCompatActivity {
         findViewById(R.id.btnRetry).setOnClickListener(v -> retryAll());
         findViewById(R.id.btnMode).setOnClickListener(v -> showModeDialog());
         findViewById(R.id.btnList).setOnClickListener(v -> showOverlay());
+        findViewById(R.id.btnEpg).setOnClickListener(v -> showEpgDialog());
         findViewById(R.id.btnSource).setOnClickListener(v -> switchSource(1));
         findViewById(R.id.btnScreen).setOnClickListener(v -> toggleResize());
         osdButtons = new View[]{findViewById(R.id.btnMode), findViewById(R.id.btnList),
-                findViewById(R.id.btnSource), findViewById(R.id.btnScreen)};
+                findViewById(R.id.btnEpg), findViewById(R.id.btnSource),
+                findViewById(R.id.btnScreen)};
         for (View button : osdButtons) button.setFocusable(true);
 
         GestureDetector detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
@@ -237,6 +262,7 @@ public class LiveActivity extends AppCompatActivity {
             loaded = true;
             groupAdapter.notifyDataSetChanged();
             updateGroupTitle();
+            startEpg();
             int[] found = findChannel(Prefs.lastLiveGroup(this), Prefs.lastLiveChannel(this));
             int gi = found != null ? found[0] : firstNonEmptyGroup();
             int ci = found != null ? found[1] : 0;
@@ -310,9 +336,28 @@ public class LiveActivity extends AppCompatActivity {
             loaded = true;
             groupAdapter.notifyDataSetChanged();
             updateGroupTitle();
+            startEpg();
             if (overlayVisible) {
                 channelAdapter.notifyDataSetChanged();
                 scrollOverlayToCurrent();
+            }
+            // 失败后自动切换了直播源模式：优先回到切换前的同名节目
+            if (pendingChannelName != null) {
+                int[] want = findChannel(pendingChannelGroup, pendingChannelName);
+                if (want == null) want = findChannelByProgram(pendingChannelName);
+                String name = pendingChannelName;
+                pendingChannelName = null;
+                pendingChannelGroup = null;
+                if (want != null) {
+                    failedChannels.clear();
+                    failedUrls.clear();
+                    Channel ch = groups.get(want[0]).channels.get(want[1]);
+                    int si = Math.min(Math.max(0, sourceIndex),
+                            Math.max(0, ch.urls.size() - 1));
+                    playAt(want[0], want[1], si, false);
+                    Util.toast(this, "已切换到" + Prefs.liveModeLabel(currentMode) + "同名节目：" + name);
+                    return;
+                }
             }
             // 缓存已在正常播放时，刷新只更新列表和地址，不重新起播
             if (wasRefreshing && current != null && player != null && player.isPlaying()) {
@@ -398,6 +443,7 @@ public class LiveActivity extends AppCompatActivity {
         if (g.channels.isEmpty()) return;
         if (ci < 0 || ci >= g.channels.size()) ci = 0;
         closeNanoSession();
+        handler.removeCallbacks(scriptRefreshRunnable);
         boolean channelChanged = g.channels.get(ci) != current;
         if (manual || channelChanged) nanoReopenCount = 0;
         groupIndex = gi;
@@ -408,8 +454,10 @@ public class LiveActivity extends AppCompatActivity {
         if (manual) {
             failedChannels.clear();
             failedUrls.clear();
-        } else {
-            failedUrls.clear();
+            triedModes.clear();
+            lastModeFallbackAt = 0;
+            scriptRefreshes = 0;
+            lastScriptRefreshAt = 0;
         }
         if (si < 0 || si >= current.urls.size()) si = 0;
         sourceIndex = si;
@@ -417,6 +465,7 @@ public class LiveActivity extends AppCompatActivity {
         playCurrent();
         saveLast();
         updateOsd();
+        updateEpgBar();
         showOsd();
         if (overlayVisible) {
             channelAdapter.notifyDataSetChanged();
@@ -511,7 +560,10 @@ public class LiveActivity extends AppCompatActivity {
                     errorBox.setVisibility(View.GONE);
                     bufferSince = 0;
                     cacheBoot = false;
-                    if (readySince == 0) readySince = System.currentTimeMillis();
+                    if (readySince == 0) {
+                        readySince = System.currentTimeMillis();
+                        scheduleScriptRefresh();
+                    }
                 } else if (state == Player.STATE_ENDED) {
                     handler.post(() -> {
                         if (token == playToken) onSourceFailed("播放结束");
@@ -539,7 +591,7 @@ public class LiveActivity extends AppCompatActivity {
 
     private void onSourceFailed(String reason) {
         long now = System.currentTimeMillis();
-        if (now - lastFailTime < 450) return;
+        if (now - lastFailTime < 700) return;
         lastFailTime = now;
         if (current == null) return;
 
@@ -553,21 +605,20 @@ public class LiveActivity extends AppCompatActivity {
             return;
         }
 
-        // 稳定播放超过 15 秒后再出问题，重新给同一线路 2 次机会
-        if (readySince > 0 && now - readySince > 15000) {
-            sameSourceRetries = 0;
-            scriptRefreshes = 0;
-        }
+        // 同一地址的重连次数只由“换源/重新起播”重置，避免每次恢复十几秒后
+        // 又清零计数，导致反复重连同一失效地址、永远不换源。
 
         // 只有成功出图后的中断才原地重连；首次连接就失败的地址直接换下一条，
         // 避免缓存刷新后反复重试失效线路，长时间停在“正在重连”。
         if (readySince > 0 && !NanoHost.isNanoUrl(playingRaw) && sameSourceRetries < 2) {
             sameSourceRetries++;
             Util.toast(this, "直播中断，正在重连（" + sameSourceRetries + "/2）…");
-            final Channel target = current;
-            final String raw = playingRaw;
+            final String key = current.key();
+            final int retrySource = sourceIndex;
             handler.postDelayed(() -> {
-                if (current != target || !raw.equals(playingRaw)) return;
+                // 后台刷新可能已经替换了 Channel 对象，按分组+名称判断是否是同一节目
+                if (current == null || !current.key().equals(key)) return;
+                if (sourceIndex != retrySource) return;
                 playCurrent();
             }, 1200);
             return;
@@ -598,14 +649,13 @@ public class LiveActivity extends AppCompatActivity {
             return;
         }
 
-        // 脚本直播的播放地址通常带时效，过期后重连同一地址必然失败，
-        // 重新执行脚本换取新地址再回到当前频道。
-        if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode) && scriptRefreshes < 1) {
+        // 脚本直播的播放地址通常带时效（约 5-7 分钟），过期后重连同一地址必然失败。
+        // 先在后台重新执行脚本换新地址；失败则继续找同节目源。
+        if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode) && scriptRefreshes < 2
+                && now - lastScriptRefreshAt > 45000) {
             scriptRefreshes++;
-            Util.toast(this, "直播地址已失效，正在刷新脚本源…");
-            handler.postDelayed(() -> {
-                if (!isFinishing() && current != null) loadSource(false);
-            }, 600);
+            Util.toast(this, "直播地址失效，正在后台刷新源…");
+            refreshCurrentChannel(true);
             return;
         }
 
@@ -630,6 +680,13 @@ public class LiveActivity extends AppCompatActivity {
         return -1;
     }
 
+    private int firstUntriedUrl(Channel c) {
+        for (int i = 0; i < c.urls.size(); i++) {
+            if (!failedUrls.contains(c.urls.get(i))) return i;
+        }
+        return -1;
+    }
+
     private void onChannelFailed(String reason) {
         if (cacheBoot && readySince == 0) {
             cacheBoot = false;
@@ -638,6 +695,12 @@ public class LiveActivity extends AppCompatActivity {
             return;
         }
         if (current != null) failedChannels.add(current.key());
+
+        // 1) 优先在其他分组里找同名节目，保持“看同一个台”而不是乱跳台
+        if (trySameProgram()) return;
+        // 2) 当前直播源整体失效时，切到另一种直播源继续找同名节目
+        if (tryModeFallback()) return;
+
         int total = totalChannels();
         if (total == 0) {
             showError("没有可用频道");
@@ -683,6 +746,245 @@ public class LiveActivity extends AppCompatActivity {
         return null;
     }
 
+    /** 在其他分组里找同名节目（CCTV 编号归一），实现自动换源不换台。 */
+    private boolean trySameProgram() {
+        if (current == null) return false;
+        String want = Epg.canon(current.name);
+        if (want.isEmpty()) return false;
+        for (int gi = 0; gi < groups.size(); gi++) {
+            LiveGroup g = groups.get(gi);
+            for (int ci = 0; ci < g.channels.size(); ci++) {
+                Channel c = g.channels.get(ci);
+                if (c == current || failedChannels.contains(c.key())) continue;
+                if (!want.equals(Epg.canon(c.name))) continue;
+                int si = firstUntriedUrl(c);
+                if (si < 0) continue;
+                Util.toast(this, "同节目换源：" + c.name + " · " + g.name);
+                playAt(gi, ci, si, false);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 当前直播源整体不可用时，切到另一种直播源继续找同名节目。 */
+    private boolean tryModeFallback() {
+        if (current == null) return false;
+        long now = System.currentTimeMillis();
+        if (now - lastModeFallbackAt < 120_000) return false;
+        String[] order;
+        if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode)) {
+            order = new String[]{Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG};
+        } else if (Prefs.LIVE_MODE_BUILTIN.equals(currentMode)) {
+            order = new String[]{Prefs.LIVE_MODE_CONFIG, Prefs.LIVE_MODE_SCRIPT};
+        } else {
+            order = new String[]{Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
+        }
+        for (String mode : order) {
+            if (triedModes.contains(mode)) continue;
+            triedModes.add(mode);
+            lastModeFallbackAt = now;
+            pendingChannelName = current.name;
+            pendingChannelGroup = current.group;
+            currentMode = mode;
+            Prefs.setLiveMode(this, mode);
+            failedChannels.clear();
+            failedUrls.clear();
+            sameSourceRetries = 0;
+            scriptRefreshes = 0;
+            handler.removeCallbacks(scriptRefreshRunnable);
+            Util.toast(this, "当前源无同节目，自动切换" + Prefs.liveModeLabel(mode) + "…");
+            loadSource(false);
+            return true;
+        }
+        return false;
+    }
+
+    /** 后台刷新当前直播源列表；restart=true 时用新地址重新起播当前节目。 */
+    private void refreshCurrentChannel(final boolean restart) {
+        if (current == null) return;
+        if (scriptRefreshing) {
+            // 后台预刷新进行中又断流了：等它完成后直接用新地址重新起播
+            if (restart) refreshRestart = true;
+            return;
+        }
+        scriptRefreshing = true;
+        refreshRestart = restart;
+        lastScriptRefreshAt = System.currentTimeMillis();
+        final String key = current.key();
+        final int wantSource = sourceIndex;
+        LiveRepository.load(this, currentMode, (result, error) -> runOnUiThread(() -> {
+            scriptRefreshing = false;
+            boolean doRestart = restart || refreshRestart;
+            refreshRestart = false;
+            if (result == null || result.isEmpty() || current == null
+                    || !key.equals(current.key())) {
+                failoverAfterRefresh();
+                return;
+            }
+            int[] found = findChannelByKey(result, key);
+            if (found == null) {
+                failoverAfterRefresh();
+                return;
+            }
+            applyRefreshedGroups(result, found, wantSource);
+            if (doRestart) {
+                failedUrls.clear();
+                sameSourceRetries = 0;
+                scriptRefreshes = 0;
+                readySince = 0;
+                playCurrent();
+            } else {
+                scheduleScriptRefresh();
+            }
+        }));
+    }
+
+    private void applyRefreshedGroups(List<LiveGroup> result, int[] found, int wantSource) {
+        LiveCache.saveText(this, LiveCache.toText(result));
+        groups.clear();
+        groups.addAll(result);
+        groupIndex = found[0];
+        channelIndex = found[1];
+        current = groups.get(groupIndex).channels.get(channelIndex);
+        sourceIndex = Math.min(Math.max(0, wantSource),
+                Math.max(0, current.urls.size() - 1));
+        updateOsd();
+        updateEpgBar();
+        saveLast();
+        if (overlayVisible) {
+            channelAdapter.notifyDataSetChanged();
+            scrollOverlayToCurrent();
+        }
+    }
+
+    private void failoverAfterRefresh() {
+        if (current == null) return;
+        if (trySameProgram()) return;
+        if (tryModeFallback()) return;
+        onChannelFailed("刷新直播源失败");
+    }
+
+    private void scheduleScriptRefresh() {
+        handler.removeCallbacks(scriptRefreshRunnable);
+        if (!Prefs.LIVE_MODE_SCRIPT.equals(currentMode)) return;
+        if (player == null) return;
+        handler.postDelayed(scriptRefreshRunnable, SCRIPT_REFRESH_MS);
+    }
+
+    /** 直播地址通常 5-7 分钟过期，出图约 3.5 分钟后静默换一批新地址。 */
+    private final Runnable scriptRefreshRunnable = () -> {
+        if (current == null || player == null || !player.isPlaying()) return;
+        if (!Prefs.LIVE_MODE_SCRIPT.equals(currentMode)) return;
+        if (System.currentTimeMillis() - lastScriptRefreshAt < 60_000) {
+            scheduleScriptRefresh();
+            return;
+        }
+        refreshCurrentChannel(false);
+    };
+
+    private int[] findChannelByKey(List<LiveGroup> list, String key) {
+        if (key == null) return null;
+        for (int gi = 0; gi < list.size(); gi++) {
+            LiveGroup g = list.get(gi);
+            for (int ci = 0; ci < g.channels.size(); ci++) {
+                if (g.channels.get(ci).key().equals(key)) return new int[]{gi, ci};
+            }
+        }
+        return null;
+    }
+
+    private int[] findChannelByProgram(String name) {
+        String want = Epg.canon(name);
+        if (want.isEmpty()) return null;
+        for (int gi = 0; gi < groups.size(); gi++) {
+            LiveGroup g = groups.get(gi);
+            for (int ci = 0; ci < g.channels.size(); ci++) {
+                if (want.equals(Epg.canon(g.channels.get(ci).name))) return new int[]{gi, ci};
+            }
+        }
+        return null;
+    }
+
+    // ---- 节目单 ----
+
+    private void startEpg() {
+        if (groups.isEmpty()) return;
+        List<String> names = new ArrayList<>();
+        for (LiveGroup g : groups) {
+            for (Channel c : g.channels) names.add(c.name);
+        }
+        if (names.isEmpty()) return;
+        Epg.preload(this, names, () -> runOnUiThread(() -> {
+            lastEpgChannel = "";
+            updateEpgBar();
+        }));
+    }
+
+    private void updateEpgBar() {
+        if (epgBar == null || tvEpgNow == null || current == null || groups.isEmpty()) {
+            if (epgBar != null && current == null) epgBar.setVisibility(View.GONE);
+            return;
+        }
+        if (errorBox != null && errorBox.getVisibility() == View.VISIBLE) {
+            epgBar.setVisibility(View.GONE);
+            return;
+        }
+        String name = current.name;
+        if (!name.equals(lastEpgChannel)) {
+            lastEpgChannel = name;
+            epgNowText = "";
+            epgNextText = "";
+        }
+        Epg.Program now = Epg.now(name);
+        Epg.Program next = Epg.next(name);
+        String n = now == null ? "" : "正在播出  " + now.title + "  "
+                + Epg.hm(now.start) + "-" + Epg.hm(now.stop);
+        String x = next == null ? "" : "接下来  " + Epg.hm(next.start) + "  " + next.title;
+        if (n.isEmpty() && !Epg.ready() && !Epg.attempted()) n = "节目单加载中…";
+        if (!n.equals(epgNowText)) {
+            epgNowText = n;
+            tvEpgNow.setText(n);
+        }
+        if (!x.equals(epgNextText)) {
+            epgNextText = x;
+            tvEpgNext.setText(x);
+        }
+        epgBar.setVisibility(n.isEmpty() && x.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void showEpgDialog() {
+        if (current == null) return;
+        List<Epg.Program> list = Epg.day(current.name);
+        if (list.isEmpty()) {
+            Util.toast(this, "暂无节目单，正在后台更新…");
+            startEpg();
+            return;
+        }
+        long now = System.currentTimeMillis();
+        String[] items = new String[list.size()];
+        int currentPos = -1;
+        for (int i = 0; i < list.size(); i++) {
+            Epg.Program p = list.get(i);
+            boolean live = p.start <= now && now < p.stop;
+            items[i] = (live ? "▶ " : "   ") + Epg.hm(p.start) + "-" + Epg.hm(p.stop)
+                    + "  " + p.title;
+            if (live) currentPos = i;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(current.name + " · 节目单")
+                .setItems(items, null)
+                .setNegativeButton("关闭", null)
+                .create();
+        dialog.show();
+        if (currentPos >= 0 && dialog.getListView() != null) {
+            try {
+                dialog.getListView().setSelection(currentPos);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     private void switchChannel(int delta) {
         if (groups.isEmpty()) return;
         long now = System.currentTimeMillis();
@@ -706,6 +1008,9 @@ public class LiveActivity extends AppCompatActivity {
         sameSourceRetries = 0;
         scriptRefreshes = 0;
         readySince = 0;
+        triedModes.clear();
+        lastModeFallbackAt = 0;
+        handler.removeCallbacks(scriptRefreshRunnable);
         sourceIndex = (sourceIndex + delta) % current.urls.size();
         if (sourceIndex < 0) sourceIndex += current.urls.size();
         updateOsd();
@@ -735,7 +1040,7 @@ public class LiveActivity extends AppCompatActivity {
         long now = System.currentTimeMillis();
         if (state == Player.STATE_BUFFERING) {
             if (bufferSince == 0) bufferSince = now;
-            else if (now - bufferSince > 12000) {
+            else if (now - bufferSince > 20000) {
                 bufferSince = 0;
                 onSourceFailed("缓冲超时");
             }
@@ -745,7 +1050,7 @@ public class LiveActivity extends AppCompatActivity {
                 long pos = player.getCurrentPosition();
                 if (pos == lastPosition) {
                     stallTicks++;
-                    if (stallTicks >= 15) {
+                    if (stallTicks >= 20) {
                         stallTicks = 0;
                         onSourceFailed("播放卡住");
                     }
@@ -1184,6 +1489,7 @@ public class LiveActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         if (current != null && player == null && loaded) {
+            readySince = 0;
             playCurrent();
         }
     }
