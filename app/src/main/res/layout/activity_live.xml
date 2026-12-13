@@ -78,13 +78,17 @@
         android:focusable="false"
         android:visibility="gone">
 
-        <com.maoge.tv.OutlineTextView
+        <TextView
             android:id="@+id/tvMarquee"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
+            android:shadowColor="#000000"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:shadowRadius="2"
             android:singleLine="true"
-            android:textColor="#FFFFFF"
+            android:textColor="#33FF66"
             android:textSize="14sp"
             android:textStyle="bold" />
     </FrameLayout>
@@ -334,14 +338,18 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <com.maoge.tv.OutlineTextView
+    <TextView
         android:id="@+id/tvSpeed"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|start"
-        android:layout_marginLeft="22dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginRight="22dp"
         android:layout_marginBottom="14dp"
-        android:textColor="#B8E8C8"
+        android:shadowColor="#000000"
+        android:shadowDx="1"
+        android:shadowDy="1"
+        android:shadowRadius="2"
+        android:textColor="#E6F1FF"
         android:textSize="12sp" />
 
     <FrameLayout

@@ -27,7 +27,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -74,24 +73,9 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** 点播播放页状态层：跑马灯、日期时间、网速。 */
     private Hud hud;
-    private TextView tvWatchTime;
-    private long watchStart;
-    private long nextWatchReminder = 30 * 60 * 1000L;
-    private final Runnable watchTick = new Runnable() {
+    private final Runnable hudTick = new Runnable() {
         @Override
         public void run() {
-            long elapsed = System.currentTimeMillis() - watchStart;
-            if (tvWatchTime != null) {
-                long sec = elapsed / 1000;
-                tvWatchTime.setText(String.format(Locale.US, "已观看 %02d:%02d:%02d",
-                        sec / 3600, (sec % 3600) / 60, sec % 60));
-            }
-            if (elapsed >= nextWatchReminder) {
-                long minutes = nextWatchReminder / 60000L;
-                Util.toast(PlayerActivity.this, "已连续观看 " + minutes
-                        + " 分钟，注意休息，及时结束观影");
-                nextWatchReminder += 30 * 60 * 1000L;
-            }
             if (hud != null) hud.tick();
             ui.postDelayed(this, 1000);
         }
@@ -153,8 +137,6 @@ public class PlayerActivity extends AppCompatActivity {
         setContentView(R.layout.activity_player);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hud = new Hud(this);
-        tvWatchTime = findViewById(R.id.tvWatchTime);
-        watchStart = System.currentTimeMillis();
 
         detail = VodSession.detail;
         sourceIndex = VodSession.sourceIndex;
@@ -954,21 +936,21 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         if (hud != null) hud.start();
-        ui.removeCallbacks(watchTick);
-        ui.post(watchTick);
+        ui.removeCallbacks(hudTick);
+        ui.post(hudTick);
     }
 
     @Override
     protected void onStop() {
         super.onStop();
-        ui.removeCallbacks(watchTick);
+        ui.removeCallbacks(hudTick);
         if (hud != null) hud.stop();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        ui.removeCallbacks(watchTick);
+        ui.removeCallbacks(hudTick);
         if (hud != null) hud.stop();
         resolveSeq++;
         autoSeq++;
