@@ -47,6 +47,16 @@ public final class Prefs {
         sp(c).edit().putString("vod_url", v).apply();
     }
 
+    /** 用户直接导入的 TVBox Python 点播脚本；为空时不额外添加脚本线路。 */
+    public static String vodScript(Context c) {
+        String v = sp(c).getString("vod_script", "");
+        return v == null ? "" : v.trim();
+    }
+
+    public static void setVodScript(Context c, String v) {
+        sp(c).edit().putString("vod_script", v == null ? "" : v.trim()).apply();
+    }
+
     public static String customLiveUrl(Context c) {
         String v = sp(c).getString("live_url", "");
         return v == null ? "" : v.trim();

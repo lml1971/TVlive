@@ -16,10 +16,12 @@ public class SettingsActivity extends AppCompatActivity {
     private static final int REQ_LOCAL_LIVE = 1001;
     private static final int REQ_LOCAL_SCRIPT = 1002;
     private static final int REQ_LOCAL_VOD = 1003;
+    private static final int REQ_LOCAL_VOD_SCRIPT = 1004;
 
     private EditText etLive;
     private EditText etLiveScript;
     private EditText etVod;
+    private EditText etVodScript;
     private EditText etExtraLive;
     private EditText etExtraVod;
 
@@ -31,6 +33,7 @@ public class SettingsActivity extends AppCompatActivity {
         etLive = findViewById(R.id.etLive);
         etLiveScript = findViewById(R.id.etLiveScript);
         etVod = findViewById(R.id.etVod);
+        etVodScript = findViewById(R.id.etVodScript);
         etExtraLive = findViewById(R.id.etExtraLive);
         etExtraVod = findViewById(R.id.etExtraVod);
 
@@ -45,6 +48,8 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.btnQrLiveScript).setOnClickListener(v ->
                 scan(etLiveScript, "扫码填写直播脚本", "填写 .js 或 .py 的 http 地址"));
         findViewById(R.id.btnQrVod).setOnClickListener(v -> scan(etVod, "扫码填写点播接口", "填写完整 http 地址"));
+        findViewById(R.id.btnQrVodScript).setOnClickListener(v ->
+                scan(etVodScript, "扫码填写点播脚本", "填写 TVBox Python .py 脚本地址"));
         findViewById(R.id.btnQrExtraLive).setOnClickListener(v ->
                 scan(etExtraLive, "扫码填写扩展直播源", "每行一个地址，发送后覆盖本框内容"));
         findViewById(R.id.btnQrExtraVod).setOnClickListener(v ->
@@ -52,10 +57,12 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.btnLocalLive).setOnClickListener(v -> pickLocal(REQ_LOCAL_LIVE));
         findViewById(R.id.btnLocalLiveScript).setOnClickListener(v -> pickLocal(REQ_LOCAL_SCRIPT));
         findViewById(R.id.btnLocalVod).setOnClickListener(v -> pickLocal(REQ_LOCAL_VOD));
+        findViewById(R.id.btnLocalVodScript).setOnClickListener(v -> pickLocal(REQ_LOCAL_VOD_SCRIPT));
         def.setOnClickListener(v -> {
             etLive.setText("");
             etLiveScript.setText("");
             etVod.setText("");
+            etVodScript.setText("");
             etExtraLive.setText("");
             etExtraVod.setText("");
             Util.toast(this, "已恢复内置源，点保存后生效");
@@ -75,6 +82,7 @@ public class SettingsActivity extends AppCompatActivity {
         etLive.setText(Prefs.customLiveUrl(this));
         etLiveScript.setText(Prefs.customLiveScript(this));
         etVod.setText(Prefs.customVodUrl(this));
+        etVodScript.setText(Prefs.vodScript(this));
         etExtraLive.setText(join(Prefs.extraLives(this)));
         etExtraVod.setText(join(Prefs.extraVods(this)));
     }
@@ -92,6 +100,7 @@ public class SettingsActivity extends AppCompatActivity {
         String live = etLive.getText().toString().trim();
         String liveScript = etLiveScript.getText().toString().trim();
         String vod = etVod.getText().toString().trim();
+        String vodScript = etVodScript.getText().toString().trim();
         if (!live.isEmpty() && !live.startsWith("http") && !LocalConfig.isLocal(live)) {
             Util.toast(this, "直播源需要以 http 开头，或点「本地」选择文件，或留空使用内置源");
             return;
@@ -108,12 +117,23 @@ public class SettingsActivity extends AppCompatActivity {
                 return;
             }
         }
+        if (!vodScript.isEmpty()) {
+            String low = vodScript.toLowerCase();
+            boolean src = low.startsWith("http://") || low.startsWith("https://")
+                    || LocalConfig.isLocal(low);
+            if (!src || !low.matches(".*\\.py([?#].*)?")) {
+                Util.toast(this, "点播脚本需要是 TVBox Python .py 的 http 地址或本地文件");
+                return;
+            }
+        }
         Prefs.setLiveUrl(this, live);
         Prefs.setLiveScript(this, liveScript);
         Prefs.setVodUrl(this, vod);
+        Prefs.setVodScript(this, vodScript);
         Prefs.setExtraLives(this, etExtraLive.getText().toString());
         Prefs.setExtraVods(this, etExtraVod.getText().toString());
         VodCatalog.clear(this);
+        PySpider.clear();
         Util.toast(this, "已保存，下次进入生效");
         finish();
     }
@@ -160,6 +180,11 @@ public class SettingsActivity extends AppCompatActivity {
                 slot = "vod";
                 tip = "点播接口支持 .json/.txt 文件";
                 break;
+            case REQ_LOCAL_VOD_SCRIPT:
+                target = etVodScript;
+                slot = "vod_script";
+                tip = "点播脚本支持 TVBox Python .py 文件";
+                break;
             default:
                 return;
         }
@@ -170,6 +195,8 @@ public class SettingsActivity extends AppCompatActivity {
         boolean ok;
         if (requestCode == REQ_LOCAL_SCRIPT) {
             ok = name.endsWith(".js") || name.endsWith(".py");
+        } else if (requestCode == REQ_LOCAL_VOD_SCRIPT) {
+            ok = name.endsWith(".py");
         } else if (requestCode == REQ_LOCAL_VOD) {
             ok = name.endsWith(".json") || name.endsWith(".txt") || unknownName;
         } else {

@@ -31,6 +31,7 @@ android {
             pip {
                 install "requests"
                 install "beautifulsoup4"
+                install "pycryptodome"
             }
         }
     }
