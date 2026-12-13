@@ -1170,7 +1170,6 @@ public class LiveActivity extends AppCompatActivity {
     private void showOsd() {
         topOsd.setVisibility(View.VISIBLE);
         bottomOsd.setVisibility(View.VISIBLE);
-        if (hud != null) hud.setSpeedVisible(false);
         updateEpgBar();
         handler.removeCallbacks(hideOsd);
         handler.postDelayed(hideOsd, 6000);
@@ -1181,7 +1180,6 @@ public class LiveActivity extends AppCompatActivity {
             topOsd.setVisibility(View.GONE);
             bottomOsd.setVisibility(View.GONE);
             if (epgBar != null) epgBar.setVisibility(View.GONE);
-            if (hud != null) hud.setSpeedVisible(true);
         }
     };
 
@@ -1190,7 +1188,6 @@ public class LiveActivity extends AppCompatActivity {
             topOsd.setVisibility(View.GONE);
             bottomOsd.setVisibility(View.GONE);
             if (epgBar != null) epgBar.setVisibility(View.GONE);
-            if (hud != null) hud.setSpeedVisible(true);
         }
     }
 
@@ -1513,7 +1510,6 @@ public class LiveActivity extends AppCompatActivity {
             playCurrent();
         }
         if (hud != null) {
-            hud.setSpeedVisible(topOsd == null || topOsd.getVisibility() != View.VISIBLE);
             hud.start();
         }
     }
