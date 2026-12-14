@@ -30,6 +30,7 @@
     <string name="live_script_hint">支持 JS/PY：添加后优先尝试，失败自动回退内置脚本；内置脚本始终保留</string>
     <string name="vod_memory_hint">已按线路缓存源列表：开机直接读取，只有切换线路或点刷新时才重新扫描</string>
     <string name="save">保存</string>
+    <string name="source_name_hint">给这个接口起个名（可选，留空显示 脚本1/内置1/配置1…）</string>
     <string name="restore_builtin">恢复内置源</string>
     <string name="clear_cache">清空缓存</string>
     <string name="custom_list_title">已添加接口（可单独删除，内置源不在列表）</string>
