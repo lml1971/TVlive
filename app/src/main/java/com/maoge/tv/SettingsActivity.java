@@ -34,6 +34,12 @@ public class SettingsActivity extends AppCompatActivity {
     private static final int REQ_LOCAL_VOD = 1003;
     private static final int REQ_LOCAL_VOD_SCRIPT = 1004;
 
+    // 扫码录入的接口类别
+    private static final String SOURCE_LIVE = "live";
+    private static final String SOURCE_LIVE_SCRIPT = "live_script";
+    private static final String SOURCE_VOD = "vod";
+    private static final String SOURCE_VOD_SCRIPT = "vod_script";
+
     private EditText etLive;
     private EditText etLiveScript;
     private EditText etVod;
@@ -72,12 +78,14 @@ public class SettingsActivity extends AppCompatActivity {
         Button clear = findViewById(R.id.btnClear);
 
         save.setOnClickListener(v -> saveAndAdd());
-        findViewById(R.id.btnQrLive).setOnClickListener(v -> scan(etLive, "扫码填写直播源", "填写完整 http 地址"));
+        findViewById(R.id.btnQrLive).setOnClickListener(v ->
+                scanSource(SOURCE_LIVE, "手机添加直播接口", "填写 m3u/m3u8/txt/json 等完整直播源地址"));
         findViewById(R.id.btnQrLiveScript).setOnClickListener(v ->
-                scan(etLiveScript, "扫码填写直播脚本", "填写 .js 或 .py 的 http 地址"));
-        findViewById(R.id.btnQrVod).setOnClickListener(v -> scan(etVod, "扫码填写点播接口", "填写完整 http 地址"));
+                scanSource(SOURCE_LIVE_SCRIPT, "手机添加直播脚本", "填写 .js 或 .py 的 http 地址"));
+        findViewById(R.id.btnQrVod).setOnClickListener(v ->
+                scanSource(SOURCE_VOD, "手机添加点播接口", "填写完整 http 地址"));
         findViewById(R.id.btnQrVodScript).setOnClickListener(v ->
-                scan(etVodScript, "扫码填写点播脚本", "填写 TVBox Python .py 脚本地址"));
+                scanSource(SOURCE_VOD_SCRIPT, "手机添加点播脚本", "填写 TVBox Python .py 脚本地址"));
         findViewById(R.id.btnLocalLive).setOnClickListener(v -> pickLocal(REQ_LOCAL_LIVE));
         findViewById(R.id.btnLocalLiveScript).setOnClickListener(v -> pickLocal(REQ_LOCAL_SCRIPT));
         findViewById(R.id.btnLocalVod).setOnClickListener(v -> pickLocal(REQ_LOCAL_VOD));
@@ -533,13 +541,84 @@ public class SettingsActivity extends AppCompatActivity {
         }, "local-config").start();
     }
 
-    private void scan(EditText target, String title, String hint) {
-        PhoneInput.show(this, title, hint, target.getText().toString(), text -> {
-            if (text == null || text.isEmpty()) return;
-            target.setText(text);
-            target.setSelection(target.getText().length());
-            Util.toast(this, "已填入，点「保存」后追加");
+    /**
+     * 手机扫码录入接口：手机上可同时填名称与地址，每次提交都会“新增”一个独立接口，
+     * 不会覆盖之前添加的接口（可以连续提交多个）。
+     */
+    private void scanSource(final String kind, String title, String hint) {
+        PhoneInput.showNamed(this, title, hint, (name, text) -> {
+            if (text == null || text.trim().isEmpty()) return;
+            addSourceFromPhone(kind, text.trim(), name == null ? "" : name.trim());
         });
+    }
+
+    private void addSourceFromPhone(String kind, String url, String name) {
+        if (!validSource(kind, url)) return;
+        boolean builtin;
+        switch (kind) {
+            case SOURCE_LIVE:
+                builtin = url.equals(Prefs.DEFAULT_LIVE);
+                break;
+            case SOURCE_LIVE_SCRIPT:
+                builtin = url.equals(Prefs.DEFAULT_LIVE_SCRIPT);
+                break;
+            case SOURCE_VOD:
+                builtin = url.equals(Prefs.DEFAULT_VOD);
+                break;
+            default:
+                builtin = url.equals(Prefs.DEFAULT_VOD_SCRIPT);
+                break;
+        }
+        if (builtin) {
+            Util.toast(this, "该地址已经是内置接口，无需重复添加");
+            return;
+        }
+        switch (kind) {
+            case SOURCE_LIVE:
+                Prefs.addLiveUrl(this, url);
+                break;
+            case SOURCE_LIVE_SCRIPT:
+                Prefs.addLiveScript(this, url);
+                break;
+            case SOURCE_VOD:
+                Prefs.addVodUrl(this, url);
+                break;
+            default:
+                Prefs.addVodScript(this, url);
+                break;
+        }
+        Prefs.setSourceName(this, url, name);
+        invalidateSources();
+        buildCustomList();
+        Util.toast(this, "已添加接口：" + (name.isEmpty() ? url : name) + "，返回直播/点播后生效");
+    }
+
+    /** 与「保存」按钮一致的地址校验。 */
+    private boolean validSource(String kind, String url) {
+        String low = url.toLowerCase();
+        boolean local = LocalConfig.isLocal(low);
+        if (SOURCE_LIVE.equals(kind) || SOURCE_VOD.equals(kind)) {
+            if (!low.startsWith("http") && !local) {
+                Util.toast(this, SOURCE_LIVE.equals(kind)
+                        ? "直播源需要以 http 开头" : "点播聚合地址需要以 http 开头");
+                return false;
+            }
+            return true;
+        }
+        if (SOURCE_LIVE_SCRIPT.equals(kind)) {
+            boolean src = low.startsWith("http") || local;
+            if (!src || !(low.contains(".js") || low.contains(".py"))) {
+                Util.toast(this, "直播脚本需要是 .js 或 .py 的 http 地址");
+                return false;
+            }
+            return true;
+        }
+        boolean src = low.startsWith("http://") || low.startsWith("https://") || local;
+        if (!src || !low.matches(".*\\.py([?#].*)?")) {
+            Util.toast(this, "点播脚本需要是 TVBox Python .py 的 http 地址");
+            return false;
+        }
+        return true;
     }
 
     public void onBackClick(View v) {
