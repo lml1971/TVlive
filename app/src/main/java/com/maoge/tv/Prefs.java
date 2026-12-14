@@ -265,6 +265,9 @@ public final class Prefs {
                 .remove("extra_vods")
                 .remove("extra_live_scripts")
                 .remove("extra_vod_scripts")
+                .remove("live_source_builtin")
+                .remove("live_source_config")
+                .remove("live_source_script")
                 .remove("last_vod_line")
                 .remove("last_vod_site")
                 .apply();
@@ -331,6 +334,15 @@ public final class Prefs {
 
     public static void setLiveMode(Context c, String v) {
         sp(c).edit().putString("live_mode", v == null ? LIVE_MODE_SCRIPT : v).apply();
+    }
+
+    /** 每种直播分类各自记住选中的接口序号。 */
+    public static int liveSourceIndex(Context c, String mode) {
+        return Math.max(0, sp(c).getInt("live_source_" + mode, 0));
+    }
+
+    public static void setLiveSourceIndex(Context c, String mode, int index) {
+        sp(c).edit().putInt("live_source_" + mode, Math.max(0, index)).apply();
     }
 
     public static String liveModeLabel(String mode) {
