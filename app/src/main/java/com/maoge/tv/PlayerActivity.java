@@ -198,10 +198,33 @@ public class PlayerActivity extends AppCompatActivity {
         if (episodeIndex < 0 || episodeIndex >= src.episodes.size()) episodeIndex = 0;
         playCurrent();
         ui.post(skipOutroCheck);
-        // 从历史记录进入时恢复上次播放进度
+        // 从历史记录进入时恢复上次播放进度；否则主动到历史里找本剧当前集的进度
         resumePos = getIntent().getLongExtra("position", 0);
+        if (resumePos <= 0) resumePos = historyPosition();
+        if (resumePos > 0) Util.toast(this, "已续播到上次进度");
         findViewById(R.id.btnPlayPause).requestFocus();
         showControls();
+    }
+
+    /** 优先使用历史记录中本剧当前集的播放进度；没有记录或不足 10 秒则从头播。 */
+    private long historyPosition() {
+        try {
+            VodSite s = detail.site != null ? detail.site : VodSession.site;
+            String title = detail.name == null ? "" : detail.name.trim();
+            if (title.isEmpty() && VodSession.item != null && VodSession.item.name != null) {
+                title = VodSession.item.name.trim();
+            }
+            if (title.isEmpty()) return 0;
+            String key = (s == null ? "" : s.key) + "|" + title;
+            for (VodHistory.Entry e : VodHistory.all(this)) {
+                if (e == null || !key.equals(e.key)) continue;
+                // 历史只记到别的集，不续播
+                if (e.episodeIndex != episodeIndex) return 0;
+                return e.position > 10000 ? e.position : 0;
+            }
+        } catch (Exception ignored) {
+        }
+        return 0;
     }
 
     private void showControls() {

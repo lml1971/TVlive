@@ -137,7 +137,7 @@
     <FrameLayout
         android:id="@+id/marqueeBar"
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="46dp"
         android:layout_gravity="top"
         android:background="@android:color/transparent"
         android:clipChildren="true"
@@ -156,7 +156,7 @@
             android:shadowRadius="2"
             android:singleLine="true"
             android:textColor="#33FF66"
-            android:textSize="14sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
     </FrameLayout>
 
