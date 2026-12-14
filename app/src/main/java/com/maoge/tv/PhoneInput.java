@@ -45,10 +45,25 @@ public final class PhoneInput {
         void onText(String text);
     }
 
+    /** 带名称的一次提交：name 可为空，text 为地址/内容。 */
+    public interface OnInput {
+        void onSubmit(String name, String text);
+    }
+
     private PhoneInput() {
     }
 
     public static void show(Activity activity, String title, String hint, String initial, OnText onText) {
+        show(activity, title, hint, false, (name, text) -> onText.onText(text));
+    }
+
+    /** 接口录入用：手机页同时提供“名称”和“地址”，提交后直接追加一个独立接口。 */
+    public static void showNamed(Activity activity, String title, String hint, OnInput onInput) {
+        show(activity, title, hint, true, onInput);
+    }
+
+    private static void show(Activity activity, String title, String hint,
+                             boolean needName, OnInput onInput) {
         if (activity == null || activity.isFinishing()) return;
         String ip = lanIp();
         if (ip == null) {
@@ -56,11 +71,11 @@ public final class PhoneInput {
             return;
         }
         final String token = UUID.randomUUID().toString().replace("-", "");
-        final InputServer server = new InputServer(token);
+        final InputServer server = new InputServer(token, needName);
         try {
-            server.start(text -> activity.runOnUiThread(() -> {
-                onText.onText(text);
-                Util.toast(activity, "已收到手机输入");
+            server.start((name, text) -> activity.runOnUiThread(() -> {
+                onInput.onSubmit(name, text);
+                Util.toast(activity, needName ? "已收到手机提交的接口" : "已收到手机输入");
             }));
         } catch (IOException e) {
             Util.toast(activity, "启动手机输入服务失败：" + e.getMessage());
@@ -94,6 +109,8 @@ public final class PhoneInput {
         TextView tip = new TextView(activity);
         tip.setText((hint == null || hint.isEmpty()
                 ? "用手机相机/浏览器扫码打开，同一 Wi-Fi 下输入后自动回填" : hint)
+                + (needName ? "\n手机页可同时填写接口名称；每提交一次新增一个独立接口"
+                : "")
                 + "\n若手机打不开页面，请确认手机与电视连同一个 Wi-Fi；也可直接在电视输入框填写");
         tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tip.setGravity(Gravity.CENTER);
@@ -144,14 +161,16 @@ public final class PhoneInput {
 
     private static final class InputServer {
         private final String token;
+        private final boolean needName;
         private ServerSocket socket;
         private volatile boolean closed;
 
-        InputServer(String token) {
+        InputServer(String token, boolean needName) {
             this.token = token;
+            this.needName = needName;
         }
 
-        void start(OnText cb) throws IOException {
+        void start(OnInput cb) throws IOException {
             socket = new ServerSocket(0);
             Thread t = new Thread(() -> {
                 while (!closed) {
@@ -186,7 +205,7 @@ public final class PhoneInput {
             }
         }
 
-        private void handle(Socket s, OnText cb) throws IOException {
+        private void handle(Socket s, OnInput cb) throws IOException {
             BufferedReader reader = new BufferedReader(new InputStreamReader(
                     s.getInputStream(), StandardCharsets.ISO_8859_1), 4096);
             String line = reader.readLine();
@@ -210,20 +229,33 @@ public final class PhoneInput {
                 if (text == null) text = "";
                 text = text.trim();
                 if (text.length() > MAX_TEXT) text = text.substring(0, MAX_TEXT);
-                cb.onText(text);
+                String name = needName ? param(path, "n") : null;
+                name = name == null ? "" : name.trim();
+                if (name.length() > MAX_TEXT) name = name.substring(0, MAX_TEXT);
+                cb.onSubmit(name, text);
+                String ok = needName && !name.isEmpty()
+                        ? "<p class=\"ok\">已添加：<b>" + escape(name) + "</b><br>"
+                        + escape(text) + "</p>"
+                        : "<p class=\"ok\">已发送：" + escape(text) + "</p>";
                 write(s, 200, page("已发送到电视",
-                        "<p class=\"ok\">已发送：" + escape(text) + "</p>"
-                                + "<p><a href=\"" + base + "/\">继续输入</a></p>"));
+                        ok + "<p><a href=\"" + base + "/\">继续添加下一个</a></p>"));
             } else {
-                write(s, 200, page("手机输入", form(base)));
+                write(s, 200, page(needName ? "添加接口" : "手机输入", form(base)));
             }
         }
 
         private String form(String base) {
+            String nameField = needName
+                    ? "<input name=\"n\" autocomplete=\"off\" placeholder=\"接口名称（可选，留空自动编号）\">"
+                    : "";
             return "<form method=\"get\" action=\"" + base + "/send\">"
+                    + nameField
                     + "<input name=\"t\" autofocus autocomplete=\"off\" autocapitalize=\"off\" "
-                    + "spellcheck=\"false\" placeholder=\"在此粘贴或输入完整地址，然后点发送\">"
-                    + "<button type=\"submit\">发送到电视</button></form>";
+                    + "spellcheck=\"false\" placeholder=\"粘贴或输入完整地址，然后点发送\">"
+                    + "<button type=\"submit\">"
+                    + (needName ? "添加到电视" : "发送到电视") + "</button></form>"
+                    + (needName ? "<p class=\"tip\">每发送一次就会新增一个独立接口，"
+                    + "可用“继续添加下一个”继续录入。</p>" : "");
         }
 
         private String page(String title, String content) {
@@ -237,6 +269,7 @@ public final class PhoneInput {
                     + "button{width:100%;font-size:18px;padding:14px;border:0;border-radius:10px;"
                     + "background:#1e88e5;color:#fff}"
                     + ".ok{background:#e8f5e9;border-radius:10px;padding:14px;word-break:break-all}"
+                    + ".tip{color:#666;font-size:14px;line-height:1.6}"
                     + "a{color:#1e88e5}</style></head><body>"
                     + "<h2>" + title + "</h2>" + content + "</body></html>";
         }
