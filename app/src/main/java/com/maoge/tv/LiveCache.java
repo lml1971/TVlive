@@ -32,9 +32,14 @@ final class LiveCache {
     private LiveCache() {
     }
 
-    /** 模式 + 脚本地址共同作为 key，换源或换脚本后旧缓存自动失效。 */
+    /** 模式 + 接口序号 + 接口列表共同作为 key，换源或增删接口后旧缓存自动失效。 */
     private static String key(Context c) {
-        return Prefs.liveMode(c) + "|" + Prefs.liveScripts(c);
+        String mode = Prefs.liveMode(c);
+        return mode + ":" + Prefs.liveSourceIndex(c, mode)
+                + "|" + Prefs.liveScripts(c)
+                + "|" + Prefs.liveUrls(c)
+                + "|" + Prefs.vodUrls(c)
+                + "|" + Prefs.lastVodLine(c);
     }
 
     static String loadText(Context c) {

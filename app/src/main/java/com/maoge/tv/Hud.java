@@ -5,7 +5,9 @@ import android.net.TrafficStats;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.text.Layout;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
 import android.widget.TextView;
 
@@ -16,7 +18,7 @@ import java.util.Locale;
 /**
  * 直播 / 点播共用的顶部状态层：
  * - 跑马灯与右上角日期时间互斥：跑马灯滚动时隐藏日期时间，一轮结束显示日期时间；
- * - 左下角实时网速；
+ * - 右下角实时网速；
  * - 每次页面可见时重新拉取跑马灯文本，拉取成功才开始滚动。
  */
 final class Hud {
@@ -106,6 +108,19 @@ final class Hud {
     private void animate() {
         if (!active || marqueeBar == null || marquee == null) return;
         int parent = marqueeBar.getWidth();
+        // wrap_content 在 FrameLayout 中会被限制为屏宽，长公告因此只显示/滚动前半段。
+        // 先按原始文本计算不受父布局限制的完整宽度，再请求重新布局。
+        int fullWidth = (int) Math.ceil(Layout.getDesiredWidth(
+                marquee.getText(), marquee.getPaint()))
+                + marquee.getCompoundPaddingLeft() + marquee.getCompoundPaddingRight();
+        fullWidth = Math.max(1, fullWidth);
+        if (marquee.getWidth() != fullWidth) {
+            ViewGroup.LayoutParams lp = marquee.getLayoutParams();
+            lp.width = fullWidth;
+            marquee.setLayoutParams(lp);
+            marquee.post(this::animate);
+            return;
+        }
         int tw = marquee.getWidth();
         if (parent <= 0 || tw <= 0) {
             handler.postDelayed(this::animate, 1000);

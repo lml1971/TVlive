@@ -7,7 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 
 /**
- * 直播源仓库：内置、点播配置 lives、JS/PY 脚本三种来源互斥加载，不再混合。
+ * 直播源仓库：内置、点播配置 lives、JS/PY 脚本分类下的每个接口都独立加载，
+ * 不跨接口聚合同名频道；接口内部仍保留同名频道的多线路。
  */
 public final class LiveRepository {
 
@@ -23,18 +24,44 @@ public final class LiveRepository {
     }
 
     public static void load(Context context, String mode, Callback cb) {
+        load(context, mode, Prefs.liveSourceIndex(context, mode), cb);
+    }
+
+    /** 接口数量：每个设置项都是一个独立节目源。 */
+    public static int sourceCount(Context context, String mode) {
+        return sourceUrls(context.getApplicationContext(), mode).size();
+    }
+
+    public static int clampSourceIndex(Context context, String mode, int index) {
+        int count = sourceCount(context, mode);
+        if (count == 0) return 0;
+        return Math.min(Math.max(0, index), count - 1);
+    }
+
+    public static String sourceLabel(String mode, int index) {
+        if (Prefs.LIVE_MODE_SCRIPT.equals(mode)) return "脚本" + (index + 1);
+        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) return "配置" + (index + 1);
+        return "内置" + (index + 1);
+    }
+
+    /** 每次只加载选中的一个接口，不把不同接口的频道合并到一起。 */
+    public static void load(Context context, String mode, int index, Callback cb) {
         final Context app = context.getApplicationContext();
         final String m = (mode == null || mode.isEmpty()) ? Prefs.LIVE_MODE_BUILTIN : mode;
+        final List<String> urls = sourceUrls(app, m);
+        final int selected = clampSourceIndex(app, m, index);
         new Thread(() -> {
             List<LiveGroup> all = new ArrayList<>();
             String error = null;
             try {
-                if (Prefs.LIVE_MODE_CONFIG.equals(m)) {
-                    error = loadConfig(app, all);
+                if (urls.isEmpty()) {
+                    error = "没有可用的直播接口";
+                } else if (Prefs.LIVE_MODE_CONFIG.equals(m)) {
+                    error = loadConfig(app, urls.get(selected), all);
                 } else if (Prefs.LIVE_MODE_SCRIPT.equals(m)) {
-                    error = loadScript(app, all);
+                    error = loadOneScript(app, urls.get(selected), all);
                 } else {
-                    error = loadBuiltin(app, all);
+                    error = loadBuiltin(app, urls.get(selected), all);
                 }
             } catch (Exception e) {
                 error = rootMessage(e);
@@ -47,55 +74,42 @@ public final class LiveRepository {
         }, "live-loader").start();
     }
 
-    /** 内置直播源：内置 tv.txt + 用户添加的直播接口（内置始终保留）。 */
-    private static String loadBuiltin(Context app, List<LiveGroup> all) {
-        StringBuilder err = new StringBuilder();
-        for (String url : Prefs.liveUrls(app)) {
-            if (url == null || url.trim().isEmpty()) continue;
-            try {
-                String text = Net.getSmart(url.trim());
-                merge(all, LiveParser.parse(text, url.trim()));
-            } catch (Exception e) {
-                if (err.length() > 0) err.append("；");
-                err.append(e.getClass().getSimpleName()).append(": ").append(e.getMessage());
-            }
-        }
-        return err.length() == 0 ? null : err.toString();
+    private static List<String> sourceUrls(Context app, String mode) {
+        if (Prefs.LIVE_MODE_SCRIPT.equals(mode)) return Prefs.liveScripts(app);
+        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) return configUrls(app);
+        return Prefs.liveUrls(app);
     }
 
-    /** 点播配置里 lives 提供的直播源（含当前点播线路与多仓子配置）。 */
-    private static String loadConfig(Context app, List<LiveGroup> all) {
-        StringBuilder err = new StringBuilder();
+    private static List<String> configUrls(Context app) {
         List<String> urls = new ArrayList<>();
         String last = Prefs.lastVodLine(app);
-        if (last != null && !last.isEmpty()) urls.add(last);
+        if (last != null && !last.trim().isEmpty()) urls.add(last.trim());
         for (String u : Prefs.vodUrls(app)) {
-            if (!urls.contains(u)) urls.add(u);
+            if (u != null && !u.trim().isEmpty() && !urls.contains(u.trim())) urls.add(u.trim());
         }
-        for (String url : urls) {
-            try {
-                String text = Net.getSmartQuick(url);
-                merge(all, ConfigLives.parse(app, url, text));
-            } catch (Exception e) {
-                if (err.length() > 0) err.append("；");
-                err.append(rootMessage(e));
-            }
-        }
-        if (!all.isEmpty()) return null;
-        return err.length() == 0 ? "点播配置里没有可用的直播源" : "配置直播加载失败：" + err;
+        return urls;
     }
 
-    /** 依次尝试用户添加的 JS / PY 脚本，并把结果合并；内置脚本始终参与加载。 */
-    private static String loadScript(Context app, List<LiveGroup> all) {
-        String firstError = null;
-        for (String script : Prefs.liveScripts(app)) {
-            if (script == null || script.trim().isEmpty()) continue;
-            String err = loadOneScript(app, script.trim(), all);
-            if (firstError == null && err != null) firstError = err;
+    /** 内置直播分类中的一个接口。 */
+    private static String loadBuiltin(Context app, String url, List<LiveGroup> all) {
+        try {
+            String text = Net.getSmart(url);
+            merge(all, LiveParser.parse(text, url));
+            return null;
+        } catch (Exception e) {
+            return e.getClass().getSimpleName() + ": " + e.getMessage();
         }
-        return all.isEmpty()
-                ? (firstError == null ? "未配置直播脚本，请到设置里添加" : firstError)
-                : null;
+    }
+
+    /** 点播配置分类中的一个接口。 */
+    private static String loadConfig(Context app, String url, List<LiveGroup> all) {
+        try {
+            String text = Net.getSmartQuick(url);
+            merge(all, ConfigLives.parse(app, url, text));
+            return all.isEmpty() ? "点播配置里没有可用的直播源" : null;
+        } catch (Exception e) {
+            return "配置直播加载失败：" + rootMessage(e);
+        }
     }
 
     private static String loadOneScript(Context app, String script, List<LiveGroup> all) {

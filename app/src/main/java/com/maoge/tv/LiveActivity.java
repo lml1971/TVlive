@@ -116,6 +116,7 @@ public class LiveActivity extends AppCompatActivity {
     private boolean loaded = false;
     private int resizeMode = 0;
     private String currentMode = Prefs.LIVE_MODE_BUILTIN;
+    private int currentSourceIndex = 0;
 
     private GroupAdapter groupAdapter;
     private ChannelAdapter channelAdapter;
@@ -259,6 +260,8 @@ public class LiveActivity extends AppCompatActivity {
         NanoHost.get(this).attachTo(nanoContainer);
         root.requestFocus();
         currentMode = Prefs.liveMode(this);
+        currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
+                Prefs.liveSourceIndex(this, currentMode));
 
         // 先播缓存列表（原文重新解析），避免开机后干等脚本执行；随后后台刷新。
         String cachedText = LiveCache.loadText(this);
@@ -302,19 +305,27 @@ public class LiveActivity extends AppCompatActivity {
     }
 
     private void loadSource(boolean keep) {
-        loadSource(keep, currentMode, false);
+        loadSource(keep, currentMode, currentSourceIndex);
     }
 
-    private void loadSource(boolean keep, String mode, boolean fallback) {
+    private void loadSource(boolean keep, String mode, int index) {
+        final int source = LiveRepository.clampSourceIndex(this, mode, index);
+        if (!mode.equals(currentMode) || source != currentSourceIndex) {
+            refreshRestart = false;
+        }
+        currentMode = mode;
+        currentSourceIndex = source;
+        Prefs.setLiveMode(this, mode);
+        Prefs.setLiveSourceIndex(this, mode, source);
         final int seq = ++loadSeq;
         if (!keep) {
             // 用户主动换源/切模式，放弃“缓存后台刷新”状态
             refreshing = false;
             loadingBox.setVisibility(View.VISIBLE);
-            loadingText.setText("正在加载" + Prefs.liveModeLabel(mode) + "源…");
+            loadingText.setText("正在加载" + LiveRepository.sourceLabel(mode, source) + "…");
         }
         errorBox.setVisibility(View.GONE);
-        LiveRepository.load(this, mode, (result, error) -> runOnUiThread(() -> {
+        LiveRepository.load(this, mode, source, (result, error) -> runOnUiThread(() -> {
             if (seq != loadSeq) return;
             boolean wasRefreshing = refreshing;
             if (result == null || result.isEmpty()) {
@@ -323,16 +334,8 @@ public class LiveActivity extends AppCompatActivity {
                     refreshing = false;
                     return;
                 }
-                if (!fallback && Prefs.LIVE_MODE_SCRIPT.equals(mode)) {
-                    Util.toast(this, "脚本直播源不可用，已切回内置直播源");
-                    loadSource(keep, Prefs.LIVE_MODE_BUILTIN, true);
-                    return;
-                }
-                if (!fallback && Prefs.LIVE_MODE_CONFIG.equals(mode)) {
-                    Util.toast(this, "配置直播源不可用，已切回内置直播源");
-                    loadSource(keep, Prefs.LIVE_MODE_BUILTIN, true);
-                    return;
-                }
+                triedModes.add(mode + ":" + source);
+                if (loadNextSource(keep)) return;
             }
             loadingBox.setVisibility(View.GONE);
             if (result == null || result.isEmpty()) {
@@ -365,7 +368,7 @@ public class LiveActivity extends AppCompatActivity {
                     int si = Math.min(Math.max(0, sourceIndex),
                             Math.max(0, ch.urls.size() - 1));
                     playAt(want[0], want[1], si, false);
-                    Util.toast(this, "已切换到" + Prefs.liveModeLabel(currentMode) + "同名节目：" + name);
+                    Util.toast(this, "已切换到" + LiveRepository.sourceLabel(currentMode, currentSourceIndex) + "同名节目：" + name);
                     return;
                 }
             }
@@ -425,6 +428,39 @@ public class LiveActivity extends AppCompatActivity {
             failedUrls.clear();
             playAt(gi, ci, si, true);
         }));
+    }
+
+    /** 加载失败时顺序尝试下一个未失败接口，不再固定跳回内置1。 */
+    private boolean loadNextSource(boolean keep) {
+        final String[] order = {
+                Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG};
+        final List<String> modes = new ArrayList<>();
+        final List<Integer> indices = new ArrayList<>();
+        int current = -1;
+        for (String mode : order) {
+            int count = LiveRepository.sourceCount(this, mode);
+            for (int i = 0; i < count; i++) {
+                if (mode.equals(currentMode) && i == currentSourceIndex) {
+                    current = modes.size();
+                }
+                modes.add(mode);
+                indices.add(i);
+            }
+        }
+        int size = modes.size();
+        for (int k = 1; k <= size; k++) {
+            int next = (current + k + size) % size;
+            String mode = modes.get(next);
+            int index = indices.get(next);
+            String key = mode + ":" + index;
+            if (triedModes.contains(key)) continue;
+            triedModes.add(key);
+            Util.toast(this, "当前接口不可用，尝试"
+                    + LiveRepository.sourceLabel(mode, index) + "…");
+            loadSource(keep, mode, index);
+            return true;
+        }
+        return false;
     }
 
     private int firstNonEmptyGroup() {
@@ -777,35 +813,42 @@ public class LiveActivity extends AppCompatActivity {
         return false;
     }
 
-    /** 当前直播源整体不可用时，切到另一种直播源继续找同名节目。 */
+    /** 当前接口不可用时，逐个尝试其他独立接口并继续找同名节目。 */
     private boolean tryModeFallback() {
         if (current == null) return false;
         long now = System.currentTimeMillis();
         if (now - lastModeFallbackAt < 120_000) return false;
         String[] order;
         if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode)) {
-            order = new String[]{Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG};
+            order = new String[]{Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG,
+                    Prefs.LIVE_MODE_SCRIPT};
         } else if (Prefs.LIVE_MODE_BUILTIN.equals(currentMode)) {
-            order = new String[]{Prefs.LIVE_MODE_CONFIG, Prefs.LIVE_MODE_SCRIPT};
+            order = new String[]{Prefs.LIVE_MODE_CONFIG, Prefs.LIVE_MODE_SCRIPT,
+                    Prefs.LIVE_MODE_BUILTIN};
         } else {
-            order = new String[]{Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
+            order = new String[]{Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT,
+                    Prefs.LIVE_MODE_CONFIG};
         }
         for (String mode : order) {
-            if (triedModes.contains(mode)) continue;
-            triedModes.add(mode);
-            lastModeFallbackAt = now;
-            pendingChannelName = current.name;
-            pendingChannelGroup = current.group;
-            currentMode = mode;
-            Prefs.setLiveMode(this, mode);
-            failedChannels.clear();
-            failedUrls.clear();
-            sameSourceRetries = 0;
-            scriptRefreshes = 0;
-            handler.removeCallbacks(scriptRefreshRunnable);
-            Util.toast(this, "当前源无同节目，自动切换" + Prefs.liveModeLabel(mode) + "…");
-            loadSource(false);
-            return true;
+            int count = LiveRepository.sourceCount(this, mode);
+            for (int i = 0; i < count; i++) {
+                if (mode.equals(currentMode) && i == currentSourceIndex) continue;
+                String key = mode + ":" + i;
+                if (triedModes.contains(key)) continue;
+                triedModes.add(key);
+                lastModeFallbackAt = now;
+                pendingChannelName = current.name;
+                pendingChannelGroup = current.group;
+                failedChannels.clear();
+                failedUrls.clear();
+                sameSourceRetries = 0;
+                scriptRefreshes = 0;
+                handler.removeCallbacks(scriptRefreshRunnable);
+                Util.toast(this, "当前源无同节目，自动切换"
+                        + LiveRepository.sourceLabel(mode, i) + "…");
+                loadSource(false, mode, i);
+                return true;
+            }
         }
         return false;
     }
@@ -823,8 +866,14 @@ public class LiveActivity extends AppCompatActivity {
         lastScriptRefreshAt = System.currentTimeMillis();
         final String key = current.key();
         final int wantSource = sourceIndex;
-        LiveRepository.load(this, currentMode, (result, error) -> runOnUiThread(() -> {
+        final String requestMode = currentMode;
+        final int requestSourceIndex = currentSourceIndex;
+        final int requestLoadSeq = loadSeq;
+        LiveRepository.load(this, requestMode, requestSourceIndex, (result, error) -> runOnUiThread(() -> {
             scriptRefreshing = false;
+            // 切换接口或重新加载后，旧刷新结果不能再覆盖当前列表或写入当前缓存。
+            if (requestLoadSeq != loadSeq || !requestMode.equals(currentMode)
+                    || requestSourceIndex != currentSourceIndex) return;
             boolean doRestart = restart || refreshRestart;
             refreshRestart = false;
             if (result == null || result.isEmpty() || current == null
@@ -1092,24 +1141,34 @@ public class LiveActivity extends AppCompatActivity {
 
     private void showModeDialog() {
         if (overlayVisible) hideOverlay();
-        final String[] modes = {
+        final String[] order = {
                 Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG};
-        final String[] labels = {"脚本直播源", "内置直播源", "配置直播源"};
+        final List<String> modes = new ArrayList<>();
+        final List<Integer> indices = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
         int checked = 0;
-        for (int i = 0; i < modes.length; i++) {
-            if (modes[i].equals(currentMode)) checked = i;
+        for (String mode : order) {
+            int count = LiveRepository.sourceCount(this, mode);
+            for (int i = 0; i < count; i++) {
+                if (mode.equals(currentMode) && i == currentSourceIndex) {
+                    checked = labels.size();
+                }
+                modes.add(mode);
+                indices.add(i);
+                labels.add(LiveRepository.sourceLabel(mode, i));
+            }
         }
         new AlertDialog.Builder(this)
                 .setTitle("选择直播源")
-                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
                     d.dismiss();
-                    String mode = modes[which];
-                    if (mode.equals(currentMode)) return;
-                    currentMode = mode;
-                    Prefs.setLiveMode(this, mode);
+                    String mode = modes.get(which);
+                    int index = indices.get(which);
+                    if (mode.equals(currentMode) && index == currentSourceIndex) return;
                     failedChannels.clear();
                     failedUrls.clear();
-                    loadSource(false);
+                    triedModes.clear();
+                    loadSource(false, mode, index);
                 })
                 .setNegativeButton("取消", null)
                 .show();
@@ -1148,7 +1207,7 @@ public class LiveActivity extends AppCompatActivity {
         String extra = current.urls.size() > 1
                 ? " · 线路 " + (sourceIndex + 1) + "/" + current.urls.size()
                 : "";
-        tvMeta.setText(current.group + extra + " · " + Prefs.liveModeLabel(currentMode));
+        tvMeta.setText(current.group + extra + " · " + LiveRepository.sourceLabel(currentMode, currentSourceIndex));
         tvClock.setText(Util.time());
         if (overlayVisible) updateGroupTitle();
     }
@@ -1415,7 +1474,7 @@ public class LiveActivity extends AppCompatActivity {
                 return true;
             case KeyEvent.KEYCODE_MENU:
                 hideOverlay();
-                Util.toast(this, "重新加载" + Prefs.liveModeLabel(currentMode));
+                Util.toast(this, "重新加载" + LiveRepository.sourceLabel(currentMode, currentSourceIndex));
                 loadSource(true);
                 return true;
             case KeyEvent.KEYCODE_INFO:
