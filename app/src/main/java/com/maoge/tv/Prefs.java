@@ -3,6 +3,9 @@ package com.maoge.tv;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -104,6 +107,7 @@ public final class Prefs {
 
     public static void removeLiveUrl(Context c, String v) {
         if (v == null) return;
+        setSourceName(c, v, "");
         if (v.equals(customLiveUrl(c))) {
             sp(c).edit().remove("live_url").apply();
             return;
@@ -114,6 +118,7 @@ public final class Prefs {
 
     public static void removeVodUrl(Context c, String v) {
         if (v == null) return;
+        setSourceName(c, v, "");
         if (v.equals(customVodUrl(c))) {
             sp(c).edit().remove("vod_url").apply();
             return;
@@ -236,6 +241,7 @@ public final class Prefs {
 
     public static void removeLiveScript(Context c, String v) {
         if (v == null) return;
+        setSourceName(c, v, "");
         if (v.equals(customLiveScript(c))) {
             sp(c).edit().remove("live_script").apply();
             return;
@@ -246,6 +252,7 @@ public final class Prefs {
 
     public static void removeVodScript(Context c, String v) {
         if (v == null) return;
+        setSourceName(c, v, "");
         if (v.equals(customVodScript(c))) {
             sp(c).edit().remove("vod_script").apply();
             return;
@@ -268,6 +275,7 @@ public final class Prefs {
                 .remove("live_source_builtin")
                 .remove("live_source_config")
                 .remove("live_source_script")
+                .remove("source_names")
                 .remove("last_vod_line")
                 .remove("last_vod_site")
                 .apply();
@@ -343,6 +351,44 @@ public final class Prefs {
 
     public static void setLiveSourceIndex(Context c, String mode, int index) {
         sp(c).edit().putInt("live_source_" + mode, Math.max(0, index)).apply();
+    }
+
+    /** 接口自定义名称：URL → 名称；未命名的接口在直播源里按 脚本1/内置1/配置1… 展示。 */
+    private static final String KEY_SOURCE_NAMES = "source_names";
+
+    public static String sourceName(Context c, String url) {
+        if (url == null) return "";
+        String s = url.trim();
+        if (s.isEmpty()) return "";
+        try {
+            return nameMap(c).optString(s, "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static void setSourceName(Context c, String url, String name) {
+        if (url == null) return;
+        String s = url.trim();
+        if (s.isEmpty()) return;
+        String n = name == null ? "" : name.trim();
+        try {
+            JSONObject map = nameMap(c);
+            if (n.isEmpty()) map.remove(s);
+            else map.put(s, n);
+            sp(c).edit().putString(KEY_SOURCE_NAMES, map.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static JSONObject nameMap(Context c) throws JSONException {
+        String raw = sp(c).getString(KEY_SOURCE_NAMES, "");
+        if (raw == null || raw.isEmpty()) return new JSONObject();
+        try {
+            return new JSONObject(raw);
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
     }
 
     public static String liveModeLabel(String mode) {

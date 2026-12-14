@@ -16,8 +16,9 @@ import com.google.zxing.BarcodeFormat;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 
+import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.Inet4Address;
@@ -37,8 +38,8 @@ import java.util.UUID;
 public final class PhoneInput {
 
     private static final String TAG = "PhoneInput";
-    private static final int MAX_LINE = 4096;
-    private static final int MAX_TEXT = 1000;
+    private static final int MAX_LINE = 8192;
+    private static final int MAX_TEXT = 4000;
 
     public interface OnText {
         void onText(String text);
@@ -84,14 +85,16 @@ public final class PhoneInput {
 
         TextView addr = new TextView(activity);
         addr.setText(url);
-        addr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        addr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         addr.setGravity(Gravity.CENTER);
+        addr.setTextIsSelectable(true);
         addr.setPadding(0, pad / 2, 0, 0);
         box.addView(addr);
 
         TextView tip = new TextView(activity);
-        tip.setText(hint == null || hint.isEmpty()
-                ? "用手机相机/浏览器扫码打开，同一 Wi-Fi 下输入后自动回填" : hint);
+        tip.setText((hint == null || hint.isEmpty()
+                ? "用手机相机/浏览器扫码打开，同一 Wi-Fi 下输入后自动回填" : hint)
+                + "\n若手机打不开页面，请确认手机与电视连同一个 Wi-Fi；也可直接在电视输入框填写");
         tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tip.setGravity(Gravity.CENTER);
         tip.setPadding(0, pad / 3, 0, 0);
@@ -124,18 +127,19 @@ public final class PhoneInput {
     }
 
     private static String lanIp() {
+        String fallback = null;
         try {
             for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!nif.isUp() || nif.isLoopback()) continue;
                 for (InetAddress addr : Collections.list(nif.getInetAddresses())) {
-                    if (addr instanceof Inet4Address && addr.isSiteLocalAddress()) {
-                        return addr.getHostAddress();
-                    }
+                    if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
+                    if (addr.isSiteLocalAddress()) return addr.getHostAddress();
+                    if (fallback == null) fallback = addr.getHostAddress();
                 }
             }
         } catch (Exception ignored) {
         }
-        return null;
+        return fallback;
     }
 
     private static final class InputServer {
@@ -154,7 +158,7 @@ public final class PhoneInput {
                     Socket s = null;
                     try {
                         s = socket.accept();
-                        s.setSoTimeout(8000);
+                        s.setSoTimeout(15000);
                         handle(s, cb);
                     } catch (IOException e) {
                         // 单个连接异常不应终止服务；仅在服务已关闭时退出
@@ -183,8 +187,16 @@ public final class PhoneInput {
         }
 
         private void handle(Socket s, OnText cb) throws IOException {
-            String line = readLine(s.getInputStream());
+            BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    s.getInputStream(), StandardCharsets.ISO_8859_1), 4096);
+            String line = reader.readLine();
             if (line == null) return;
+            // 必须先读完整个请求头再响应：否则浏览器仍在发送请求头时服务端提前关闭连接，
+            // 手机端可能收到 RST 而丢弃响应，表现为“扫码后页面不出现输入框”。
+            String header;
+            while ((header = reader.readLine()) != null && !header.isEmpty()) {
+                if (header.length() > MAX_LINE) break;
+            }
             String[] parts = line.split(" ");
             String path = parts.length > 1 ? parts[1] : "/";
             String base = "/t/" + token;
@@ -207,22 +219,10 @@ public final class PhoneInput {
             }
         }
 
-        /** 限制单行长度，防止无上限读取占用内存。 */
-        private String readLine(InputStream in) throws IOException {
-            StringBuilder sb = new StringBuilder();
-            int c;
-            while ((c = in.read()) != -1) {
-                if (c == '\n') break;
-                if (c == '\r') continue;
-                sb.append((char) c);
-                if (sb.length() >= MAX_LINE) break;
-            }
-            return sb.length() == 0 ? null : sb.toString();
-        }
-
         private String form(String base) {
             return "<form method=\"get\" action=\"" + base + "/send\">"
-                    + "<input name=\"t\" autofocus autocomplete=\"off\" placeholder=\"在这里输入\">"
+                    + "<input name=\"t\" autofocus autocomplete=\"off\" autocapitalize=\"off\" "
+                    + "spellcheck=\"false\" placeholder=\"在此粘贴或输入完整地址，然后点发送\">"
                     + "<button type=\"submit\">发送到电视</button></form>";
         }
 
@@ -279,6 +279,11 @@ public final class PhoneInput {
             out.write(head.getBytes(StandardCharsets.UTF_8));
             out.write(bytes);
             out.flush();
+            // 半关闭输出流，干净地告知浏览器响应已结束，降低被 RST 截断的概率
+            try {
+                s.shutdownOutput();
+            } catch (IOException ignored) {
+            }
         }
 
         private void closeQuietly(Socket s) {

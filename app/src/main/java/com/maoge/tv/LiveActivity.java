@@ -106,7 +106,7 @@ public class LiveActivity extends AppCompatActivity {
     private boolean scriptRefreshing = false;
     private boolean refreshRestart = false;
     private long lastScriptRefreshAt = 0;
-    private static final long SCRIPT_REFRESH_MS = 210_000L;
+    private static final long SCRIPT_REFRESH_MS = 150_000L;
 
     private boolean overlayVisible = false;
     private int overlayPane = 0; // 0：分组，1：频道
@@ -322,7 +322,7 @@ public class LiveActivity extends AppCompatActivity {
             // 用户主动换源/切模式，放弃“缓存后台刷新”状态
             refreshing = false;
             loadingBox.setVisibility(View.VISIBLE);
-            loadingText.setText("正在加载" + LiveRepository.sourceLabel(mode, source) + "…");
+            loadingText.setText("正在加载" + LiveRepository.sourceLabel(this,mode, source) + "…");
         }
         errorBox.setVisibility(View.GONE);
         LiveRepository.load(this, mode, source, (result, error) -> runOnUiThread(() -> {
@@ -368,21 +368,19 @@ public class LiveActivity extends AppCompatActivity {
                     int si = Math.min(Math.max(0, sourceIndex),
                             Math.max(0, ch.urls.size() - 1));
                     playAt(want[0], want[1], si, false);
-                    Util.toast(this, "已切换到" + LiveRepository.sourceLabel(currentMode, currentSourceIndex) + "同名节目：" + name);
+                    Util.toast(this, "已切换到" + LiveRepository.sourceLabel(this,currentMode, currentSourceIndex) + "同名节目：" + name);
                     return;
                 }
             }
-            // 缓存已在正常播放时，刷新只更新列表和地址，不重新起播
+            // 缓存已在正常播放时的后台刷新：若拿到了新地址（直播地址带时效），
+            // 必须真正重载播放器，否则会一直播到旧地址过期而卡顿卡死。
             if (wasRefreshing && current != null && player != null && player.isPlaying()) {
                 int[] found = findChannel(current.group, current.name);
                 if (found != null) {
                     groupIndex = found[0];
                     channelIndex = found[1];
-                    Channel fresh = groups.get(found[0]).channels.get(found[1]);
-                    current = fresh;
-                    if (sourceIndex < fresh.urls.size()) {
-                        playingRaw = fresh.urls.get(sourceIndex);
-                    }
+                    current = groups.get(found[0]).channels.get(found[1]);
+                    reloadCurrentIfUrlChanged();
                 }
                 saveLast();
                 updateOsd();
@@ -456,7 +454,7 @@ public class LiveActivity extends AppCompatActivity {
             if (triedModes.contains(key)) continue;
             triedModes.add(key);
             Util.toast(this, "当前接口不可用，尝试"
-                    + LiveRepository.sourceLabel(mode, index) + "…");
+                    + LiveRepository.sourceLabel(this,mode, index) + "…");
             loadSource(keep, mode, index);
             return true;
         }
@@ -845,12 +843,28 @@ public class LiveActivity extends AppCompatActivity {
                 scriptRefreshes = 0;
                 handler.removeCallbacks(scriptRefreshRunnable);
                 Util.toast(this, "当前源无同节目，自动切换"
-                        + LiveRepository.sourceLabel(mode, i) + "…");
+                        + LiveRepository.sourceLabel(this,mode, i) + "…");
                 loadSource(false, mode, i);
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * 脚本/配置直播的播放地址常带时效（几分钟后过期）。后台刷新拿到新地址后，
+     * 若与当前正在播放的地址不同，则无缝重载到新地址，避免播到过期地址后卡顿卡死。
+     * 地址未变化时不打断播放。
+     */
+    private void reloadCurrentIfUrlChanged() {
+        if (current == null || player == null) return;
+        if (sourceIndex < 0 || sourceIndex >= current.urls.size()) return;
+        String fresh = current.urls.get(sourceIndex);
+        if (fresh == null || fresh.isEmpty()) return;
+        if (fresh.equals(playingRaw)) return;
+        readySince = 0;
+        sameSourceRetries = 0;
+        playCurrent();
     }
 
     /** 后台刷新当前直播源列表；restart=true 时用新地址重新起播当前节目。 */
@@ -894,6 +908,8 @@ public class LiveActivity extends AppCompatActivity {
                 readySince = 0;
                 playCurrent();
             } else {
+                // 静默刷新：拿到新地址就无缝重载，没变化则继续播，避免卡顿
+                reloadCurrentIfUrlChanged();
                 scheduleScriptRefresh();
             }
         }));
@@ -931,7 +947,7 @@ public class LiveActivity extends AppCompatActivity {
         handler.postDelayed(scriptRefreshRunnable, SCRIPT_REFRESH_MS);
     }
 
-    /** 直播地址通常 5-7 分钟过期，出图约 3.5 分钟后静默换一批新地址。 */
+    /** 直播地址通常几分钟过期，出图约 2.5 分钟后静默换一批新地址，地址变化时无缝重载。 */
     private final Runnable scriptRefreshRunnable = () -> {
         if (current == null || player == null || !player.isPlaying()) return;
         if (!Prefs.LIVE_MODE_SCRIPT.equals(currentMode)) return;
@@ -1100,10 +1116,22 @@ public class LiveActivity extends AppCompatActivity {
         int state = player.getPlaybackState();
         long now = System.currentTimeMillis();
         if (state == Player.STATE_BUFFERING) {
-            if (bufferSince == 0) bufferSince = now;
-            else if (now - bufferSince > 20000) {
-                bufferSince = 0;
-                onSourceFailed("缓冲超时");
+            if (bufferSince == 0) {
+                bufferSince = now;
+            } else {
+                long stuck = now - bufferSince;
+                // 脚本直播地址快过期时通常先表现为长时间缓冲；提前刷新地址并重载，
+                // 不必等满 20 秒超时再走失败恢复，可明显缩短卡顿时长。
+                if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode)
+                        && stuck > 8000 && !scriptRefreshing) {
+                    bufferSince = 0;
+                    refreshCurrentChannel(true);
+                    return;
+                }
+                if (stuck > 20000) {
+                    bufferSince = 0;
+                    onSourceFailed("缓冲超时");
+                }
             }
         } else {
             bufferSince = 0;
@@ -1155,7 +1183,7 @@ public class LiveActivity extends AppCompatActivity {
                 }
                 modes.add(mode);
                 indices.add(i);
-                labels.add(LiveRepository.sourceLabel(mode, i));
+                labels.add(LiveRepository.sourceLabel(this,mode, i));
             }
         }
         new AlertDialog.Builder(this)
@@ -1207,7 +1235,7 @@ public class LiveActivity extends AppCompatActivity {
         String extra = current.urls.size() > 1
                 ? " · 线路 " + (sourceIndex + 1) + "/" + current.urls.size()
                 : "";
-        tvMeta.setText(current.group + extra + " · " + LiveRepository.sourceLabel(currentMode, currentSourceIndex));
+        tvMeta.setText(current.group + extra + " · " + LiveRepository.sourceLabel(this,currentMode, currentSourceIndex));
         tvClock.setText(Util.time());
         if (overlayVisible) updateGroupTitle();
     }
@@ -1474,7 +1502,7 @@ public class LiveActivity extends AppCompatActivity {
                 return true;
             case KeyEvent.KEYCODE_MENU:
                 hideOverlay();
-                Util.toast(this, "重新加载" + LiveRepository.sourceLabel(currentMode, currentSourceIndex));
+                Util.toast(this, "重新加载" + LiveRepository.sourceLabel(this,currentMode, currentSourceIndex));
                 loadSource(true);
                 return true;
             case KeyEvent.KEYCODE_INFO:

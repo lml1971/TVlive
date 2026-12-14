@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
@@ -108,6 +109,9 @@ public final class Players {
         ExoPlayer player = new ExoPlayer.Builder(ctx)
                 .setMediaSourceFactory(factory)
                 .setLoadControl(loadControl)
+                // 直播时自动微调播放速率，保持贴近直播边沿，避免越播越落后、
+                // 累积到源端删除旧分片后出现卡死。
+                .setLivePlaybackSpeedControl(new DefaultLivePlaybackSpeedControl.Builder().build())
                 .build();
         AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)

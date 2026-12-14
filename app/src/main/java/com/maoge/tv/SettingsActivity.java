@@ -38,6 +38,10 @@ public class SettingsActivity extends AppCompatActivity {
     private EditText etLiveScript;
     private EditText etVod;
     private EditText etVodScript;
+    private EditText etNameLive;
+    private EditText etNameLiveScript;
+    private EditText etNameVod;
+    private EditText etNameVodScript;
     private LinearLayout listCustom;
     private LinearLayout mirrorChips;
     private TextView tvSpeedTestResult;
@@ -54,6 +58,10 @@ public class SettingsActivity extends AppCompatActivity {
         etLiveScript = findViewById(R.id.etLiveScript);
         etVod = findViewById(R.id.etVod);
         etVodScript = findViewById(R.id.etVodScript);
+        etNameLive = findViewById(R.id.etNameLive);
+        etNameLiveScript = findViewById(R.id.etNameLiveScript);
+        etNameVod = findViewById(R.id.etNameVod);
+        etNameVodScript = findViewById(R.id.etNameVodScript);
         listCustom = findViewById(R.id.listCustom);
         fill();
         bindVersion();
@@ -272,6 +280,10 @@ public class SettingsActivity extends AppCompatActivity {
         etLiveScript.setText("");
         etVod.setText("");
         etVodScript.setText("");
+        etNameLive.setText("");
+        etNameLiveScript.setText("");
+        etNameVod.setText("");
+        etNameVodScript.setText("");
         buildCustomList();
     }
 
@@ -282,42 +294,42 @@ public class SettingsActivity extends AppCompatActivity {
         int count = 0;
         String live = Prefs.customLiveUrl(this);
         if (!live.isEmpty()) {
-            addRow("直播接口", live, () -> Prefs.removeLiveUrl(this, live));
+            addRow("直播接口", Prefs.sourceName(this, live), live, () -> Prefs.removeLiveUrl(this, live));
             count++;
         }
         for (String v : Prefs.extraLives(this)) {
             final String item = v;
-            addRow("直播接口", item, () -> Prefs.removeLiveUrl(this, item));
+            addRow("直播接口", Prefs.sourceName(this, item), item, () -> Prefs.removeLiveUrl(this, item));
             count++;
         }
         String liveScript = Prefs.customLiveScript(this);
         if (!liveScript.isEmpty()) {
-            addRow("直播脚本", liveScript, () -> Prefs.removeLiveScript(this, liveScript));
+            addRow("直播脚本", Prefs.sourceName(this, liveScript), liveScript, () -> Prefs.removeLiveScript(this, liveScript));
             count++;
         }
         for (String v : Prefs.extraLiveScripts(this)) {
             final String item = v;
-            addRow("直播脚本", item, () -> Prefs.removeLiveScript(this, item));
+            addRow("直播脚本", Prefs.sourceName(this, item), item, () -> Prefs.removeLiveScript(this, item));
             count++;
         }
         String vod = Prefs.customVodUrl(this);
         if (!vod.isEmpty()) {
-            addRow("点播接口", vod, () -> Prefs.removeVodUrl(this, vod));
+            addRow("点播接口", Prefs.sourceName(this, vod), vod, () -> Prefs.removeVodUrl(this, vod));
             count++;
         }
         for (String v : Prefs.extraVods(this)) {
             final String item = v;
-            addRow("点播接口", item, () -> Prefs.removeVodUrl(this, item));
+            addRow("点播接口", Prefs.sourceName(this, item), item, () -> Prefs.removeVodUrl(this, item));
             count++;
         }
         String vodScript = Prefs.customVodScript(this);
         if (!vodScript.isEmpty()) {
-            addRow("点播脚本", vodScript, () -> Prefs.removeVodScript(this, vodScript));
+            addRow("点播脚本", Prefs.sourceName(this, vodScript), vodScript, () -> Prefs.removeVodScript(this, vodScript));
             count++;
         }
         for (String v : Prefs.extraVodScripts(this)) {
             final String item = v;
-            addRow("点播脚本", item, () -> Prefs.removeVodScript(this, item));
+            addRow("点播脚本", Prefs.sourceName(this, item), item, () -> Prefs.removeVodScript(this, item));
             count++;
         }
         if (count == 0) {
@@ -330,14 +342,16 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
-    private void addRow(String type, String url, Runnable deleteAction) {
+    private void addRow(String type, String name, String url, Runnable deleteAction) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(7), 0, dp(7));
 
         TextView label = new TextView(this);
-        label.setText(type + "  " + url);
+        String text = (name == null || name.isEmpty()) ? (type + "  " + url)
+                : (type + "  " + name + "  ·  " + url);
+        label.setText(text);
         label.setTextColor(ContextCompat.getColor(this, R.color.text_dim));
         label.setTextSize(12);
         label.setSingleLine(true);
@@ -415,10 +429,19 @@ public class SettingsActivity extends AppCompatActivity {
         Prefs.addLiveScript(this, liveScript);
         Prefs.addVodUrl(this, vod);
         Prefs.addVodScript(this, vodScript);
+        // 给本次新增的接口命名：留空则在直播源里按 脚本1/内置1/配置1… 自动编号
+        Prefs.setSourceName(this, live, etNameLive.getText().toString());
+        Prefs.setSourceName(this, liveScript, etNameLiveScript.getText().toString());
+        Prefs.setSourceName(this, vod, etNameVod.getText().toString());
+        Prefs.setSourceName(this, vodScript, etNameVodScript.getText().toString());
         etLive.setText("");
         etLiveScript.setText("");
         etVod.setText("");
         etVodScript.setText("");
+        etNameLive.setText("");
+        etNameLiveScript.setText("");
+        etNameVod.setText("");
+        etNameVodScript.setText("");
         VodCatalog.clear(this);
         PySpider.clear();
         buildCustomList();

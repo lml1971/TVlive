@@ -41,6 +41,8 @@ import okhttp3.ResponseBody;
 public final class NanoHls {
 
     private static final String TAG = "NanoHls";
+    /** 插件未提供 expiresAt 时，每隔多少秒强制刷新一次上游地址，防止播放一会后过期卡死。 */
+    private static final int NO_EXPIRY_REFRESH_SEC = 200;
     private static final Pattern URI_ATTR =
             Pattern.compile("URI=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
     private static final Pattern CHARSET =
@@ -114,6 +116,7 @@ public final class NanoHls {
         List<String> allowedHosts = new ArrayList<>();
         List<String> credentialHosts = new ArrayList<>();
         long expiresAt = 0;
+        long lastRefreshAt = 0;
         boolean validateFirstSegment = false;
         boolean manifestOkLogged;
     }
@@ -128,6 +131,7 @@ public final class NanoHls {
         s.allowedHosts = stringList(options.optJSONArray("allowedHosts"));
         s.credentialHosts = stringList(options.optJSONArray("credentialHosts"));
         s.expiresAt = options.optLong("expiresAt", 0);
+        s.lastRefreshAt = System.currentTimeMillis() / 1000L;
         s.validateFirstSegment = options.optBoolean("validateFirstSegment", false);
         if (s.manifestUrl.isEmpty() && s.manifestUrls.isEmpty()) {
             throw new Exception("插件没有提供播放地址");
@@ -322,11 +326,15 @@ public final class NanoHls {
     private boolean maybeRefresh(Session s, boolean force) {
         long nowSec = System.currentTimeMillis() / 1000L;
         boolean expired = s.expiresAt > 0 && nowSec >= s.expiresAt - 5;
-        if (!force && !expired) return false;
+        // 插件没给过期时间时，按固定周期刷新一次上游地址，避免播放一会后地址过期卡死
+        boolean stale = s.expiresAt == 0 && s.lastRefreshAt > 0
+                && nowSec - s.lastRefreshAt >= NO_EXPIRY_REFRESH_SEC;
+        if (!force && !expired && !stale) return false;
         try {
             JSONObject update = NanoHost.refreshSession(s.id);
             if (update == null) return false;
             applyUpdate(s, update);
+            s.lastRefreshAt = nowSec;
             return true;
         } catch (Exception e) {
             Log.w(TAG, "refresh: " + e.getMessage());

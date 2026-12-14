@@ -39,9 +39,29 @@ public final class LiveRepository {
     }
 
     public static String sourceLabel(String mode, int index) {
+        return defaultLabel(mode, index);
+    }
+
+    /** 优先展示用户给接口起的名称；未命名则回退到 脚本1/内置1/配置1… */
+    public static String sourceLabel(Context context, String mode, int index) {
+        String url = urlAt(context, mode, index);
+        if (url != null && !url.isEmpty()) {
+            String name = Prefs.sourceName(context, url);
+            if (name != null && !name.isEmpty()) return name;
+        }
+        return defaultLabel(mode, index);
+    }
+
+    private static String defaultLabel(String mode, int index) {
         if (Prefs.LIVE_MODE_SCRIPT.equals(mode)) return "脚本" + (index + 1);
         if (Prefs.LIVE_MODE_CONFIG.equals(mode)) return "配置" + (index + 1);
         return "内置" + (index + 1);
+    }
+
+    private static String urlAt(Context context, String mode, int index) {
+        List<String> urls = sourceUrls(context.getApplicationContext(), mode);
+        if (index < 0 || index >= urls.size()) return null;
+        return urls.get(index);
     }
 
     /** 每次只加载选中的一个接口，不把不同接口的频道合并到一起。 */
