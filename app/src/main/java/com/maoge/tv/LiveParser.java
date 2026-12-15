@@ -170,6 +170,27 @@ public final class LiveParser {
                 pendingGroup = line.substring(8).trim();
                 continue;
             }
+            if (upper.startsWith("#EXTHTTP:")) {
+                // 常见写法：#EXTHTTP:{"User-Agent":"...","Referer":"..."}，用于防盗链/防劫持
+                String json = line.substring(9).trim();
+                try {
+                    org.json.JSONObject o = new org.json.JSONObject(json);
+                    java.util.Iterator<String> it = o.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        String v = o.optString(k, "");
+                        if (k == null || k.isEmpty() || v == null || v.isEmpty()) continue;
+                        if ("http-user-agent".equalsIgnoreCase(k)) k = "User-Agent";
+                        else if ("http-referrer".equalsIgnoreCase(k)
+                                || "http-referer".equalsIgnoreCase(k)) k = "Referer";
+                        if (k.toLowerCase(Locale.US).startsWith("http-")) continue;
+                        pendingHeaders = (pendingHeaders == null ? "" : pendingHeaders + "&")
+                                + k + "=" + java.net.URLEncoder.encode(v, "UTF-8");
+                    }
+                } catch (Exception ignored) {
+                }
+                continue;
+            }
             if (upper.startsWith("#EXTVLCOPT:")) {
                 String opt = line.substring(11).trim();
                 int eq = opt.indexOf('=');
