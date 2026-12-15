@@ -1,18 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/tvGroup"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="4dp"
+    android:layout_marginBottom="5dp"
     android:background="@drawable/bg_item_focusable"
-    android:ellipsize="end"
     android:focusable="true"
     android:gravity="center_vertical"
-    android:minHeight="46dp"
-    android:paddingLeft="16dp"
+    android:minHeight="50dp"
+    android:orientation="horizontal"
+    android:paddingLeft="14dp"
     android:paddingTop="8dp"
     android:paddingRight="10dp"
-    android:paddingBottom="8dp"
-    android:singleLine="true"
-    android:textColor="@color/text_item"
-    android:textSize="14sp" />
+    android:paddingBottom="8dp">
+
+    <View
+        android:layout_width="3dp"
+        android:layout_height="20dp"
+        android:layout_marginEnd="11dp"
+        android:background="@color/accent" />
+
+    <TextView
+        android:id="@+id/tvGroup"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:duplicateParentState="true"
+        android:ellipsize="end"
+        android:singleLine="true"
+        android:textColor="@color/text_item"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/tvGroupCount"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_badge"
+        android:duplicateParentState="true"
+        android:paddingLeft="7dp"
+        android:paddingTop="1dp"
+        android:paddingRight="7dp"
+        android:paddingBottom="1dp"
+        android:textColor="@color/text_item_accent"
+        android:textSize="10sp" />
+</LinearLayout>

@@ -1,5 +1,8 @@
 package com.maoge.tv;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,11 +38,121 @@ public final class LiveParser {
             return groups;
         }
 
+        char c0 = text.charAt(0);
+        if (c0 == '{' || c0 == '[') {
+            List<LiveGroup> j = parseJson(text);
+            if (!j.isEmpty()) return j;
+        }
+
         if (upper.toUpperCase(Locale.US).contains("#EXTINF")
                 || upper.toUpperCase(Locale.US).startsWith("#EXTM3U")) {
             return parseM3u(text);
         }
         return parseTxt(text);
+    }
+
+    /**
+     * 兼容 JSON 形态的直播源：
+     * 1) TVBox/CatVodOpen：{"lives":[{"name":"CCTV1","url":"...","group":"央视"}]}
+     * 2) 分组对象：{"央视":{"CCTV1":"http://..."}} 或 {"央视":{"CCTV1":["url1","url2"]}}
+     * 3) 扁平对象：{"CCTV1":"http://..."}（归入“直播”）
+     * 4) 数组：[{"name":"...","url":"..."}] 或 [["CCTV1","http://..."]]
+     */
+    private static List<LiveGroup> parseJson(String text) {
+        LinkedHashMap<String, LiveGroup> map = new LinkedHashMap<>();
+        try {
+            Object root;
+            String body = JsonUtil.clean(text);
+            if (body.startsWith("[")) root = new JSONArray(body);
+            else root = new JSONObject(JsonUtil.unpack(text));
+
+            if (root instanceof JSONArray) {
+                JSONArray a = (JSONArray) root;
+                for (int i = 0; i < a.length(); i++) {
+                    Object o = a.opt(i);
+                    if (o instanceof JSONObject) {
+                        addChannelFromObj((JSONObject) o, map);
+                    } else if (o instanceof JSONArray) {
+                        JSONArray row = (JSONArray) o;
+                        if (row.length() >= 2) {
+                            addChannel(map, "直播", row.optString(0), row.optString(1));
+                        }
+                    }
+                }
+            } else {
+                JSONObject o = (JSONObject) root;
+                JSONArray lives = o.optJSONArray("lives");
+                if (lives != null) {
+                    for (int i = 0; i < lives.length(); i++) {
+                        JSONObject ch = lives.optJSONObject(i);
+                        if (ch != null) addChannelFromObj(ch, map);
+                    }
+                } else {
+                    walkLiveMap(o, "直播", map);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        List<LiveGroup> out = new ArrayList<>();
+        for (LiveGroup g : map.values()) {
+            if (!g.channels.isEmpty()) out.add(g);
+        }
+        return out;
+    }
+
+    private static void addChannelFromObj(JSONObject ch, Map<String, LiveGroup> map) {
+        String name = JsonUtil.optString(ch, "name", "title", "channel");
+        String url = JsonUtil.optString(ch, "url", "playUrl", "play_url");
+        String group = JsonUtil.optString(ch, "group", "group-title", "category");
+        String logo = JsonUtil.optString(ch, "logo", "tvg-logo", "icon");
+        Channel c = addChannel(map, group, name, url);
+        if (c != null && c.logo == null && !logo.isEmpty()) c.logo = logo;
+    }
+
+    private static void walkLiveMap(JSONObject o, String fallbackGroup, Map<String, LiveGroup> map) {
+        JSONArray names = o.names();
+        if (names == null) return;
+        boolean nested = false;
+        for (int i = 0; i < names.length(); i++) {
+            if (o.opt(names.optString(i)) instanceof JSONObject) {
+                nested = true;
+                break;
+            }
+        }
+        for (int i = 0; i < names.length(); i++) {
+            String key = names.optString(i);
+            Object v = o.opt(key);
+            if (v instanceof JSONObject) {
+                walkLiveMap((JSONObject) v, key, map);
+            } else if (v instanceof String) {
+                addChannel(map, nested ? fallbackGroup : "直播", key, (String) v);
+            } else if (v instanceof JSONArray) {
+                JSONArray arr = (JSONArray) v;
+                for (int k = 0; k < arr.length(); k++) {
+                    addChannel(map, nested ? fallbackGroup : "直播", key, arr.optString(k));
+                }
+            }
+        }
+    }
+
+    private static Channel addChannel(Map<String, LiveGroup> map, String group, String name, String url) {
+        if (name == null || url == null) return null;
+        String n = name.trim();
+        String u = url.trim();
+        if (n.isEmpty() || u.isEmpty() || !isUrl(u)) return null;
+        String g = (group == null || group.trim().isEmpty()) ? "未分组" : group.trim();
+        LiveGroup grp = map.get(g);
+        if (grp == null) {
+            grp = new LiveGroup(g);
+            map.put(g, grp);
+        }
+        Channel ch = findChannel(grp, n);
+        if (ch == null) {
+            ch = new Channel(n, g);
+            grp.channels.add(ch);
+        }
+        ch.addUrl(u);
+        return ch;
     }
 
     private static boolean isUrl(String s) {

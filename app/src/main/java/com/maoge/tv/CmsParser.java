@@ -25,8 +25,12 @@ public final class CmsParser {
         try {
             if (t.startsWith("{")) {
                 JSONObject root = new JSONObject(JsonUtil.clean(t));
+                // 兼容 CatVodOpen 的 {"video":{...}} 包装，与 {"data":{...}} 一并处治
                 JSONObject data = root.optJSONObject("data");
-                if (data != null && root.optJSONArray("class") == null) root = data;
+                if (data == null) data = root.optJSONObject("video");
+                if (data != null && root.optJSONArray("class") == null
+                        && root.optJSONArray("classes") == null
+                        && root.optJSONArray("categories") == null) root = data;
                 JSONArray arr = root.optJSONArray("class");
                 if (arr == null) arr = root.optJSONArray("classes");
                 if (arr == null) arr = root.optJSONArray("categories");
@@ -90,14 +94,14 @@ public final class CmsParser {
     }
 
     private static JSONArray listArray(JSONObject root) {
-        for (String key : new String[]{"list", "rows", "items", "result", "data"}) {
+        for (String key : new String[]{"list", "rows", "items", "result", "data", "video"}) {
             JSONArray arr = root.optJSONArray(key);
             if (arr != null) return arr;
         }
-        for (String key : new String[]{"data", "result"}) {
+        for (String key : new String[]{"data", "result", "video"}) {
             JSONObject nested = root.optJSONObject(key);
             if (nested == null) continue;
-            for (String listKey : new String[]{"list", "rows", "items", "data"}) {
+            for (String listKey : new String[]{"list", "rows", "items", "data", "video"}) {
                 JSONArray arr = nested.optJSONArray(listKey);
                 if (arr != null) return arr;
             }
@@ -118,6 +122,7 @@ public final class CmsParser {
                 if (arr != null && arr.length() > 0) j = arr.optJSONObject(0);
                 if (j == null) {
                     j = root.optJSONObject("data");
+                    if (j == null) j = root.optJSONObject("video");
                     if (j == null) j = root;
                 }
                 fillJsonDetail(detail, j);

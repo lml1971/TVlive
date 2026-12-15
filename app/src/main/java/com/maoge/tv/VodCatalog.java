@@ -211,8 +211,16 @@ public final class VodCatalog {
                     }
                 }
             }
-            if (out.isEmpty() && (root.has("sites") || root.has("lives"))) {
-                out.add(new Line("内置点播", sourceUrl));
+            if (out.isEmpty()) {
+                // 兼容 CatVodOpen 的 {"video":{"sites":[...]}} 包装：自身就是一条点播配置
+                JSONObject eff = root;
+                try {
+                    eff = unwrapConfigRoot(body);
+                } catch (Exception ignored) {
+                }
+                if (eff.has("sites") || eff.has("lives")) {
+                    out.add(new Line("内置点播", sourceUrl));
+                }
             }
         } else {
             // 纯文本接口文件：每行一个地址，支持 # 或 // 注释，支持“名称,地址”
@@ -403,7 +411,25 @@ public final class VodCatalog {
     private static List<VodSite> parseConfig(String text, Line line) {
         List<VodSite> out = new ArrayList<>();
         try {
-            JSONObject root = new JSONObject(JsonUtil.unpack(text));
+            String body = JsonUtil.unpack(text);
+            // 兼容裸站点数组：[{...},{...}] 或 字符串化的数组
+            if (body.startsWith("[")) {
+                JSONArray a = new JSONArray(body);
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.optJSONObject(i);
+                    if (o != null) {
+                        VodSite site = toSite(o, line, "", "");
+                        if (site != null) out.add(site);
+                    }
+                }
+                return out;
+            }
+            // 兼容 XML 配置（部分采集站返回 <rss><site>...</site></rss> 或苹果 CMS XML）
+            String trimmed = body.trim();
+            if (trimmed.startsWith("<")) {
+                return parseXmlSites(trimmed, line);
+            }
+            JSONObject root = unwrapConfigRoot(body);
             String spiderRaw = JsonUtil.optString(root, "spider");
             String spiderUrl = "";
             String spiderMd5 = "";
@@ -422,6 +448,18 @@ public final class VodCatalog {
                 }
             }
             Object sitesObj = root.opt("sites");
+            // sites 可能是字符串化的 JSON（部分接口二次封装）
+            if (sitesObj instanceof String) {
+                String s = ((String) sitesObj).trim();
+                if (!s.isEmpty()) {
+                    String sub = JsonUtil.unpack(s);
+                    try {
+                        if (sub.startsWith("[")) sitesObj = new JSONArray(sub);
+                        else if (sub.startsWith("{")) sitesObj = new JSONObject(sub);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
             List<JSONObject> arr = new ArrayList<>();
             if (sitesObj instanceof JSONArray) {
                 JSONArray a = (JSONArray) sitesObj;
@@ -453,6 +491,80 @@ public final class VodCatalog {
                 if (site != null) out.add(site);
             }
             HIDDEN_CSP.put(line.url, hiddenCsp);
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    /**
+     * 解开 CatVodOpen / TVBox 的外层包装：
+     * {"video":{...}} / {"data":{...}} / {"config":{...}} / {"result":{...}}。
+     * 最多下钻 3 层，遇到含 sites/lives 的节点即停止。
+     */
+    private static JSONObject unwrapConfigRoot(String body) throws Exception {
+        JSONObject root = new JSONObject(body);
+        for (int i = 0; i < 3; i++) {
+            if (root.has("sites") || root.has("lives")) break;
+            JSONObject next = null;
+            for (String k : new String[]{"video", "data", "config", "result", "content"}) {
+                JSONObject o = root.optJSONObject(k);
+                if (o == null) continue;
+                if (o.has("sites") || o.has("lives") || o.has("video")
+                        || o.has("data") || o.has("config")) {
+                    next = o;
+                    break;
+                }
+            }
+            if (next == null) break;
+            root = next;
+        }
+        return root;
+    }
+
+    /** 从 XML 配置里抽取站点（兼容苹果 CMS XML 与 <site> 列表）。 */
+    private static List<VodSite> parseXmlSites(String text, Line line) {
+        List<VodSite> out = new ArrayList<>();
+        try {
+            org.xmlpull.v1.XmlPullParser p = android.util.Xml.newPullParser();
+            p.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+            p.setInput(new java.io.StringReader(text));
+            int ev;
+            String tag = null;
+            StringBuilder buf = null;
+            java.util.Map<String, String> cur = null;
+            while ((ev = p.next()) != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (ev == org.xmlpull.v1.XmlPullParser.START_TAG) {
+                    String name = p.getName();
+                    if ("site".equalsIgnoreCase(name) || "item".equalsIgnoreCase(name)) {
+                        cur = new java.util.HashMap<>();
+                        tag = null;
+                        buf = null;
+                    } else if (cur != null) {
+                        tag = name;
+                        buf = new StringBuilder();
+                    }
+                } else if (ev == org.xmlpull.v1.XmlPullParser.TEXT
+                        || ev == org.xmlpull.v1.XmlPullParser.CDSECT) {
+                    if (buf != null) buf.append(p.getText());
+                } else if (ev == org.xmlpull.v1.XmlPullParser.END_TAG) {
+                    String name = p.getName();
+                    if ("site".equalsIgnoreCase(name) || "item".equalsIgnoreCase(name)) {
+                        if (cur != null) {
+                            JSONObject j = new JSONObject();
+                            for (java.util.Map.Entry<String, String> e : cur.entrySet()) {
+                                j.put(e.getKey(), e.getValue());
+                            }
+                            VodSite site = toSite(j, line, "", "");
+                            if (site != null) out.add(site);
+                        }
+                        cur = null;
+                    } else if (cur != null && tag != null) {
+                        cur.put(tag, buf == null ? "" : buf.toString().trim());
+                    }
+                    tag = null;
+                    buf = null;
+                }
+            }
         } catch (Exception ignored) {
         }
         return out;
