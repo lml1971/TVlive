@@ -1,20 +1,13 @@
 package com.maoge.tv;
 
 import android.content.Context;
-import android.util.Log;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletionService;
-import java.util.concurrent.ExecutorCompletionService;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 顶部跑马灯内容：每次进入直播/点播页都重新拉取远程配置，
- * 多加速线路并发竞速，谁先返回用谁；只在内存保存，不落地、不写 SharedPreferences。
+ * 线路策略与检查更新一致（多镜像加速竞速，谁先返回用谁）；只在内存保存。
  * 文件放在 mgcftvjh 仓库根目录，格式：
  *   interval=30   # 每轮滚动间隔秒数
  *   speed=55      # 滚动速度 dp/秒
@@ -24,23 +17,11 @@ import java.util.concurrent.TimeUnit;
  */
 final class Notice {
 
-    private static final String TAG = "Notice";
     /** 主文档在 mgcftvjh 仓库根目录；未部署时回退旧地址，保证跑马灯不断。 */
     private static final String[] RAW = {
             "https://raw.githubusercontent.com/lml1971/mgcftvjh/refs/heads/main/notice.txt",
             "https://raw.githubusercontent.com/lml1971/TVlive/refs/heads/main/notice.txt"
     };
-    /** 加速线路并发竞速，直连作为最后一路。 */
-    private static final String[] PREFIX = {
-            "https://gh-proxy.com/",
-            "https://ghfast.top/",
-            "https://gh-proxy.org/",
-            "https://ghproxy.net/",
-            "https://mirror.ghproxy.com/",
-            ""
-    };
-    private static final long TIMEOUT_MS = 12_000L;
-
     interface Callback {
         void onDone(boolean ok);
     }
@@ -85,40 +66,15 @@ final class Notice {
             if (loading) return;
             loading = true;
         }
-        final long stamp = System.currentTimeMillis();
-        final int total = PREFIX.length * RAW.length;
-        ExecutorService pool = Executors.newFixedThreadPool(total);
-        final CompletionService<String> cs = new ExecutorCompletionService<>(pool);
-        for (final String doc : RAW) {
-            for (final String prefix : PREFIX) {
-                cs.submit(() -> {
-                    try {
-                        return Net.getQuick(prefix + doc + "?t=" + stamp);
-                    } catch (Exception e) {
-                        return null;
-                    }
-                });
-            }
-        }
+        final Context app = context.getApplicationContext();
         new Thread(() -> {
             boolean ok = false;
-            long deadline = System.currentTimeMillis() + TIMEOUT_MS;
-            try {
-                for (int i = 0; i < total; i++) {
-                    long remain = deadline - System.currentTimeMillis();
-                    if (remain <= 0) break;
-                    Future<String> f = cs.poll(remain, TimeUnit.MILLISECONDS);
-                    if (f == null) break;
-                    String body = f.get();
-                    if (apply(body)) {
-                        ok = true;
-                        break;
-                    }
+            // 与检查更新一致：多镜像加速竞速，逐个文档尝试，先拿到合法内容的胜出
+            for (String doc : RAW) {
+                if (apply(GhMirrors.fetchRawText(app, doc))) {
+                    ok = true;
+                    break;
                 }
-            } catch (Exception e) {
-                Log.w(TAG, "notice race failed: " + e.getMessage());
-            } finally {
-                pool.shutdownNow();
             }
             List<Callback> callbacks;
             synchronized (Notice.class) {

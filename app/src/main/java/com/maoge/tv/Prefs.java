@@ -11,15 +11,14 @@ import java.util.List;
 
 public final class Prefs {
 
-    public static final String DEFAULT_LIVE =
-            "https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/tv.txt";
-    public static final String DEFAULT_VOD = "https://lml1971.ccwu.cc/";
-    /** 内置大师兄点播脚本，未自定义时默认使用并作为首选线路。 */
-    public static final String DEFAULT_VOD_SCRIPT =
-            "https://gh-proxy.com/https://raw.githubusercontent.com/lml1971/tv/refs/heads/main/dsxv1.0.3.py";
-    /** 内置直播脚本，未自定义时默认使用。 */
-    public static final String DEFAULT_LIVE_SCRIPT =
-            "https://ysp.999.team/ysp-live-latest.py";
+    // 内置接口地址不再硬编码在包内：全部由 mgcftvjh 仓库根目录的 builtin.txt 下发。
+    // 远程文档拉取失败且无本地缓存时，直播/点播没有可用接口（空壳），符合“不升级也能换源”的取舍。
+    public static final String DEFAULT_LIVE = "";
+    public static final String DEFAULT_VOD = "";
+    /** 内置点播脚本由远程配置下发。 */
+    public static final String DEFAULT_VOD_SCRIPT = "";
+    /** 内置直播脚本由远程配置下发。 */
+    public static final String DEFAULT_LIVE_SCRIPT = "";
 
     // 直播源模式：内置 / 点播配置里的 lives / JS-PY 脚本
     public static final String LIVE_MODE_BUILTIN = "builtin";
