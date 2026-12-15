@@ -117,7 +117,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="内置直播源 · 上下换台 · 左右换源"
+                    android:text="内置直播源 · M3U / TXT / JSON · 台标频道墙"
                     android:textColor="@color/text_dim"
                     android:textSize="13sp" />
 
@@ -126,7 +126,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:letterSpacing="0.1"
-                    android:text="按 OK 进入"
+                    android:text="新增 · 频道墙选台"
                     android:textColor="@color/accent"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -167,7 +167,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="TVBox 接口聚合 · 搜索 · 选集"
+                    android:text="TVBox / CatVodOpen 聚合 · 多格式订阅"
                     android:textColor="@color/text_dim"
                     android:textSize="13sp" />
 
@@ -176,7 +176,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:letterSpacing="0.1"
-                    android:text="按 OK 进入"
+                    android:text="新增 · 订阅格式兼容"
                     android:textColor="@color/accent"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -209,7 +209,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:gravity="end"
-                android:text="遥控器：方向键选择 · OK 确认     手机：直接点按"
+                android:text="v2 新增 · 多格式源兼容 · 频道墙 · 台标信息层"
                 android:textColor="@color/text_faint"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -220,7 +220,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="18dp"
-        android:text="直播源  ·  点播聚合  ·  JS 实验爬虫"
+        android:text="直播源  ·  点播聚合  ·  品牌图标焕新"
         android:textColor="#4E6178"
         android:textSize="11sp" />
 
@@ -240,7 +240,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:singleLine="true"
-            android:text="茂哥影视，学习作品，仅供家庭自用！无广告、不收费，禁止传播！告别广电收费，极简看电视！"
+            android:text="茂哥影视 v2 新版：直播 / 点播多格式源兼容升级 · 全新频道墙 · 台标信息层 · 品牌新图标　｜　学习作品，仅供家庭自用，无广告、不收费"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:textStyle="bold"
