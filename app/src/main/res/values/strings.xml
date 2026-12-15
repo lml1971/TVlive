@@ -42,6 +42,7 @@
     <string name="github_home">GitHub 主页</string>
     <string name="github_qr_label">GitHub 主页二维码</string>
     <string name="author_qr_label">作者微信</string>
+    <string name="tea_qr_label">喝茶东家</string>
     <string name="auto_update_on">启动自动检查更新：开</string>
     <string name="auto_update_off">启动自动检查更新：关</string>
 </resources>

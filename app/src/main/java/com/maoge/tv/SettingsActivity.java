@@ -154,7 +154,8 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.rowGithubHome).setOnClickListener(v -> openUrl(GhMirrors.HOME));
         ((TextView) findViewById(R.id.tvGithubUrl)).setText(GhMirrors.HOME);
         showQr((ImageView) findViewById(R.id.ivGithubQr), GhMirrors.HOME);
-        loadAuthorQr((ImageView) findViewById(R.id.ivAuthorQr));
+        loadQr((ImageView) findViewById(R.id.ivAuthorQr), "author_qr");
+        loadQr((ImageView) findViewById(R.id.ivTeaQr), "tea_qr");
 
         tvAutoUpdate.setOnClickListener(v -> {
             Prefs.setAutoUpdate(this, !Prefs.autoUpdate(this));
@@ -271,9 +272,10 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
-    /** 作者二维码图放在 res/drawable/author_qr.jpg；缺失时占位，避免编译/运行崩溃。 */
-    private void loadAuthorQr(ImageView iv) {
-        int id = getResources().getIdentifier("author_qr", "drawable", getPackageName());
+    /** 二维码图放在 res/drawable/<name>.jpg；缺失时占位，避免编译/运行崩溃。 */
+    private void loadQr(ImageView iv, String name) {
+        if (iv == null) return;
+        int id = getResources().getIdentifier(name, "drawable", getPackageName());
         if (id != 0) {
             iv.setImageResource(id);
         } else {
