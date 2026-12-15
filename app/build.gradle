@@ -5,8 +5,9 @@ plugins {
 apply plugin: 'com.chaquo.python'
 
 def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
-def appVersionName = "1.0." + runNumber
-def appVersionCode = 1000 + runNumber
+// v2 起启用新版本号段：versionCode 2000+ 保证高于 v1 的 1000+
+def appVersionName = "2.0." + runNumber
+def appVersionCode = 2000 + runNumber
 
 android {
     namespace 'com.maoge.tv'

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 频道台标占位：深色圆底 + 薄荷青细描边 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:angle="270"
+        android:endColor="#0E1B2A"
+        android:startColor="#1B2E44" />
+    <stroke
+        android:width="1.5dp"
+        android:color="#402BE0C8" />
+</shape>
