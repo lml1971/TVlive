@@ -38,7 +38,7 @@ public final class GhMirrors {
             "https://api.github.com/repos/lml1971/TVlive/releases/latest";
     /** 测速探针：仓库里稳定存在的小文件，所有镜像都能代理 raw 文件。 */
     private static final String PROBE_RAW =
-            "https://raw.githubusercontent.com/lml1971/TVlive/refs/heads/main/notice.txt";
+            "https://raw.githubusercontent.com/lml1971/mgcftvjh/refs/heads/main/notice.txt";
     private static final long PROBE_TIMEOUT_MS = 10_000L;
     private static final long FETCH_TIMEOUT_MS = 12_000L;
     private static final int DIRECT_INDEX = -1;
@@ -237,6 +237,62 @@ public final class GhMirrors {
         }
         out.add(new String[]{DIRECT_NAME, assetUrl});
         return out;
+    }
+
+    /**
+     * 拉取仓库 raw 文本（跑马灯、内置接口等配置文档），线路策略与检查更新/下载一致：
+     * 缓存的最快前缀优先，其余前缀依次，最后直连兜底，并发竞速取第一个有效内容。
+     */
+    public static String fetchRawText(Context ctx, String rawUrl) {
+        List<String> candidates = new ArrayList<>();
+        int best = Prefs.bestMirrorPrefix(ctx);
+        if (best >= 0 && best < LINES.length && LINES[best].isPrefix()) {
+            String u = LINES[best].proxy(rawUrl);
+            if (u != null) candidates.add(u);
+        }
+        for (int i = 0; i < LINES.length; i++) {
+            if (!LINES[i].isPrefix() || i == best) continue;
+            String u = LINES[i].proxy(rawUrl);
+            if (u != null) candidates.add(u);
+        }
+        candidates.add(rawUrl);
+        return raceText(candidates);
+    }
+
+    private static String raceText(List<String> urls) {
+        if (urls.isEmpty()) return null;
+        ExecutorService pool = Executors.newFixedThreadPool(urls.size());
+        try {
+            CompletionService<String> cs = new ExecutorCompletionService<>(pool);
+            for (final String u : urls) {
+                cs.submit(() -> {
+                    String body = fetchText(u, 8000);
+                    if (body == null) return null;
+                    String s = body.trim();
+                    if (s.isEmpty() || s.startsWith("<") || s.startsWith("404")
+                            || s.startsWith("400")
+                            || s.toLowerCase().contains("<html")
+                            || s.toLowerCase().startsWith("not found")) {
+                        return null;
+                    }
+                    return body;
+                });
+            }
+            long deadline = System.currentTimeMillis() + FETCH_TIMEOUT_MS;
+            for (int i = 0; i < urls.size(); i++) {
+                long remain = deadline - System.currentTimeMillis();
+                if (remain <= 0) break;
+                Future<String> f = cs.poll(remain, TimeUnit.MILLISECONDS);
+                if (f == null) break;
+                String s = f.get();
+                if (s != null) return s;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "race text failed: " + e.getMessage());
+        } finally {
+            pool.shutdownNow();
+        }
+        return null;
     }
 
     private static long probe(String url) {

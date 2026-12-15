@@ -4,17 +4,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
-import java.util.concurrent.CompletionService;
-import java.util.concurrent.ExecutorCompletionService;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-
 /**
  * 内置接口远程配置：启动时从 mgcftvjh 仓库根目录拉取一次，
  * 成功则写入本地缓存，下次启动即便网络失败也继续沿用，做到不升级版本也能换源。
- * 文档格式（每行一条，缺省项沿用代码内置常量）：
+ * 拉取线路与检查更新一致（多镜像加速竞速）。
+ * 文档格式（每行一条，缺省项留空则该项不可用）：
  *   live=https://...        # 内置直播接口
  *   vod=https://...         # 内置点播聚合接口
  *   live_script=https://... # 内置直播脚本
@@ -25,15 +19,6 @@ final class BuiltinConfig {
     private static final String TAG = "BuiltinConfig";
     private static final String RAW =
             "https://raw.githubusercontent.com/lml1971/mgcftvjh/refs/heads/main/builtin.txt";
-    private static final String[] PREFIX = {
-            "https://gh-proxy.com/",
-            "https://ghfast.top/",
-            "https://gh-proxy.org/",
-            "https://ghproxy.net/",
-            "https://mirror.ghproxy.com/",
-            ""
-    };
-    private static final long TIMEOUT_MS = 8_000L;
     private static final String SP = "builtin_cfg";
 
     private static volatile boolean loading;
@@ -74,31 +59,13 @@ final class BuiltinConfig {
             loading = true;
         }
         final long stamp = System.currentTimeMillis();
-        ExecutorService pool = Executors.newFixedThreadPool(PREFIX.length);
-        final CompletionService<String> cs = new ExecutorCompletionService<>(pool);
-        for (final String prefix : PREFIX) {
-            cs.submit(() -> {
-                try {
-                    return Net.getQuick(prefix + RAW + "?t=" + stamp);
-                } catch (Exception e) {
-                    return null;
-                }
-            });
-        }
         new Thread(() -> {
-            long deadline = System.currentTimeMillis() + TIMEOUT_MS;
             try {
-                for (int i = 0; i < PREFIX.length; i++) {
-                    long remain = deadline - System.currentTimeMillis();
-                    if (remain <= 0) break;
-                    Future<String> f = cs.poll(remain, TimeUnit.MILLISECONDS);
-                    if (f == null) break;
-                    if (apply(app, f.get())) break;
-                }
+                // 与检查更新/下载一致：多镜像加速竞速，先拿到合法内容的胜出
+                apply(app, GhMirrors.fetchRawText(app, RAW + "?t=" + stamp));
             } catch (Exception e) {
-                Log.w(TAG, "builtin config race failed: " + e.getMessage());
+                Log.w(TAG, "builtin config fetch failed: " + e.getMessage());
             } finally {
-                pool.shutdownNow();
                 synchronized (BuiltinConfig.class) {
                     loading = false;
                 }
