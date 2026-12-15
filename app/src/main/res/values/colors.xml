@@ -18,5 +18,5 @@
     <color name="scrim">#E6050A12</color>
     <color name="black">#000000</color>
     <color name="transparent">#00000000</color>
-    <color name="bg_icon">#2E9E5B</color>
+    <color name="bg_icon">#FFFFFF</color>
 </resources>

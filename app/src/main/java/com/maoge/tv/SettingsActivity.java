@@ -1,7 +1,6 @@
 package com.maoge.tv;
 
 import android.content.Intent;
-import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -19,10 +18,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.MultiFormatWriter;
-import com.google.zxing.WriterException;
-import com.google.zxing.common.BitMatrix;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,24 +25,14 @@ import java.util.List;
 public class SettingsActivity extends AppCompatActivity {
 
     private static final int REQ_LOCAL_LIVE = 1001;
-    private static final int REQ_LOCAL_SCRIPT = 1002;
     private static final int REQ_LOCAL_VOD = 1003;
-    private static final int REQ_LOCAL_VOD_SCRIPT = 1004;
 
-    // 扫码录入的接口类别
+    // 两类接口：具体是普通源还是脚本，由软件按地址判断
     private static final String SOURCE_LIVE = "live";
-    private static final String SOURCE_LIVE_SCRIPT = "live_script";
     private static final String SOURCE_VOD = "vod";
-    private static final String SOURCE_VOD_SCRIPT = "vod_script";
 
     private EditText etLive;
-    private EditText etLiveScript;
     private EditText etVod;
-    private EditText etVodScript;
-    private EditText etNameLive;
-    private EditText etNameLiveScript;
-    private EditText etNameVod;
-    private EditText etNameVodScript;
     private LinearLayout listCustom;
     private LinearLayout mirrorChips;
     private TextView tvSpeedTestResult;
@@ -61,13 +46,7 @@ public class SettingsActivity extends AppCompatActivity {
         setContentView(R.layout.activity_settings);
 
         etLive = findViewById(R.id.etLive);
-        etLiveScript = findViewById(R.id.etLiveScript);
         etVod = findViewById(R.id.etVod);
-        etVodScript = findViewById(R.id.etVodScript);
-        etNameLive = findViewById(R.id.etNameLive);
-        etNameLiveScript = findViewById(R.id.etNameLiveScript);
-        etNameVod = findViewById(R.id.etNameVod);
-        etNameVodScript = findViewById(R.id.etNameVodScript);
         listCustom = findViewById(R.id.listCustom);
         fill();
         bindVersion();
@@ -79,23 +58,15 @@ public class SettingsActivity extends AppCompatActivity {
 
         save.setOnClickListener(v -> saveAndAdd());
         findViewById(R.id.btnQrLive).setOnClickListener(v ->
-                scanSource(SOURCE_LIVE, "手机添加直播接口", "填写 m3u/m3u8/txt/json 等完整直播源地址"));
-        findViewById(R.id.btnQrLiveScript).setOnClickListener(v ->
-                scanSource(SOURCE_LIVE_SCRIPT, "手机添加直播脚本", "填写 .js 或 .py 的 http 地址"));
+                scanSource(SOURCE_LIVE, "手机添加直播接口", "m3u / txt / json / js / py 地址均可"));
         findViewById(R.id.btnQrVod).setOnClickListener(v ->
-                scanSource(SOURCE_VOD, "手机添加点播接口", "填写完整 http 地址"));
-        findViewById(R.id.btnQrVodScript).setOnClickListener(v ->
-                scanSource(SOURCE_VOD_SCRIPT, "手机添加点播脚本", "填写 TVBox Python .py 脚本地址"));
+                scanSource(SOURCE_VOD, "手机添加点播接口", "json / txt / py 地址均可"));
         findViewById(R.id.btnLocalLive).setOnClickListener(v -> pickLocal(REQ_LOCAL_LIVE));
-        findViewById(R.id.btnLocalLiveScript).setOnClickListener(v -> pickLocal(REQ_LOCAL_SCRIPT));
         findViewById(R.id.btnLocalVod).setOnClickListener(v -> pickLocal(REQ_LOCAL_VOD));
-        findViewById(R.id.btnLocalVodScript).setOnClickListener(v -> pickLocal(REQ_LOCAL_VOD_SCRIPT));
         def.setOnClickListener(v -> {
             Prefs.restoreBuiltin(this);
             etLive.setText("");
-            etLiveScript.setText("");
             etVod.setText("");
-            etVodScript.setText("");
             buildCustomList();
             invalidateSources();
             Util.toast(this, "已恢复内置源，自定义接口已全部清空");
@@ -153,7 +124,7 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.btnCheckUpdate).setOnClickListener(v -> AppUpdate.check(this, true));
         findViewById(R.id.rowGithubHome).setOnClickListener(v -> openUrl(GhMirrors.HOME));
         ((TextView) findViewById(R.id.tvGithubUrl)).setText(GhMirrors.HOME);
-        showQr((ImageView) findViewById(R.id.ivGithubQr), GhMirrors.HOME);
+        showQr((ImageView) findViewById(R.id.ivGithubQr));
         loadQr((ImageView) findViewById(R.id.ivAuthorQr), "author_qr");
         loadQr((ImageView) findViewById(R.id.ivTeaQr), "tea_qr");
 
@@ -251,25 +222,9 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
-    private void showQr(ImageView iv, String text) {
-        try {
-            int size = dp(220);
-            BitMatrix matrix = new MultiFormatWriter()
-                    .encode(text, BarcodeFormat.QR_CODE, size, size);
-            int w = matrix.getWidth();
-            int h = matrix.getHeight();
-            int[] pixels = new int[w * h];
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    pixels[y * w + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
-                }
-            }
-            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
-            bmp.setPixels(pixels, 0, w, 0, 0, w, h);
-            iv.setImageBitmap(bmp);
-        } catch (WriterException e) {
-            Util.toast(this, "二维码生成失败");
-        }
+    /** 三个二维码都用 drawable 里的图片，尺寸统一，避免运行时生成大小不一致。 */
+    private void showQr(ImageView iv) {
+        loadQr(iv, "github_qr");
     }
 
     /** 二维码图放在 res/drawable/<name>.jpg；缺失时占位，避免编译/运行崩溃。 */
@@ -287,13 +242,7 @@ public class SettingsActivity extends AppCompatActivity {
     private void fill() {
         // 输入框只用于“新增”，已有接口在下面的列表里单独删除
         etLive.setText("");
-        etLiveScript.setText("");
         etVod.setText("");
-        etVodScript.setText("");
-        etNameLive.setText("");
-        etNameLiveScript.setText("");
-        etNameVod.setText("");
-        etNameVodScript.setText("");
         buildCustomList();
     }
 
@@ -403,59 +352,72 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void saveAndAdd() {
         String live = etLive.getText().toString().trim();
-        String liveScript = etLiveScript.getText().toString().trim();
         String vod = etVod.getText().toString().trim();
-        String vodScript = etVodScript.getText().toString().trim();
-        if (!live.isEmpty() && !live.startsWith("http") && !LocalConfig.isLocal(live)) {
-            Util.toast(this, "直播源需要以 http 开头，或点「本地」选择文件");
-            return;
-        }
-        if (!vod.isEmpty() && !vod.startsWith("http") && !LocalConfig.isLocal(vod)) {
-            Util.toast(this, "点播聚合地址需要以 http 开头，或点「本地」选择文件");
-            return;
-        }
-        if (!liveScript.isEmpty()) {
-            String low = liveScript.toLowerCase();
-            boolean src = low.startsWith("http") || LocalConfig.isLocal(low);
-            if (!src || !(low.contains(".js") || low.contains(".py"))) {
-                Util.toast(this, "直播脚本需要是 .js 或 .py 的 http 地址或本地文件");
-                return;
-            }
-        }
-        if (!vodScript.isEmpty()) {
-            String low = vodScript.toLowerCase();
-            boolean src = low.startsWith("http://") || low.startsWith("https://")
-                    || LocalConfig.isLocal(low);
-            if (!src || !low.matches(".*\\.py([?#].*)?")) {
-                Util.toast(this, "点播脚本需要是 TVBox Python .py 的 http 地址或本地文件");
-                return;
-            }
-        }
-        if (live.isEmpty() && liveScript.isEmpty() && vod.isEmpty() && vodScript.isEmpty()) {
+        if (live.isEmpty() && vod.isEmpty()) {
             Util.toast(this, "输入框为空，没有新增接口");
             return;
         }
-        Prefs.addLiveUrl(this, live);
-        Prefs.addLiveScript(this, liveScript);
-        Prefs.addVodUrl(this, vod);
-        Prefs.addVodScript(this, vodScript);
-        // 给本次新增的接口命名：留空则在直播源里按 脚本1/内置1/配置1… 自动编号
-        Prefs.setSourceName(this, live, etNameLive.getText().toString());
-        Prefs.setSourceName(this, liveScript, etNameLiveScript.getText().toString());
-        Prefs.setSourceName(this, vod, etNameVod.getText().toString());
-        Prefs.setSourceName(this, vodScript, etNameVodScript.getText().toString());
+        if (!live.isEmpty() && !live.startsWith("http") && !LocalConfig.isLocal(live)) {
+            Util.toast(this, "直播接口需要以 http 开头，或点「本地」选择文件");
+            return;
+        }
+        if (!vod.isEmpty() && !vod.startsWith("http") && !LocalConfig.isLocal(vod)) {
+            Util.toast(this, "点播接口需要以 http 开头，或点「本地」选择文件");
+            return;
+        }
+        StringBuilder tip = new StringBuilder();
+        if (!live.isEmpty()) {
+            addByType(true, live, "");
+            tip.append("直播 ").append(slotLabel(true, live));
+        }
+        if (!vod.isEmpty()) {
+            if (tip.length() > 0) tip.append("；");
+            addByType(false, vod, "");
+            tip.append("点播 ").append(slotLabel(false, vod));
+        }
         etLive.setText("");
-        etLiveScript.setText("");
         etVod.setText("");
-        etVodScript.setText("");
-        etNameLive.setText("");
-        etNameLiveScript.setText("");
-        etNameVod.setText("");
-        etNameVodScript.setText("");
         VodCatalog.clear(this);
         PySpider.clear();
         buildCustomList();
-        Util.toast(this, "已添加，内置源保留；返回直播/点播后生效");
+        Util.toast(this, "已添加（" + tip + "），返回直播/点播后生效");
+    }
+
+    /**
+     * 按地址判断是普通接口还是脚本，再分别落到对应列表：
+     * .py 一律按脚本；直播 .js 也按脚本；其余按普通接口。
+     */
+    private static String slotOf(boolean live, String url) {
+        String low = url.toLowerCase();
+        int cut = low.indexOf('?');
+        if (cut > 0) low = low.substring(0, cut);
+        if (low.endsWith(".py")) return live ? "live_script" : "vod_script";
+        if (live && low.endsWith(".js")) return "live_script";
+        return live ? "live" : "vod";
+    }
+
+    private static String slotLabel(boolean live, String url) {
+        String slot = slotOf(live, url);
+        if ("live_script".equals(slot) || "vod_script".equals(slot)) return "脚本";
+        return "接口";
+    }
+
+    private void addByType(boolean live, String url, String name) {
+        switch (slotOf(live, url)) {
+            case "live_script":
+                Prefs.addLiveScript(this, url);
+                break;
+            case "vod_script":
+                Prefs.addVodScript(this, url);
+                break;
+            case "vod":
+                Prefs.addVodUrl(this, url);
+                break;
+            default:
+                Prefs.addLiveUrl(this, url);
+                break;
+        }
+        if (name != null && !name.isEmpty()) Prefs.setSourceName(this, url, name);
     }
 
     /** 选择本地接口文件：导入到私有目录后，把 file:// 地址填进对应输入框。 */
@@ -483,27 +445,17 @@ public class SettingsActivity extends AppCompatActivity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         final EditText target;
         final String slot;
-        final String tip;
+        final boolean live;
         switch (requestCode) {
             case REQ_LOCAL_LIVE:
                 target = etLive;
                 slot = "live";
-                tip = "直播源支持 .m3u/.m3u8/.txt/.json 文件";
-                break;
-            case REQ_LOCAL_SCRIPT:
-                target = etLiveScript;
-                slot = "live_script";
-                tip = "直播脚本支持 .js/.py 文件";
+                live = true;
                 break;
             case REQ_LOCAL_VOD:
                 target = etVod;
                 slot = "vod";
-                tip = "点播接口支持 .json/.txt 文件";
-                break;
-            case REQ_LOCAL_VOD_SCRIPT:
-                target = etVodScript;
-                slot = "vod_script";
-                tip = "点播脚本支持 TVBox Python .py 文件";
+                live = false;
                 break;
             default:
                 return;
@@ -513,19 +465,17 @@ public class SettingsActivity extends AppCompatActivity {
         // 某些文件提供方拿不到文件名，此时放行，由解析层按内容识别（脚本除外）
         boolean unknownName = !name.contains(".");
         boolean ok;
-        if (requestCode == REQ_LOCAL_SCRIPT) {
-            ok = name.endsWith(".js") || name.endsWith(".py");
-        } else if (requestCode == REQ_LOCAL_VOD_SCRIPT) {
-            ok = name.endsWith(".py");
-        } else if (requestCode == REQ_LOCAL_VOD) {
-            ok = name.endsWith(".json") || name.endsWith(".txt") || unknownName;
-        } else {
+        if (live) {
             ok = name.endsWith(".m3u") || name.endsWith(".m3u8") || name.endsWith(".txt")
                     || name.endsWith(".json") || name.endsWith(".js") || name.endsWith(".py")
                     || unknownName;
+        } else {
+            ok = name.endsWith(".json") || name.endsWith(".txt") || name.endsWith(".py")
+                    || unknownName;
         }
         if (!ok) {
-            Util.toast(this, tip);
+            Util.toast(this, live ? "直播接口支持 m3u/txt/json/js/py 文件"
+                    : "点播接口支持 json/txt/py 文件");
             return;
         }
         new Thread(() -> {
@@ -556,68 +506,28 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void addSourceFromPhone(String kind, String url, String name) {
         if (!validSource(kind, url)) return;
-        boolean builtin;
-        switch (kind) {
-            case SOURCE_LIVE:
-                builtin = url.equals(Prefs.DEFAULT_LIVE);
-                break;
-            case SOURCE_LIVE_SCRIPT:
-                builtin = url.equals(Prefs.DEFAULT_LIVE_SCRIPT);
-                break;
-            case SOURCE_VOD:
-                builtin = url.equals(Prefs.DEFAULT_VOD);
-                break;
-            default:
-                builtin = url.equals(Prefs.DEFAULT_VOD_SCRIPT);
-                break;
-        }
-        if (builtin) {
+        if (isBuiltin(url)) {
             Util.toast(this, "该地址已经是内置接口，无需重复添加");
             return;
         }
-        switch (kind) {
-            case SOURCE_LIVE:
-                Prefs.addLiveUrl(this, url);
-                break;
-            case SOURCE_LIVE_SCRIPT:
-                Prefs.addLiveScript(this, url);
-                break;
-            case SOURCE_VOD:
-                Prefs.addVodUrl(this, url);
-                break;
-            default:
-                Prefs.addVodScript(this, url);
-                break;
-        }
-        Prefs.setSourceName(this, url, name);
+        addByType(SOURCE_LIVE.equals(kind), url, name);
         invalidateSources();
         buildCustomList();
         Util.toast(this, "已添加接口：" + (name.isEmpty() ? url : name) + "，返回直播/点播后生效");
     }
 
-    /** 与「保存」按钮一致的地址校验。 */
+    private boolean isBuiltin(String url) {
+        return url.equals(Prefs.DEFAULT_LIVE) || url.equals(Prefs.DEFAULT_LIVE_SCRIPT)
+                || url.equals(Prefs.DEFAULT_VOD) || url.equals(Prefs.DEFAULT_VOD_SCRIPT);
+    }
+
+    /** 只做最基础的可达性校验，脚本/接口类型交给 slotOf 判断。 */
     private boolean validSource(String kind, String url) {
         String low = url.toLowerCase();
         boolean local = LocalConfig.isLocal(low);
-        if (SOURCE_LIVE.equals(kind) || SOURCE_VOD.equals(kind)) {
-            if (!low.startsWith("http") && !local) {
-                Util.toast(this, SOURCE_LIVE.equals(kind)
-                        ? "直播源需要以 http 开头" : "点播聚合地址需要以 http 开头");
-                return false;
-            }
-            return true;
-        }
-        if (SOURCE_LIVE_SCRIPT.equals(kind)) {
-            boolean src = low.startsWith("http") || local;
-            if (!src || !(low.contains(".js") || low.contains(".py"))) {
-                Util.toast(this, "直播脚本需要是 .js 或 .py 的 http 地址");
-                return false;
-            }
-            return true;
-        }
-        boolean src = low.startsWith("http://") || low.startsWith("https://") || local;
-        if (!src || !low.matches(".*\\.py([?#].*)?")) {
-            Util.toast(this, "点播脚本需要是 TVBox Python .py 的 http 地址");
+        if (!low.startsWith("http") && !local) {
+            Util.toast(this, SOURCE_LIVE.equals(kind)
+                    ? "直播接口需要以 http 开头" : "点播接口需要以 http 开头");
             return false;
         }
         return true;
