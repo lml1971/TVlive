@@ -88,7 +88,7 @@
             <LinearLayout
                 android:id="@+id/cardLive"
                 android:layout_width="0dp"
-                android:layout_height="196dp"
+                android:layout_height="224dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_card_focusable"
                 android:clickable="true"
@@ -138,7 +138,7 @@
             <LinearLayout
                 android:id="@+id/cardVod"
                 android:layout_width="0dp"
-                android:layout_height="196dp"
+                android:layout_height="224dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_card_focusable"
                 android:clickable="true"

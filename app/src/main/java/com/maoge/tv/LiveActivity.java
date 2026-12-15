@@ -88,11 +88,6 @@ public class LiveActivity extends AppCompatActivity {
     private static final int HIJACK_MAX_RETRY = 2;
     /** 脚本直播地址带时效，重连无效时重新执行脚本换新地址。 */
     private int scriptRefreshes = 0;
-    /** 正在用缓存播放、后台刷新频道列表；刷新失败不打断播放。 */
-    private boolean refreshing = false;
-    /** 开机正在播缓存列表；出图前失败不弹解析错误，直接回到正常加载。 */
-    private boolean cacheBoot = false;
-    private long cacheBootAt = 0;
     private long readySince = 0;
 
     /** 置顶节目单。 */
@@ -138,13 +133,6 @@ public class LiveActivity extends AppCompatActivity {
         @Override
         public void run() {
             tvClock.setText(Util.time());
-            // 缓存地址整体失效时播放器可能一直缓冲，4 秒内没出图就回退到正常加载
-            if (cacheBoot && System.currentTimeMillis() - cacheBootAt > 4000
-                    && (player == null || player.getPlaybackState() != Player.STATE_READY)) {
-                cacheBoot = false;
-                refreshing = false;
-                loadSource(false);
-            }
             checkStall();
             updateEpgBar();
             if (hud != null) hud.tick();
@@ -269,44 +257,10 @@ public class LiveActivity extends AppCompatActivity {
         currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
                 Prefs.liveSourceIndex(this, currentMode));
 
-        // 先播缓存列表（原文重新解析），避免开机后干等脚本执行；随后后台刷新。
-        String cachedText = LiveCache.loadText(this);
-        List<LiveGroup> cached = cachedText == null ? null
-                : LiveParser.parse(cachedText, "cache");
-        if (cached != null && cached.isEmpty()) cached = null;
-        boolean cacheStarted = false;
-        if (cached != null) {
-            groups.clear();
-            groups.addAll(cached);
-            loaded = true;
-            groupAdapter.notifyDataSetChanged();
-            updateGroupTitle();
-            startEpg();
-            int[] found = findChannel(Prefs.lastLiveGroup(this), Prefs.lastLiveChannel(this));
-            int gi = found != null ? found[0] : firstNonEmptyGroup();
-            int ci = found != null ? found[1] : 0;
-            int si = 0;
-            if (gi < groups.size() && ci < groups.get(gi).channels.size()) {
-                si = Math.min(Math.max(0, Prefs.lastLiveSource(this)),
-                        Math.max(0, groups.get(gi).channels.get(ci).urls.size() - 1));
-                cacheStarted = true;
-            }
-            if (cacheStarted) {
-                refreshing = true;
-                cacheBoot = true;
-                cacheBootAt = System.currentTimeMillis();
-                playAt(gi, ci, si, true);
-                loadingBox.setVisibility(View.GONE);
-                // 让首帧先出来，再跑脚本刷新列表，避免抢带宽拖慢出图
-                handler.postDelayed(() -> {
-                    if (refreshing) loadSource(true);
-                }, 1500);
-            } else {
-                loadSource(false);
-            }
-        } else {
-            loadSource(false);
-        }
+        // 不缓存直播频道列表/播放地址，每次启动都重新执行脚本或读取源，
+        // 避免拿过期地址起播导致解析失败、卡顿。
+        LiveCache.clearLegacy(this);
+        loadSource(false);
         handler.post(tick);
     }
 
@@ -325,21 +279,13 @@ public class LiveActivity extends AppCompatActivity {
         Prefs.setLiveSourceIndex(this, mode, source);
         final int seq = ++loadSeq;
         if (!keep) {
-            // 用户主动换源/切模式，放弃“缓存后台刷新”状态
-            refreshing = false;
             loadingBox.setVisibility(View.VISIBLE);
             loadingText.setText("正在加载" + LiveRepository.sourceLabel(this,mode, source) + "…");
         }
         errorBox.setVisibility(View.GONE);
         LiveRepository.load(this, mode, source, (result, error) -> runOnUiThread(() -> {
             if (seq != loadSeq) return;
-            boolean wasRefreshing = refreshing;
             if (result == null || result.isEmpty()) {
-                if (wasRefreshing) {
-                    // 后台刷新失败不影响缓存频道的播放
-                    refreshing = false;
-                    return;
-                }
                 triedModes.add(mode + ":" + source);
                 if (loadNextSource(keep)) return;
             }
@@ -348,8 +294,6 @@ public class LiveActivity extends AppCompatActivity {
                 showError("直播源加载失败\n" + (error == null ? "" : error));
                 return;
             }
-            refreshing = false;
-            LiveCache.saveText(this, LiveCache.toText(result));
             groups.clear();
             groups.addAll(result);
             loaded = true;
@@ -377,24 +321,6 @@ public class LiveActivity extends AppCompatActivity {
                     Util.toast(this, "已切换到" + LiveRepository.sourceLabel(this,currentMode, currentSourceIndex) + "同名节目：" + name);
                     return;
                 }
-            }
-            // 缓存已在正常播放时的后台刷新：若拿到了新地址（直播地址带时效），
-            // 必须真正重载播放器，否则会一直播到旧地址过期而卡顿卡死。
-            if (wasRefreshing && current != null && player != null && player.isPlaying()) {
-                int[] found = findChannel(current.group, current.name);
-                if (found != null) {
-                    groupIndex = found[0];
-                    channelIndex = found[1];
-                    current = groups.get(found[0]).channels.get(found[1]);
-                    reloadCurrentIfUrlChanged();
-                }
-                saveLast();
-                updateOsd();
-                if (overlayVisible) {
-                    channelAdapter.notifyDataSetChanged();
-                    scrollOverlayToCurrent();
-                }
-                return;
             }
             int gi = 0, ci = 0;
             String wantGroup = current != null ? current.group : Prefs.lastLiveGroup(LiveActivity.this);
@@ -611,7 +537,6 @@ public class LiveActivity extends AppCompatActivity {
                     loadingBox.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
                     bufferSince = 0;
-                    cacheBoot = false;
                     if (readySince == 0) {
                         readySince = System.currentTimeMillis();
                         scheduleScriptRefresh();
@@ -656,14 +581,6 @@ public class LiveActivity extends AppCompatActivity {
         if (current == null) return;
 
         Log.w(TAG, "source failed: " + reason + " " + playingRaw);
-
-        // 缓存列表整体过期时，不显示解析/播放错误，直接回到正常加载
-        if (cacheBoot && readySince == 0) {
-            cacheBoot = false;
-            refreshing = false;
-            loadSource(false);
-            return;
-        }
 
         // 同一地址的重连次数只由“换源/重新起播”重置，避免每次恢复十几秒后
         // 又清零计数，导致反复重连同一失效地址、永远不换源。
@@ -738,8 +655,6 @@ public class LiveActivity extends AppCompatActivity {
     private boolean trySelfHeal(String reason) {
         if (current == null) return false;
         if (NanoHost.isNanoUrl(playingRaw)) return false;
-        // 缓存地址可能整体过期，交给 onSourceFailed 立刻回退到正常加载，避免多等两秒
-        if (cacheBoot) return false;
         if (hijackRetries >= HIJACK_MAX_RETRY) return false;
         hijackRetries++;
         final String key = current.key();
@@ -820,12 +735,6 @@ public class LiveActivity extends AppCompatActivity {
     }
 
     private void onChannelFailed(String reason) {
-        if (cacheBoot && readySince == 0) {
-            cacheBoot = false;
-            refreshing = false;
-            loadSource(false);
-            return;
-        }
         if (current != null) failedChannels.add(current.key());
 
         // 1) 优先在其他分组里找同名节目，保持“看同一个台”而不是乱跳台
@@ -1005,7 +914,6 @@ public class LiveActivity extends AppCompatActivity {
     }
 
     private void applyRefreshedGroups(List<LiveGroup> result, int[] found, int wantSource) {
-        LiveCache.saveText(this, LiveCache.toText(result));
         groups.clear();
         groups.addAll(result);
         groupIndex = found[0];

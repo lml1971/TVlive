@@ -20,6 +20,8 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
         // 回到首页时释放上次点播会话，避免静态持有整份详情
         VodSession.clear();
+        // 启动即清掉旧版直播列表缓存，避免用过期频道地址起播
+        LiveCache.clearLegacy(this);
 
         TextView version = findViewById(R.id.tvVersion);
         String vn = "";

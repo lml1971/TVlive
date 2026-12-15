@@ -66,10 +66,25 @@ public final class LiveScript {
         return runJsApi(c, u, ext, url);
     }
 
+    private static String loadCode(Context c, String url) throws Exception {
+        String cached = LiveCache.code(c, url);
+        if (cached != null) return cached;
+        try {
+            String code = com.maoge.tv.Net.getSmart(url);
+            if (code != null && !code.trim().isEmpty()) LiveCache.saveCode(c, url, code);
+            return code;
+        } catch (Exception e) {
+            // 脚本地址暂时不可达时，用旧源码执行，频道仍由脚本实时请求
+            String stale = LiveCache.anyCode(c, url);
+            if (stale != null) return stale;
+            throw e;
+        }
+    }
+
     // ---------------- JS ----------------
 
     private static String runJs(Context ctx, String url) throws Exception {
-        final String code = com.maoge.tv.Net.getSmart(url);
+        final String code = loadCode(ctx, url);
         Future<String> f = EXEC.submit(() -> {
             org.mozilla.javascript.Context cx = org.mozilla.javascript.Context.enter();
             try {
@@ -98,7 +113,7 @@ public final class LiveScript {
     }
 
     private static String runJsApi(Context ctx, String url, String ext, String arg) throws Exception {
-        final String code = com.maoge.tv.Net.getSmart(url);
+        final String code = loadCode(ctx, url);
         Future<String> f = EXEC.submit(() -> {
             org.mozilla.javascript.Context cx = org.mozilla.javascript.Context.enter();
             try {
@@ -258,7 +273,7 @@ public final class LiveScript {
 
     private static String runPython(Context c, String url) throws Exception {
         if (!PySpider.available()) throw new Exception("Python 运行时不可用");
-        String code = com.maoge.tv.Net.getSmart(url);
+        String code = loadCode(c, url);
         final File f = new File(c.getFilesDir(), "live_" + Util.md5(url) + ".py");
         try (FileOutputStream fos = new FileOutputStream(f)) {
             fos.write(code.getBytes(StandardCharsets.UTF_8));
@@ -285,7 +300,7 @@ public final class LiveScript {
 
     private static String runPythonApi(Context c, String url, String ext, String arg) throws Exception {
         if (!PySpider.available()) throw new Exception("Python 运行时不可用");
-        String code = com.maoge.tv.Net.getSmart(url);
+        String code = loadCode(c, url);
         final File f = new File(c.getFilesDir(), "liveapi_" + Util.md5(url) + ".py");
         try (FileOutputStream fos = new FileOutputStream(f)) {
             fos.write(code.getBytes(StandardCharsets.UTF_8));
