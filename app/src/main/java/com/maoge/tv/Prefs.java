@@ -30,12 +30,12 @@ public final class Prefs {
     /** 内置脚本可被远程配置覆盖，未配置时用代码内常量。 */
     private static String builtinLiveScript() {
         String v = BuiltinConfig.liveScript();
-        return v == null || v.trim().isEmpty() ? builtinLiveScript() : v.trim();
+        return v == null || v.trim().isEmpty() ? DEFAULT_LIVE_SCRIPT : v.trim();
     }
 
     private static String builtinVodScript() {
         String v = BuiltinConfig.vodScript();
-        return v == null || v.trim().isEmpty() ? builtinVodScript() : v.trim();
+        return v == null || v.trim().isEmpty() ? DEFAULT_VOD_SCRIPT : v.trim();
     }
 
     private Prefs() {
@@ -64,10 +64,10 @@ public final class Prefs {
         sp(c).edit().putString("vod_url", v == null ? "" : v.trim()).apply();
     }
 
-    /** 内置 + 用户添加的直播接口；内置始终保留。 */
+    /** 内置（可多条）+ 用户添加的直播接口；内置始终保留。 */
     public static List<String> liveUrls(Context c) {
         List<String> out = new ArrayList<>();
-        addUrl(out, liveUrl(c));
+        for (String s : BuiltinConfig.liveUrls()) addUrl(out, s);
         addUrl(out, customLiveUrl(c));
         for (String s : extraLives(c)) addUrl(out, s);
         return out;
@@ -372,6 +372,9 @@ public final class Prefs {
         if (url == null) return "";
         String s = url.trim();
         if (s.isEmpty()) return "";
+        // 内置源的名称由远程配置下发，优先于用户自定义名称
+        String builtin = BuiltinConfig.liveName(s);
+        if (!builtin.isEmpty()) return builtin;
         try {
             return nameMap(c).optString(s, "");
         } catch (Exception e) {

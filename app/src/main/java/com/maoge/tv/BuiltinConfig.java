@@ -4,13 +4,17 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 内置接口远程配置：启动时从 mgcftvjh 仓库根目录拉取一次，
  * 成功则写入本地缓存，下次启动即便网络失败也继续沿用，做到不升级版本也能换源。
  * 拉取线路与检查更新一致（多镜像加速竞速）。
- * 文档格式（每行一条，缺省项留空则该项不可用）：
- *   live=https://...        # 内置直播接口
- *   vod=https://...         # 内置点播聚合接口
+ *
+ * 文档格式（每行一条，键=值，# 或 // 开头为注释）：
+ *   live=名称|https://...   # 内置直播源，可写多条，名称与地址用 | 分隔（省略名称则只写地址）
+ *   vod=https://...         # 内置点播聚合/仓库源地址
  *   live_script=https://... # 内置直播脚本
  *   vod_script=https://...  # 内置点播脚本
  */
@@ -21,8 +25,20 @@ final class BuiltinConfig {
             "https://raw.githubusercontent.com/lml1971/mgcftvjh/refs/heads/main/builtin.txt";
     private static final String SP = "builtin_cfg";
 
+    /** 一条内置直播源：名称 + 地址。 */
+    static final class LiveSource {
+        final String name;
+        final String url;
+
+        LiveSource(String name, String url) {
+            this.name = name == null ? "" : name;
+            this.url = url;
+        }
+    }
+
     private static volatile boolean loading;
-    private static String live = "";
+    // 内置直播源列表（整体替换，读写线程安全），缓存里按行存成 名称|地址。
+    private static volatile List<LiveSource> lives = new ArrayList<>();
     private static String vod = "";
     private static String liveScript = "";
     private static String vodScript = "";
@@ -30,8 +46,27 @@ final class BuiltinConfig {
     private BuiltinConfig() {
     }
 
+    /** 兼容旧调用：返回第一个内置直播源地址，没有则空串。 */
     static String live() {
-        return live;
+        List<LiveSource> l = lives;
+        return l.isEmpty() ? "" : l.get(0).url;
+    }
+
+    /** 全部内置直播源地址（保持配置里的先后顺序）。 */
+    static List<String> liveUrls() {
+        List<String> out = new ArrayList<>();
+        for (LiveSource s : lives) out.add(s.url);
+        return out;
+    }
+
+    /** 内置直播源的自定义名称；未命名或非内置源返回空串。 */
+    static String liveName(String url) {
+        if (url == null) return "";
+        String s = url.trim();
+        for (LiveSource it : lives) {
+            if (it.url.equals(s)) return it.name;
+        }
+        return "";
     }
 
     static String vod() {
@@ -50,7 +85,7 @@ final class BuiltinConfig {
     static void load(final Context context) {
         final Context app = context.getApplicationContext();
         SharedPreferences sp = app.getSharedPreferences(SP, Context.MODE_PRIVATE);
-        live = sp.getString("live", "");
+        lives = parseLives(sp.getString("live", ""));
         vod = sp.getString("vod", "");
         liveScript = sp.getString("live_script", "");
         vodScript = sp.getString("vod_script", "");
@@ -80,7 +115,8 @@ final class BuiltinConfig {
                 || check.toLowerCase().contains("<html")) {
             return false;
         }
-        String l = live, v = vod, ls = liveScript, vs = vodScript;
+        List<LiveSource> newLives = new ArrayList<>();
+        String v = vod, ls = liveScript, vs = vodScript;
         boolean any = false;
         for (String line : raw.split("\\r?\\n")) {
             String s = line.trim();
@@ -92,10 +128,15 @@ final class BuiltinConfig {
             if (val.isEmpty()) continue;
             switch (key) {
                 case "live":
-                case "直播":
-                    l = val;
-                    any = true;
+                case "直播": {
+                    // 直播源可多条，逐行累积，不去重（允许同名不同源）
+                    LiveSource src = parseLiveLine(val);
+                    if (src != null) {
+                        newLives.add(src);
+                        any = true;
+                    }
                     break;
+                }
                 case "vod":
                 case "点播":
                     v = val;
@@ -116,16 +157,60 @@ final class BuiltinConfig {
             }
         }
         if (!any) return false;
-        live = l;
+        lives = newLives;
         vod = v;
         liveScript = ls;
         vodScript = vs;
         app.getSharedPreferences(SP, Context.MODE_PRIVATE).edit()
-                .putString("live", l)
+                .putString("live", joinLives(newLives))
                 .putString("vod", v)
                 .putString("live_script", ls)
                 .putString("vod_script", vs)
                 .apply();
         return true;
+    }
+
+    /** 解析一行直播源：支持 名称|地址、名称｜地址、纯地址。 */
+    private static LiveSource parseLiveLine(String val) {
+        String s = val == null ? "" : val.trim();
+        if (s.isEmpty()) return null;
+        String name = "";
+        String url = s;
+        int sep = nameSeparator(s);
+        if (sep > 0) {
+            name = s.substring(0, sep).trim();
+            url = s.substring(sep + 1).trim();
+        }
+        if (url.isEmpty()) return null;
+        return new LiveSource(name, url);
+    }
+
+    /** 名称与地址的分隔符位置：英文 | 或中文 ｜，取靠前者；-1 表示没有。 */
+    private static int nameSeparator(String s) {
+        int a = s.indexOf('|');
+        int b = s.indexOf('｜');
+        if (a < 0) return b;
+        if (b < 0) return a;
+        return Math.min(a, b);
+    }
+
+    private static List<LiveSource> parseLives(String raw) {
+        List<LiveSource> out = new ArrayList<>();
+        if (raw == null) return out;
+        for (String line : raw.split("\\r?\\n")) {
+            LiveSource s = parseLiveLine(line);
+            if (s != null) out.add(s);
+        }
+        return out;
+    }
+
+    private static String joinLives(List<LiveSource> list) {
+        StringBuilder sb = new StringBuilder();
+        for (LiveSource s : list) {
+            if (sb.length() > 0) sb.append('\n');
+            if (s.name.isEmpty()) sb.append(s.url);
+            else sb.append(s.name).append('|').append(s.url);
+        }
+        return sb.toString();
     }
 }

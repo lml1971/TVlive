@@ -196,6 +196,18 @@ public final class VodCatalog {
             }
         } else if (body.startsWith("{")) {
             JSONObject root = new JSONObject(body);
+            // 仓库源：{"storeHouse":[{"siteName":"名称","siteUrl":"地址"},...]}
+            // 把仓库里每个 siteUrl 展开成一条独立的点播线路，名称取 siteName。
+            JSONArray store = root.optJSONArray("storeHouse");
+            if (store != null) {
+                for (int i = 0; i < store.length(); i++) {
+                    JSONObject j = store.optJSONObject(i);
+                    if (j == null) continue;
+                    String u = JsonUtil.optString(j, "siteUrl", "sourceUrl", "url", "api");
+                    String n = JsonUtil.optString(j, "siteName", "sourceName", "name", "title");
+                    if (!u.isEmpty()) out.add(new Line(n.isEmpty() ? ("仓库" + (i + 1)) : n, u));
+                }
+            }
             JSONArray urls = root.optJSONArray("urls");
             if (urls != null) {
                 for (int i = 0; i < urls.length(); i++) {
