@@ -332,8 +332,8 @@ public final class VodCatalog {
         if (isPythonScript(line.url)) {
             // 单个 .py 脚本直接生成一个 PY 站点，省去先下载再解析配置的步骤。
             VodSite site = new VodSite();
-            site.name = Prefs.DEFAULT_VOD_SCRIPT.equals(line.url)
-                    ? "大师兄（内置）" : "Python 脚本";
+            site.name = BuiltinConfig.vodScript().equals(line.url)
+                    ? "内置点播脚本" : "Python 脚本";
             site.key = Util.md5(VodSite.KIND_PY + "|" + line.url + "|");
             site.type = "4";
             site.api = line.url;

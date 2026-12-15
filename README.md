@@ -63,7 +63,11 @@ keystore/release.jks                     发布签名（别名 tvlivekey）
 ## 代码与 APK 简要说明
 
 - **代码**：直播支持内置源、点播配置 `lives`、JS / PY 脚本三种来源；点播支持 CMS、
-  drpy 规则、PY 爬虫与配置自带 `spider` jar。所有接口地址均内置并隐藏，用户可留空使用默认源。
+  drpy 规则、PY 爬虫与配置自带 `spider` jar。
+- **远程配置**：包内不再硬编码任何直播 / 点播 / 脚本地址。内置接口与跑马灯内容由
+  `lml1971/mgcftvjh` 仓库根目录的 `builtin.txt`、`notice.txt` 下发，拉取策略与
+  检查更新一致（多镜像并发测速、取最快可达线路），改配置无需升级版本；
+  远程不可达且无缓存时没有可用源（空壳）。
 - **APK**：推送到 `main` 后 GitHub Actions 自动构建签名包，发布到 Releases：
   `v2.0.<run_number>` → `MaogeTV-v2.0.<run_number>.apk`（附 `SHA256.txt`）。
   升级请覆盖安装，需保持同一签名。
