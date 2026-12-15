@@ -80,6 +80,12 @@ public class LiveActivity extends AppCompatActivity {
     private int stallTicks = 0;
     /** 同一线路原地重连次数，避免一次网络抖动就直接换台。 */
     private int sameSourceRetries = 0;
+    /**
+     * 直播源被劫持/跳到广告页时，自动重连同一直播源的次数。
+     * 效果等价于手动“换台再换回来”，并逐次更换请求 UA/Referer 绕过劫持。
+     */
+    private int hijackRetries = 0;
+    private static final int HIJACK_MAX_RETRY = 2;
     /** 脚本直播地址带时效，重连无效时重新执行脚本换新地址。 */
     private int scriptRefreshes = 0;
     /** 正在用缓存播放、后台刷新频道列表；刷新失败不打断播放。 */
@@ -494,6 +500,7 @@ public class LiveActivity extends AppCompatActivity {
         channelIndex = ci;
         current = g.channels.get(ci);
         sameSourceRetries = 0;
+        hijackRetries = 0;
         readySince = 0;
         if (manual) {
             failedChannels.clear();
@@ -533,6 +540,7 @@ public class LiveActivity extends AppCompatActivity {
             onSourceFailed("地址为空");
             return;
         }
+        if (hijackRetries > 0) applyAntiHijackHeaders(p);
         String[] modes = Players.modes(p.url);
         attemptMode = 0;
         startPlayer(p, modes[0]);
@@ -607,10 +615,14 @@ public class LiveActivity extends AppCompatActivity {
                     if (readySince == 0) {
                         readySince = System.currentTimeMillis();
                         scheduleScriptRefresh();
+                        maybeReloadAdSource(token);
                     }
                 } else if (state == Player.STATE_ENDED) {
                     handler.post(() -> {
-                        if (token == playToken) onSourceFailed("播放结束");
+                        if (token != playToken) return;
+                        // 直播频道正常不会“播放结束”，多半是被换成了广告/点播片源；
+                        // 自动重连一次同一直播源，等同于手动换台再换回来。
+                        if (!trySelfHeal("片源结束")) onSourceFailed("播放结束");
                     });
                 }
             }
@@ -620,7 +632,11 @@ public class LiveActivity extends AppCompatActivity {
                 if (token != playToken) return;
                 Log.w(TAG, "player error: " + error.getErrorCodeName());
                 handler.post(() -> {
-                    if (token == playToken) onSourceFailed(error.getErrorCodeName());
+                    if (token != playToken) return;
+                    // 首次连接就失败，常见于源被劫持跳到广告页/返回错误内容；
+                    // 先同源自动重连（并更换 UA/Referer），再判定为源失效。
+                    if (readySince == 0 && trySelfHeal("连接异常")) return;
+                    onSourceFailed(error.getErrorCodeName());
                 });
             }
         });
@@ -707,11 +723,83 @@ public class LiveActivity extends AppCompatActivity {
         int next = nextSource();
         if (next >= 0) {
             sourceIndex = next;
+            hijackRetries = 0;
             updateOsd();
             playCurrent();
             return;
         }
         onChannelFailed(reason);
+    }
+
+    /**
+     * 直播源被劫持/返回广告页时，自动重连同一直播源（等价于手动换台再换回来）。
+     * 每次重连换一组 UA/Referer，提高第二次请求拿到正片的概率。
+     */
+    private boolean trySelfHeal(String reason) {
+        if (current == null) return false;
+        if (NanoHost.isNanoUrl(playingRaw)) return false;
+        // 缓存地址可能整体过期，交给 onSourceFailed 立刻回退到正常加载，避免多等两秒
+        if (cacheBoot) return false;
+        if (hijackRetries >= HIJACK_MAX_RETRY) return false;
+        hijackRetries++;
+        final String key = current.key();
+        final int retrySource = sourceIndex;
+        final int retrySeq = loadSeq;
+        Log.w(TAG, "self-heal " + hijackRetries + "/" + HIJACK_MAX_RETRY + ": " + reason);
+        Util.toast(this, "直播源异常（" + reason + "），正在自动重连（"
+                + hijackRetries + "/" + HIJACK_MAX_RETRY + "）…");
+        handler.postDelayed(() -> {
+            if (loadSeq != retrySeq) return;
+            if (current == null || !current.key().equals(key)) return;
+            if (sourceIndex != retrySource) return;
+            bufferSince = 0;
+            sameSourceRetries = 0;
+            readySince = 0;
+            playCurrent();
+        }, 600L + hijackRetries * 400L);
+        return true;
+    }
+
+    /**
+     * 直播频道却拿到“非直播”的短点播片源（典型是被塞了前置广告/跳转广告），
+     * 自动重新拉取一次；多数情况下第二次请求即为正片。
+     */
+    private void maybeReloadAdSource(int token) {
+        if (player == null || current == null) return;
+        if (hijackRetries >= HIJACK_MAX_RETRY) return;
+        boolean live;
+        long duration;
+        try {
+            live = player.isCurrentMediaItemLive();
+            duration = player.getDuration();
+        } catch (Exception e) {
+            return;
+        }
+        if (live || duration <= 0 || duration > 120_000) return;
+        final String key = current.key();
+        handler.postDelayed(() -> {
+            if (token != playToken) return;
+            if (current == null || !current.key().equals(key)) return;
+            trySelfHeal("疑似广告片源");
+        }, 1200);
+    }
+
+    /** 重连时更换请求标识，绕过按 UA/来源页投放广告的劫持。 */
+    private void applyAntiHijackHeaders(Players.ParsedUrl p) {
+        if (p == null) return;
+        p.headers.put("User-Agent", hijackRetries == 1
+                ? "VLC/3.0.20 LibVLC/3.0.20" : "okhttp/4.12.0");
+        String referer = p.headers.get("Referer");
+        if (referer == null || referer.isEmpty()) {
+            try {
+                java.net.URI u = new java.net.URI(p.url);
+                if (u.getScheme() != null && u.getHost() != null) {
+                    p.headers.put("Referer", u.getScheme() + "://" + u.getHost() + "/");
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        p.headers.put("Connection", "close");
     }
 
     private int nextSource() {
@@ -864,6 +952,7 @@ public class LiveActivity extends AppCompatActivity {
         if (fresh.equals(playingRaw)) return;
         readySince = 0;
         sameSourceRetries = 0;
+        hijackRetries = 0;
         playCurrent();
     }
 
@@ -1083,6 +1172,7 @@ public class LiveActivity extends AppCompatActivity {
         }
         failedUrls.clear();
         sameSourceRetries = 0;
+        hijackRetries = 0;
         scriptRefreshes = 0;
         readySince = 0;
         triedModes.clear();
@@ -1130,6 +1220,8 @@ public class LiveActivity extends AppCompatActivity {
                 }
                 if (stuck > 20000) {
                     bufferSince = 0;
+                    // 首次连接就长时间缓冲，可能是被劫持到了无效页面；先同源重连一次
+                    if (readySince == 0 && trySelfHeal("缓冲超时")) return;
                     onSourceFailed("缓冲超时");
                 }
             }
@@ -1155,6 +1247,7 @@ public class LiveActivity extends AppCompatActivity {
         failedChannels.clear();
         failedUrls.clear();
         sameSourceRetries = 0;
+        hijackRetries = 0;
         scriptRefreshes = 0;
         readySince = 0;
         errorBox.setVisibility(View.GONE);

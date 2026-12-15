@@ -57,7 +57,8 @@ public final class Players {
     /** Mime types to try, in order. A null element means "let ExoPlayer sniff". */
     public static String[] modes(String url) {
         String u = url == null ? "" : url.toLowerCase(Locale.US);
-        if (u.contains(".m3u8")) return new String[]{MimeTypes.APPLICATION_M3U8};
+        // 有些接口把格式放在参数里（?type=m3u8 / format=m3u8），也按 HLS 处理
+        if (u.contains("m3u8")) return new String[]{MimeTypes.APPLICATION_M3U8};
         if (u.contains(".mpd")) return new String[]{MimeTypes.APPLICATION_MPD};
         if (u.contains(".mp4") || u.contains(".m4v")) return new String[]{MimeTypes.APPLICATION_MP4};
         if (u.contains(".flv")) return new String[]{"video/x-flv"};
