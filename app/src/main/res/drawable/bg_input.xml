@@ -1,6 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#E6111C2A" />
-    <corners android:radius="10dp" />
-    <stroke android:width="1dp" android:color="@color/line" />
-</shape>
+<!-- 输入框：聚焦时显示薄荷青描边，便于遥控器定位 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="#14263B" />
+            <corners android:radius="12dp" />
+            <stroke
+                android:width="2dp"
+                android:color="@color/accent2" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="#E60E1A29" />
+            <corners android:radius="12dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/line" />
+        </shape>
+    </item>
+</selector>

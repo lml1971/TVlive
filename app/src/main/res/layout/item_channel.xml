@@ -6,12 +6,19 @@
     android:background="@drawable/bg_item_focusable"
     android:focusable="true"
     android:gravity="center_vertical"
-    android:minHeight="52dp"
+    android:minHeight="54dp"
     android:orientation="horizontal"
-    android:paddingLeft="14dp"
+    android:paddingLeft="16dp"
     android:paddingTop="8dp"
     android:paddingRight="12dp"
     android:paddingBottom="8dp">
+
+    <View
+        android:layout_width="3dp"
+        android:layout_height="18dp"
+        android:layout_gravity="center_vertical"
+        android:layout_marginEnd="12dp"
+        android:background="@color/accent2" />
 
     <TextView
         android:id="@+id/tvName"
@@ -28,8 +35,13 @@
         android:id="@+id/tvCount"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/bg_badge"
         android:duplicateParentState="true"
+        android:paddingLeft="8dp"
+        android:paddingTop="2dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="2dp"
         android:textColor="@color/text_item_accent"
         android:textSize="10sp" />
 </LinearLayout>

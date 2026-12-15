@@ -1,17 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#070C13</color>
-    <color name="bg2">#0C1622</color>
-    <color name="surface">#111C2A</color>
-    <color name="surface2">#18273A</color>
-    <color name="surface3">#22344B</color>
-    <color name="line">#293B52</color>
-    <color name="accent">#FF7A2F</color>
-    <color name="accent_dark">#D95A16</color>
+    <!-- 深空蓝底 + 琥珀橙主色 + 薄荷青辅色 -->
+    <color name="bg">#050A12</color>
+    <color name="bg2">#0A1523</color>
+    <color name="surface">#0F1B2B</color>
+    <color name="surface2">#16263A</color>
+    <color name="surface3">#1F3350</color>
+    <color name="line">#26384E</color>
+    <color name="line_soft">#1A2A3D</color>
+    <color name="accent">#FF8A3D</color>
+    <color name="accent_dark">#E06A15</color>
     <color name="accent2">#2BE0C8</color>
-    <color name="text">#F2F7FC</color>
-    <color name="text_dim">#9CAFC3</color>
-    <color name="text_faint">#6B7F95</color>
+    <color name="accent2_dark">#17B7A3</color>
+    <color name="text">#F4F8FD</color>
+    <color name="text_dim">#9FB3C8</color>
+    <color name="text_faint">#6E8399</color>
+    <color name="scrim">#E6050A12</color>
     <color name="black">#000000</color>
     <color name="transparent">#00000000</color>
     <color name="bg_icon">#0C1622</color>

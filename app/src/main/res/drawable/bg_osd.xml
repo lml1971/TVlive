@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 播放器上的浮动信息条：半透明磨砂 + 细高光边 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#B3070C13" />
-    <corners android:radius="14dp" />
-    <stroke android:width="1dp" android:color="#33FFFFFF" />
+    <gradient
+        android:angle="270"
+        android:endColor="#C4050A12"
+        android:startColor="#DE0B1522" />
+    <corners android:radius="16dp" />
+    <stroke
+        android:width="1dp"
+        android:color="#26FFFFFF" />
 </shape>

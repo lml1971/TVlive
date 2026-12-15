@@ -1,9 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient
-        android:angle="315"
-        android:centerColor="#0D1A29"
-        android:endColor="#0A111B"
-        android:startColor="#060A10"
-        android:type="linear" />
-</shape>
+<!-- 深空渐变 + 中心冷光晕，作为全 App 统一底色 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <gradient
+                android:angle="270"
+                android:centerColor="#070F1B"
+                android:endColor="#04080F"
+                android:startColor="#0C1929"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <gradient
+                android:centerColor="#0D274C7A"
+                android:endColor="#00274C7A"
+                android:gradientRadius="80%p"
+                android:startColor="#1F274C7A"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

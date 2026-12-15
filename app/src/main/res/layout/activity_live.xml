@@ -27,18 +27,19 @@
         android:visibility="gone">
 
         <ProgressBar
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:indeterminateTint="@color/accent2" />
 
         <TextView
             android:id="@+id/loadingText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
+            android:letterSpacing="0.1"
             android:text="@string/loading"
             android:textColor="@color/text_dim"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -63,7 +64,7 @@
             style="@style/Btn.Accent"
             android:layout_width="wrap_content"
             android:layout_height="46dp"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="16dp"
             android:text="@string/retry" />
     </LinearLayout>
 
@@ -98,13 +99,14 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="8dp"
-        android:layout_marginRight="22dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginRight="26dp"
+        android:letterSpacing="0.04"
         android:shadowColor="#000000"
         android:shadowDx="1"
         android:shadowDy="1"
         android:shadowRadius="2"
-        android:textColor="#E6F1FF"
+        android:textColor="#CCE3F4"
         android:textSize="13sp" />
 
     <LinearLayout
@@ -112,18 +114,24 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
-        android:layout_marginLeft="22dp"
-        android:layout_marginTop="42dp"
+        android:layout_marginLeft="26dp"
+        android:layout_marginTop="46dp"
         android:background="@drawable/bg_osd"
         android:clickable="false"
         android:focusable="false"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingLeft="14dp"
-        android:paddingTop="7dp"
-        android:paddingRight="14dp"
-        android:paddingBottom="7dp"
+        android:paddingTop="8dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="8dp"
         android:visibility="gone">
+
+        <View
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_dot_accent2" />
 
         <TextView
             android:id="@+id/tvEpgNow"
@@ -159,18 +167,24 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
-        android:layout_marginLeft="22dp"
-        android:layout_marginTop="92dp"
-        android:layout_marginRight="22dp"
+        android:layout_marginLeft="26dp"
+        android:layout_marginTop="96dp"
+        android:layout_marginRight="26dp"
         android:layout_marginBottom="22dp"
         android:background="@drawable/bg_osd"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingLeft="18dp"
-        android:paddingTop="10dp"
-        android:paddingRight="20dp"
-        android:paddingBottom="10dp"
+        android:paddingTop="12dp"
+        android:paddingRight="22dp"
+        android:paddingBottom="12dp"
         android:visibility="gone">
+
+        <View
+            android:layout_width="3dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="14dp"
+            android:background="@color/accent" />
 
         <LinearLayout
             android:layout_width="wrap_content"
@@ -181,26 +195,33 @@
                 android:id="@+id/tvChannel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:letterSpacing="0.02"
                 android:textColor="@color/text"
-                android:textSize="24sp"
+                android:textSize="26sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvMeta"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:textColor="@color/text_dim"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="24dp"
+            android:layout_marginEnd="20dp"
+            android:background="@color/line" />
 
         <TextView
             android:id="@+id/tvClock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="26dp"
             android:textColor="@color/accent2"
-            android:textSize="20sp"
+            android:textSize="21sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -209,12 +230,13 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
+        android:background="@drawable/bg_scrim_bottom"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="22dp"
-        android:paddingTop="10dp"
-        android:paddingRight="22dp"
-        android:paddingBottom="18dp"
+        android:paddingLeft="28dp"
+        android:paddingTop="34dp"
+        android:paddingRight="28dp"
+        android:paddingBottom="20dp"
         android:visibility="gone">
 
         <TextView
@@ -228,81 +250,81 @@
             android:shadowDy="1"
             android:shadowRadius="3"
             android:text="上下换台 · 左右换源 · OK 列表 · 菜单控制条"
-            android:textColor="#D6E2EE"
+            android:textColor="#C3D3E3"
             android:textSize="13sp" />
 
         <TextView
             android:id="@+id/btnMode"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
             android:background="@drawable/bg_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
             android:text="直播源"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
 
         <TextView
             android:id="@+id/btnList"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
             android:layout_marginStart="10dp"
             android:background="@drawable/bg_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
             android:text="频道"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
 
         <TextView
             android:id="@+id/btnEpg"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
             android:layout_marginStart="10dp"
             android:background="@drawable/bg_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
             android:text="节目单"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
 
         <TextView
             android:id="@+id/btnSource"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
             android:layout_marginStart="10dp"
             android:background="@drawable/bg_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
             android:text="换源"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
 
         <TextView
             android:id="@+id/btnScreen"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
             android:layout_marginStart="10dp"
             android:background="@drawable/bg_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
             android:text="画面"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
     </LinearLayout>
 
@@ -315,9 +337,9 @@
         android:background="@drawable/bg_osd"
         android:gravity="center"
         android:orientation="horizontal"
-        android:paddingLeft="26dp"
+        android:paddingLeft="28dp"
         android:paddingTop="12dp"
-        android:paddingRight="26dp"
+        android:paddingRight="28dp"
         android:paddingBottom="12dp"
         android:visibility="gone">
 
@@ -334,7 +356,7 @@
             android:layout_height="wrap_content"
             android:minWidth="40dp"
             android:textColor="@color/accent"
-            android:textSize="34sp"
+            android:textSize="36sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -349,14 +371,14 @@
         android:shadowDx="1"
         android:shadowDy="1"
         android:shadowRadius="2"
-        android:textColor="#E6F1FF"
+        android:textColor="#CCE3F4"
         android:textSize="12sp" />
 
     <FrameLayout
         android:id="@+id/overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#D9070C13"
+        android:background="#E6050A12"
         android:clickable="true"
         android:focusable="true"
         android:visibility="gone">
@@ -364,23 +386,24 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_margin="44dp"
+            android:layout_margin="40dp"
             android:background="@drawable/bg_panel"
             android:orientation="horizontal"
-            android:padding="18dp">
+            android:padding="22dp">
 
             <LinearLayout
-                android:layout_width="250dp"
+                android:layout_width="264dp"
                 android:layout_height="match_parent"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="10dp"
+                    android:letterSpacing="0.14"
                     android:text="节目分组"
                     android:textColor="@color/accent2"
-                    android:textSize="14sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <androidx.recyclerview.widget.RecyclerView
@@ -395,9 +418,9 @@
             <View
                 android:layout_width="1dp"
                 android:layout_height="match_parent"
-                android:layout_marginLeft="14dp"
-                android:layout_marginRight="14dp"
-                android:background="@color/line" />
+                android:layout_marginLeft="16dp"
+                android:layout_marginRight="16dp"
+                android:background="@color/line_soft" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -409,9 +432,10 @@
                     android:id="@+id/tvGroupTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="10dp"
+                    android:letterSpacing="0.02"
                     android:textColor="@color/text"
-                    android:textSize="17sp"
+                    android:textSize="18sp"
                     android:textStyle="bold" />
 
                 <androidx.recyclerview.widget.RecyclerView
@@ -421,6 +445,14 @@
                     android:layout_weight="1"
                     android:clipToPadding="false"
                     android:paddingBottom="10dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="OK 播放 · 返回关闭 · 方向键切换分组"
+                    android:textColor="@color/text_faint"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

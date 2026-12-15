@@ -4,9 +4,9 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_gradient"
     android:orientation="vertical"
-    android:paddingLeft="24dp"
-    android:paddingTop="18dp"
-    android:paddingRight="24dp"
+    android:paddingLeft="26dp"
+    android:paddingTop="24dp"
+    android:paddingRight="26dp"
     android:paddingBottom="14dp">
 
     <LinearLayout
@@ -15,10 +15,17 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <View
+            android:layout_width="4dp"
+            android:layout_height="24dp"
+            android:layout_marginEnd="12dp"
+            android:background="@color/accent" />
+
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:letterSpacing="0.02"
             android:text="播放历史"
             android:textColor="@color/text"
             android:textSize="26sp"
@@ -35,7 +42,7 @@
             android:paddingLeft="16dp"
             android:paddingRight="16dp"
             android:text="清空历史"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
 
         <TextView
@@ -50,7 +57,7 @@
             android:paddingLeft="16dp"
             android:paddingRight="16dp"
             android:text="返回"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
     </LinearLayout>
 

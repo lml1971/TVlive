@@ -9,12 +9,12 @@
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="54dp"
-        android:background="#E60B131D"
+        android:layout_height="58dp"
+        android:background="@drawable/bg_bar_top"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="16dp"
-        android:paddingRight="16dp">
+        android:paddingLeft="18dp"
+        android:paddingRight="18dp">
 
         <TextView
             android:id="@+id/btnBackTop"
@@ -27,7 +27,7 @@
             android:gravity="center"
             android:focusable="true"
             android:text="@string/back"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
 
         <TextView
@@ -42,7 +42,7 @@
             android:paddingLeft="12dp"
             android:paddingRight="12dp"
             android:text="片头片尾"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
 
         <TextView
@@ -76,7 +76,7 @@
             android:paddingLeft="10dp"
             android:paddingRight="10dp"
             android:text="1.0x"
-            android:textColor="@color/accent2"
+            android:textColor="@color/chip_text"
             android:textSize="13sp" />
     </LinearLayout>
 
@@ -105,7 +105,7 @@
             android:paddingRight="16dp"
             android:paddingBottom="8dp"
             android:text="3.0x 快播中 · 松开恢复"
-            android:textColor="@color/text"
+            android:textColor="@color/chip_text"
             android:textSize="15sp"
             android:visibility="gone" />
 
@@ -117,12 +117,12 @@
             android:layout_marginLeft="40dp"
             android:layout_marginRight="40dp"
             android:layout_marginBottom="20dp"
-            android:background="#E60B131D"
+            android:background="@drawable/bg_osd"
             android:orientation="vertical"
-            android:paddingLeft="18dp"
-            android:paddingTop="12dp"
-            android:paddingRight="18dp"
-            android:paddingBottom="12dp"
+            android:paddingLeft="20dp"
+            android:paddingTop="14dp"
+            android:paddingRight="20dp"
+            android:paddingBottom="14dp"
             android:visibility="gone">
 
             <TextView
@@ -243,10 +243,10 @@
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#F20B131D"
+        android:background="@drawable/bg_bar_bottom"
         android:orientation="vertical"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp">
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
 
         <LinearLayout
             android:layout_width="match_parent"

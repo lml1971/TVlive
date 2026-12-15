@@ -1,24 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 可聚焦卡片：焦点态用 2dp 渐变描边环，默认态为深色玻璃卡片 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape>
-            <gradient android:angle="315" android:endColor="#1D3149" android:startColor="#162538" />
-            <corners android:radius="18dp" />
-            <stroke android:width="2dp" android:color="@color/accent" />
-        </shape>
+        <layer-list>
+            <item>
+                <shape>
+                    <gradient
+                        android:angle="315"
+                        android:endColor="@color/accent2"
+                        android:startColor="#FFA65F" />
+                    <corners android:radius="22dp" />
+                </shape>
+            </item>
+            <item
+                android:bottom="2dp"
+                android:left="2dp"
+                android:right="2dp"
+                android:top="2dp">
+                <shape>
+                    <gradient
+                        android:angle="315"
+                        android:endColor="#122133"
+                        android:startColor="#213C59" />
+                    <corners android:radius="20dp" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
     <item android:state_pressed="true">
         <shape>
             <solid android:color="@color/surface3" />
-            <corners android:radius="18dp" />
-            <stroke android:width="2dp" android:color="@color/accent" />
+            <corners android:radius="20dp" />
+            <stroke
+                android:width="2dp"
+                android:color="@color/accent" />
         </shape>
     </item>
     <item>
         <shape>
-            <solid android:color="@color/surface" />
-            <corners android:radius="18dp" />
-            <stroke android:width="1dp" android:color="@color/line" />
+            <gradient
+                android:angle="270"
+                android:endColor="#0C1624"
+                android:startColor="#142233" />
+            <corners android:radius="20dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/line" />
         </shape>
     </item>
 </selector>

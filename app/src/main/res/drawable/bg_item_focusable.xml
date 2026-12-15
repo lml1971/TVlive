@@ -1,22 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 列表项：焦点=薄荷青实底（文字转深色），选中=深色底 + 青色描边 + 青色文字 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape>
-            <solid android:color="@color/accent2" />
-            <corners android:radius="10dp" />
+            <gradient
+                android:angle="0"
+                android:endColor="#6BF0DE"
+                android:startColor="@color/accent2" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="#CC2BE0C8" />
+            <corners android:radius="12dp" />
         </shape>
     </item>
     <item android:state_selected="true">
         <shape>
-            <solid android:color="#21374B" />
-            <corners android:radius="10dp" />
-            <stroke android:width="1dp" android:color="@color/accent2" />
+            <solid android:color="#17293D" />
+            <corners android:radius="12dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/accent2" />
         </shape>
     </item>
     <item>
         <shape>
-            <solid android:color="#162435" />
-            <corners android:radius="10dp" />
+            <solid android:color="#101C2B" />
+            <corners android:radius="12dp" />
         </shape>
     </item>
 </selector>

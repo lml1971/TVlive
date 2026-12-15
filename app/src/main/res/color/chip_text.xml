@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 胶囊文字：焦点(琥珀底)/选中(青底)都用深色字，保证对比度 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true" android:color="#1A0D04" />
-    <item android:state_pressed="true" android:color="#1A0D04" />
+    <item android:state_pressed="true" android:color="#06222B" />
+    <item android:state_selected="true" android:color="#06222B" />
     <item android:color="@color/text" />
 </selector>
