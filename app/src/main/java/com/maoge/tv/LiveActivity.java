@@ -13,8 +13,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -51,11 +55,13 @@ public class LiveActivity extends AppCompatActivity {
     private TextView tvChannel;
     private TextView tvMeta;
     private TextView tvClock;
+    private ImageView ivOsdLogo;
     private TextView tvInput;
     private View inputOsd;
     private Hud hud;
     private View overlay;
     private TextView tvGroupTitle;
+    private TextView tvWallTotal;
     private RecyclerView rvGroups;
     private RecyclerView rvChannels;
 
@@ -157,6 +163,7 @@ public class LiveActivity extends AppCompatActivity {
         tvChannel = findViewById(R.id.tvChannel);
         tvMeta = findViewById(R.id.tvMeta);
         tvClock = findViewById(R.id.tvClock);
+        ivOsdLogo = findViewById(R.id.ivOsdLogo);
         tvInput = findViewById(R.id.tvInput);
         inputOsd = findViewById(R.id.inputOsd);
         epgBar = findViewById(R.id.epgBar);
@@ -172,6 +179,7 @@ public class LiveActivity extends AppCompatActivity {
         }
         overlay = findViewById(R.id.overlay);
         tvGroupTitle = findViewById(R.id.tvGroupTitle);
+        tvWallTotal = findViewById(R.id.tvWallTotal);
         rvGroups = findViewById(R.id.rvGroups);
         rvChannels = findViewById(R.id.rvChannels);
 
@@ -1238,16 +1246,37 @@ public class LiveActivity extends AppCompatActivity {
                 : "";
         tvMeta.setText(current.group + extra + " · " + LiveRepository.sourceLabel(this,currentMode, currentSourceIndex));
         tvClock.setText(Util.time());
+        if (ivOsdLogo != null) {
+            String logo = current.logo;
+            if (logo != null && !logo.isEmpty()) {
+                Glide.with(this)
+                        .load(Util.imageUrl(logo))
+                        .placeholder(R.drawable.bg_logo_round)
+                        .error(R.drawable.bg_logo_round)
+                        .circleCrop()
+                        .diskCacheStrategy(DiskCacheStrategy.ALL)
+                        .into(ivOsdLogo);
+            } else {
+                Glide.with(this).clear(ivOsdLogo);
+                ivOsdLogo.setImageDrawable(null);
+            }
+        }
         if (overlayVisible) updateGroupTitle();
     }
 
     private void updateGroupTitle() {
         if (groups.isEmpty() || groupIndex < 0 || groupIndex >= groups.size()) {
             tvGroupTitle.setText("");
+            if (tvWallTotal != null) tvWallTotal.setText("0 分组 · 0 频道");
             return;
         }
         LiveGroup g = groups.get(groupIndex);
         tvGroupTitle.setText(g.name + "   " + g.channels.size() + " 个频道");
+        if (tvWallTotal != null) {
+            int total = 0;
+            for (LiveGroup x : groups) total += x.channels.size();
+            tvWallTotal.setText(groups.size() + " 分组 · " + total + " 频道");
+        }
     }
 
     private void saveLast() {
@@ -1625,10 +1654,12 @@ public class LiveActivity extends AppCompatActivity {
 
         class VH extends RecyclerView.ViewHolder {
             final TextView text;
+            final TextView count;
 
             VH(View itemView) {
                 super(itemView);
                 text = itemView.findViewById(R.id.tvGroup);
+                count = itemView.findViewById(R.id.tvGroupCount);
             }
         }
 
@@ -1659,7 +1690,8 @@ public class LiveActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull VH holder, int position) {
             LiveGroup g = groups.get(position);
-            holder.text.setText(g.name + "  (" + g.channels.size() + ")");
+            holder.text.setText(g.name);
+            holder.count.setText(String.valueOf(g.channels.size()));
             boolean selected = position == groupIndex;
             holder.itemView.setSelected(selected);
             // 用 ColorStateList：选中态 accent2 高亮、焦点态深色（避免亮青底上白/青字看不见），
@@ -1678,11 +1710,17 @@ public class LiveActivity extends AppCompatActivity {
         class VH extends RecyclerView.ViewHolder {
             final TextView name;
             final TextView count;
+            final TextView sub;
+            final ImageView logo;
+            final View dot;
 
             VH(View itemView) {
                 super(itemView);
                 name = itemView.findViewById(R.id.tvName);
                 count = itemView.findViewById(R.id.tvCount);
+                sub = itemView.findViewById(R.id.tvSub);
+                logo = itemView.findViewById(R.id.ivLogo);
+                dot = itemView.findViewById(R.id.dotPlaying);
             }
         }
 
@@ -1707,10 +1745,31 @@ public class LiveActivity extends AppCompatActivity {
             if (groupIndex < 0 || groupIndex >= groups.size()) return;
             Channel c = groups.get(groupIndex).channels.get(position);
             holder.name.setText(c.name);
-            holder.count.setText(c.urls.size() > 1 ? c.urls.size() + "源" : "");
             boolean isCur = position == channelIndex;
             holder.itemView.setSelected(isCur);
             holder.name.setTextColor(ContextCompat.getColorStateList(LiveActivity.this, R.color.text_item));
+            int n = c.urls.size();
+            if (n > 1) {
+                holder.count.setText(n + " 源");
+                holder.count.setVisibility(View.VISIBLE);
+            } else {
+                holder.count.setVisibility(View.GONE);
+            }
+            holder.sub.setText(isCur ? "正在播放" : c.group);
+            holder.dot.setVisibility(isCur ? View.VISIBLE : View.GONE);
+            String logo = c.logo;
+            if (logo != null && !logo.isEmpty()) {
+                Glide.with(holder.logo.getContext())
+                        .load(Util.imageUrl(logo))
+                        .placeholder(R.drawable.bg_logo_round)
+                        .error(R.drawable.bg_logo_round)
+                        .circleCrop()
+                        .diskCacheStrategy(DiskCacheStrategy.ALL)
+                        .into(holder.logo);
+            } else {
+                Glide.with(holder.logo.getContext()).clear(holder.logo);
+                holder.logo.setImageDrawable(null);
+            }
         }
 
         @Override

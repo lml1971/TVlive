@@ -6,30 +6,63 @@
     android:background="@drawable/bg_item_focusable"
     android:focusable="true"
     android:gravity="center_vertical"
-    android:minHeight="54dp"
+    android:minHeight="66dp"
     android:orientation="horizontal"
-    android:paddingLeft="16dp"
-    android:paddingTop="8dp"
+    android:paddingLeft="12dp"
+    android:paddingTop="9dp"
     android:paddingRight="12dp"
-    android:paddingBottom="8dp">
+    android:paddingBottom="9dp">
 
-    <View
-        android:layout_width="3dp"
-        android:layout_height="18dp"
-        android:layout_gravity="center_vertical"
-        android:layout_marginEnd="12dp"
-        android:background="@color/accent2" />
+    <FrameLayout
+        android:layout_width="46dp"
+        android:layout_height="46dp">
 
-    <TextView
-        android:id="@+id/tvName"
+        <ImageView
+            android:id="@+id/ivLogo"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_logo_round"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <View
+            android:id="@+id/dotPlaying"
+            android:layout_width="11dp"
+            android:layout_height="11dp"
+            android:layout_gravity="bottom|end"
+            android:background="@drawable/bg_dot_accent2"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
         android:layout_weight="1"
-        android:duplicateParentState="true"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="@color/text_item"
-        android:textSize="14sp" />
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:duplicateParentState="true"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text_item"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvSub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:duplicateParentState="true"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text_item_dim"
+            android:textSize="11sp" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/tvCount"
@@ -43,5 +76,6 @@
         android:paddingRight="8dp"
         android:paddingBottom="2dp"
         android:textColor="@color/text_item_accent"
-        android:textSize="10sp" />
+        android:textSize="10sp"
+        android:visibility="gone" />
 </LinearLayout>
