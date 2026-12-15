@@ -253,7 +253,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void showQr(ImageView iv, String text) {
         try {
-            int size = dp(150);
+            int size = dp(220);
             BitMatrix matrix = new MultiFormatWriter()
                     .encode(text, BarcodeFormat.QR_CODE, size, size);
             int w = matrix.getWidth();
