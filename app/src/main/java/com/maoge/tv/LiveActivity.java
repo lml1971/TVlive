@@ -17,9 +17,6 @@ import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.load.engine.DiskCacheStrategy;
-
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -261,7 +258,7 @@ public class LiveActivity extends AppCompatActivity {
         ((ViewGroup) root).addView(nanoContainer, 2, 2);
         NanoHost.get(this).attachTo(nanoContainer);
         root.requestFocus();
-        currentMode = Prefs.liveMode(this);
+        currentMode = initialMode();
         currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
                 Prefs.liveSourceIndex(this, currentMode));
 
@@ -270,6 +267,14 @@ public class LiveActivity extends AppCompatActivity {
         LiveCache.clearLegacy(this);
         loadSource(false);
         handler.post(tick);
+    }
+
+    /** 每次进入直播页默认回到脚本源；没有脚本源时才用内置源。配置源只能手选进入。 */
+    private String initialMode() {
+        if (LiveRepository.sourceCount(this, Prefs.LIVE_MODE_SCRIPT) > 0) {
+            return Prefs.LIVE_MODE_SCRIPT;
+        }
+        return Prefs.LIVE_MODE_BUILTIN;
     }
 
     private void loadSource(boolean keep) {
@@ -368,10 +373,10 @@ public class LiveActivity extends AppCompatActivity {
         }));
     }
 
-    /** 加载失败时顺序尝试下一个未失败接口，不再固定跳回内置1。 */
+    /** 加载失败时顺序尝试下一个未失败接口；配置源（大街源）质量不稳，不参与自动切换。 */
     private boolean loadNextSource(boolean keep) {
         final String[] order = {
-                Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG};
+                Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN};
         final List<String> modes = new ArrayList<>();
         final List<Integer> indices = new ArrayList<>();
         int current = -1;
@@ -816,22 +821,12 @@ public class LiveActivity extends AppCompatActivity {
         return false;
     }
 
-    /** 当前接口不可用时，逐个尝试其他独立接口并继续找同名节目。 */
+    /** 当前接口不可用时，逐个尝试其他独立接口并继续找同名节目；自动换源不碰配置源。 */
     private boolean tryModeFallback() {
         if (current == null) return false;
         long now = System.currentTimeMillis();
         if (now - lastModeFallbackAt < 120_000) return false;
-        String[] order;
-        if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode)) {
-            order = new String[]{Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG,
-                    Prefs.LIVE_MODE_SCRIPT};
-        } else if (Prefs.LIVE_MODE_BUILTIN.equals(currentMode)) {
-            order = new String[]{Prefs.LIVE_MODE_CONFIG, Prefs.LIVE_MODE_SCRIPT,
-                    Prefs.LIVE_MODE_BUILTIN};
-        } else {
-            order = new String[]{Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT,
-                    Prefs.LIVE_MODE_CONFIG};
-        }
+        String[] order = {Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
         for (String mode : order) {
             int count = LiveRepository.sourceCount(this, mode);
             for (int i = 0; i < count; i++) {
@@ -1247,19 +1242,7 @@ public class LiveActivity extends AppCompatActivity {
         tvMeta.setText(current.group + extra + " · " + LiveRepository.sourceLabel(this,currentMode, currentSourceIndex));
         tvClock.setText(Util.time());
         if (ivOsdLogo != null) {
-            String logo = current.logo;
-            if (logo != null && !logo.isEmpty()) {
-                Glide.with(this)
-                        .load(Util.imageUrl(logo))
-                        .placeholder(R.drawable.bg_logo_round)
-                        .error(R.drawable.bg_logo_round)
-                        .circleCrop()
-                        .diskCacheStrategy(DiskCacheStrategy.ALL)
-                        .into(ivOsdLogo);
-            } else {
-                Glide.with(this).clear(ivOsdLogo);
-                ivOsdLogo.setImageDrawable(null);
-            }
+            TvLogo.load(ivOsdLogo, current.name, current.logo);
         }
         if (overlayVisible) updateGroupTitle();
     }
@@ -1757,19 +1740,7 @@ public class LiveActivity extends AppCompatActivity {
             }
             holder.sub.setText(isCur ? "正在播放" : c.group);
             holder.dot.setVisibility(isCur ? View.VISIBLE : View.GONE);
-            String logo = c.logo;
-            if (logo != null && !logo.isEmpty()) {
-                Glide.with(holder.logo.getContext())
-                        .load(Util.imageUrl(logo))
-                        .placeholder(R.drawable.bg_logo_round)
-                        .error(R.drawable.bg_logo_round)
-                        .circleCrop()
-                        .diskCacheStrategy(DiskCacheStrategy.ALL)
-                        .into(holder.logo);
-            } else {
-                Glide.with(holder.logo.getContext()).clear(holder.logo);
-                holder.logo.setImageDrawable(null);
-            }
+            TvLogo.load(holder.logo, c.name, c.logo);
         }
 
         @Override

@@ -1,11 +1,13 @@
 package com.maoge.tv;
 
 import android.app.Activity;
+import android.graphics.Color;
 import android.net.TrafficStats;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.text.Layout;
+import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
@@ -99,10 +101,27 @@ final class Hud {
         if (!text.equals(lastMarqueeText)) {
             lastMarqueeText = text;
             marquee.setText(text);
+            applyMarqueeStyle();
         }
         marqueeBar.setVisibility(View.VISIBLE);
         if (dateTime != null) dateTime.setVisibility(View.GONE);
         marquee.post(this::animate);
+    }
+
+    /** 字号与颜色随远程配置走；配置缺省时保持布局里的默认样式。 */
+    private void applyMarqueeStyle() {
+        if (marquee == null) return;
+        float sp = Notice.sizeSp();
+        if (sp > 0) {
+            marquee.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        }
+        String color = Notice.colorHex();
+        if (color != null && !color.isEmpty()) {
+            try {
+                marquee.setTextColor(Color.parseColor(color));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
     }
 
     private void animate() {

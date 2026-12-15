@@ -28,6 +28,17 @@ public final class Prefs {
 
     private static final String NAME = "maoge_tv";
 
+    /** 内置脚本可被远程配置覆盖，未配置时用代码内常量。 */
+    private static String builtinLiveScript() {
+        String v = BuiltinConfig.liveScript();
+        return v == null || v.trim().isEmpty() ? builtinLiveScript() : v.trim();
+    }
+
+    private static String builtinVodScript() {
+        String v = BuiltinConfig.vodScript();
+        return v == null || v.trim().isEmpty() ? builtinVodScript() : v.trim();
+    }
+
     private Prefs() {
     }
 
@@ -37,7 +48,8 @@ public final class Prefs {
 
     /** 内置直播接口始终保留，用户添加的接口见 liveUrls()。 */
     public static String liveUrl(Context c) {
-        return DEFAULT_LIVE;
+        String v = BuiltinConfig.live();
+        return v == null || v.trim().isEmpty() ? DEFAULT_LIVE : v.trim();
     }
 
     public static void setLiveUrl(Context c, String v) {
@@ -45,7 +57,8 @@ public final class Prefs {
     }
 
     public static String vodUrl(Context c) {
-        return DEFAULT_VOD;
+        String v = BuiltinConfig.vod();
+        return v == null || v.trim().isEmpty() ? DEFAULT_VOD : v.trim();
     }
 
     public static void setVodUrl(Context c, String v) {
@@ -55,7 +68,7 @@ public final class Prefs {
     /** 内置 + 用户添加的直播接口；内置始终保留。 */
     public static List<String> liveUrls(Context c) {
         List<String> out = new ArrayList<>();
-        addUrl(out, DEFAULT_LIVE);
+        addUrl(out, liveUrl(c));
         addUrl(out, customLiveUrl(c));
         for (String s : extraLives(c)) addUrl(out, s);
         return out;
@@ -64,7 +77,7 @@ public final class Prefs {
     /** 内置 + 用户添加的点播聚合接口；内置始终保留。 */
     public static List<String> vodUrls(Context c) {
         List<String> out = new ArrayList<>();
-        addUrl(out, DEFAULT_VOD);
+        addUrl(out, vodUrl(c));
         addUrl(out, customVodUrl(c));
         for (String s : extraVods(c)) addUrl(out, s);
         return out;
@@ -139,7 +152,7 @@ public final class Prefs {
     /** 实际使用的点播脚本：用户自定义优先，留空使用内置大师兄。 */
     public static String vodScript(Context c) {
         String v = sp(c).getString("vod_script", "");
-        return v == null || v.trim().isEmpty() ? DEFAULT_VOD_SCRIPT : v.trim();
+        return v == null || v.trim().isEmpty() ? builtinVodScript() : v.trim();
     }
 
     /** 设置页只显示用户自定义地址，避免把内置地址当成用户配置。 */
@@ -199,7 +212,7 @@ public final class Prefs {
         List<String> out = new ArrayList<>();
         addUrl(out, customLiveScript(c));
         for (String s : extraLiveScripts(c)) addUrl(out, s);
-        addUrl(out, DEFAULT_LIVE_SCRIPT);
+        addUrl(out, builtinLiveScript());
         return out;
     }
 
@@ -207,13 +220,13 @@ public final class Prefs {
         List<String> out = new ArrayList<>();
         addUrl(out, customVodScript(c));
         for (String s : extraVodScripts(c)) addUrl(out, s);
-        addUrl(out, DEFAULT_VOD_SCRIPT);
+        addUrl(out, builtinVodScript());
         return out;
     }
 
     public static void addLiveScript(Context c, String v) {
         String s = v == null ? "" : v.trim();
-        if (s.isEmpty() || s.equals(DEFAULT_LIVE_SCRIPT)) return;
+        if (s.isEmpty() || s.equals(builtinLiveScript())) return;
         if (customLiveScript(c).isEmpty()) {
             setLiveScript(c, s);
             return;
@@ -227,7 +240,7 @@ public final class Prefs {
 
     public static void addVodScript(Context c, String v) {
         String s = v == null ? "" : v.trim();
-        if (s.isEmpty() || s.equals(DEFAULT_VOD_SCRIPT)) return;
+        if (s.isEmpty() || s.equals(builtinVodScript())) return;
         if (customVodScript(c).isEmpty()) {
             setVodScript(c, s);
             return;
@@ -319,7 +332,7 @@ public final class Prefs {
 
     public static String liveScript(Context c) {
         String v = sp(c).getString("live_script", "");
-        return v == null || v.trim().isEmpty() ? DEFAULT_LIVE_SCRIPT : v.trim();
+        return v == null || v.trim().isEmpty() ? builtinLiveScript() : v.trim();
     }
 
     /** 用户自定义的直播脚本地址（为空表示使用内置脚本）。 */
