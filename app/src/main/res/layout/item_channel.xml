@@ -23,7 +23,8 @@
             android:layout_height="match_parent"
             android:background="@drawable/bg_logo_round"
             android:contentDescription="@null"
-            android:scaleType="centerCrop" />
+            android:padding="5dp"
+            android:scaleType="fitCenter" />
 
         <View
             android:id="@+id/dotPlaying"

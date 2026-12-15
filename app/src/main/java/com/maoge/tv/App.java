@@ -17,6 +17,8 @@ public class App extends Application {
         super.onCreate();
         appContext = this;
         startPython();
+        // 远程内置接口配置：不阻塞启动，拉到后覆盖内置源，失败沿用本地缓存
+        BuiltinConfig.load(this);
     }
 
     /** Chaquopy 运行时需要手动启动；失败时不影响直播/CMS 等其它功能。 */
