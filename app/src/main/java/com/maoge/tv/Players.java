@@ -11,6 +11,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.rtsp.RtspMediaSource;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
 import java.net.URLDecoder;
@@ -57,17 +58,33 @@ public final class Players {
     /** Mime types to try, in order. A null element means "let ExoPlayer sniff". */
     public static String[] modes(String url) {
         String u = url == null ? "" : url.toLowerCase(Locale.US);
+        // RTSP 直播/摄像头：交给 RtspMediaSource，并强制 RTP-over-TCP 提高 WiFi 稳定性
+        if (u.startsWith("rtsp://") || u.contains(".sdp")) {
+            return new String[]{MimeTypes.APPLICATION_RTSP};
+        }
         // 有些接口把格式放在参数里（?type=m3u8 / format=m3u8），也按 HLS 处理
-        if (u.contains("m3u8")) return new String[]{MimeTypes.APPLICATION_M3U8};
+        if (u.contains("m3u8") || u.contains(".m3u")) return new String[]{MimeTypes.APPLICATION_M3U8};
         if (u.contains(".mpd")) return new String[]{MimeTypes.APPLICATION_MPD};
         if (u.contains(".mp4") || u.contains(".m4v")) return new String[]{MimeTypes.APPLICATION_MP4};
         if (u.contains(".flv")) return new String[]{"video/x-flv"};
         if (u.contains(".ts") || u.contains(".m2ts")) return new String[]{"video/mp2t"};
         if (u.contains(".mkv")) return new String[]{MimeTypes.APPLICATION_MATROSKA};
+        if (u.contains(".webm")) return new String[]{MimeTypes.APPLICATION_WEBM};
+        if (u.contains(".mov") || u.contains(".3gp") || u.contains(".m4s")) return new String[]{MimeTypes.APPLICATION_MP4};
         if (u.contains(".mp3")) return new String[]{MimeTypes.AUDIO_MPEG};
         if (u.contains(".m4a") || u.contains(".aac")) return new String[]{MimeTypes.AUDIO_AAC};
+        if (u.contains("=m3u8") || u.contains("=mpd")) {
+            return u.contains("=mpd")
+                    ? new String[]{MimeTypes.APPLICATION_MPD}
+                    : new String[]{MimeTypes.APPLICATION_M3U8};
+        }
         // php / no extension: many live sources answer with an HLS playlist, so try HLS first.
         return new String[]{MimeTypes.APPLICATION_M3U8, null};
+    }
+
+    /** 是否为 RTSP 地址，用于在 UI/缓冲策略上区别对待。 */
+    public static boolean isRtsp(String url) {
+        return url != null && url.trim().toLowerCase(Locale.US).startsWith("rtsp://");
     }
 
     public static ExoPlayer build(Context ctx, Map<String, String> headers) {
@@ -106,7 +123,10 @@ public final class Players {
         if (headers != null && !headers.isEmpty()) {
             http.setDefaultRequestProperties(headers);
         }
-        DefaultMediaSourceFactory factory = new DefaultMediaSourceFactory(http);
+        // RTSP 强制 RTP-over-TCP：UDP 在 WiFi/盒子下易丢包导致起播失败或马赛克。
+        // 该改动仅限 RTSP 专属工厂，不影响 HLS / HTTP 等其它播放链路。
+        DefaultMediaSourceFactory factory = new DefaultMediaSourceFactory(http)
+                .setRtspMediaSourceFactory(new RtspMediaSource.Factory().setForceUseRtpTcp(true));
         ExoPlayer player = new ExoPlayer.Builder(ctx)
                 .setMediaSourceFactory(factory)
                 .setLoadControl(loadControl)
