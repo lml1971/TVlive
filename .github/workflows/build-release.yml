@@ -87,18 +87,19 @@ jobs:
             dist/*.apk
             dist/SHA256.txt
 
-      - name: 清理旧版 Releases（v1 仅保留 v1.0.100）
+      - name: 清理旧版本（只保留本次最新发布，其余全部删除）
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP_TAG: v2.0.${{ env.RELEASE_PATCH }}
         run: |
-          gh release list --limit 1000 --json tagName \
-            --jq '.[] | .tagName | select(startswith("v1.0."))' \
-            | grep -v '^v1.0.100$' \
+          # 发布成功后只留本次版本：历史 release 及其 tag 一并删除，避免仓库里堆一堆旧包
+          gh release list --limit 1000 --json tagName --jq '.[].tagName' \
+            | grep -v -x "$KEEP_TAG" \
             | while read -r tag; do
-                echo "pruning old v1 release: $tag"
+                if [ -z "$tag" ]; then continue; fi
+                echo "pruning old release: $tag"
                 gh release delete "$tag" --yes --cleanup-tag || true
               done
-          echo "remaining v1 releases:"
-          gh release list --limit 1000 --json tagName \
-            --jq '.[] | .tagName | select(startswith("v1.0."))' || true
+          echo "remaining releases:"
+          gh release list --limit 1000 --json tagName --jq '.[].tagName' || true
