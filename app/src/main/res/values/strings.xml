@@ -39,10 +39,9 @@
     <string name="mirror_subtitle">检查更新与下载时并发测速所有线路，选最快可达者</string>
     <string name="auto_speed_test">自动测速</string>
     <string name="check_update">检查更新</string>
-    <string name="github_home">GitHub 主页</string>
     <string name="github_qr_label">GitHub 主页二维码</string>
     <string name="author_qr_label">作者微信</string>
-    <string name="tea_qr_label">喝茶东家</string>
+    <string name="tea_qr_label">支持开发者</string>
     <string name="auto_update_on">启动自动检查更新：开</string>
     <string name="auto_update_off">启动自动检查更新：关</string>
 </resources>
