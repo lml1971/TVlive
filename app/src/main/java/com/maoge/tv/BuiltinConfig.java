@@ -13,10 +13,12 @@ import java.util.List;
  * 拉取线路与检查更新一致（多镜像加速竞速）。
  *
  * 文档格式（每行一条，键=值，# 或 // 开头为注释）：
- *   live=名称|https://...   # 内置直播源，可写多条，名称与地址用 | 分隔（省略名称则只写地址）
- *   vod=https://...         # 内置点播聚合/仓库源地址
- *   live_script=https://... # 内置直播脚本
- *   vod_script=https://...  # 内置点播脚本
+ *   live=名称|https://...        # 内置直播源
+ *   vod=名称|https://...         # 内置点播接口（聚合 / 仓库 / 配置）
+ *   live_script=名称|https://... # 内置直播脚本
+ *   vod_script=名称|https://...  # 内置点播脚本
+ * 四类键都可以写多行，数量不限制；名称与地址用 | 或 ｜ 分隔，省略名称则只写地址。
+ * 名称会显示在直播 / 点播的接口列表里，用户选中哪一个，软件就只让哪一个工作。
  */
 final class BuiltinConfig {
 
@@ -25,7 +27,7 @@ final class BuiltinConfig {
             "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVkM4LjgiSlweRk5a");
     private static final String SP = "builtin_cfg";
 
-    /** 一条内置直播源：名称 + 地址。 */
+    /** 一条内置接口：名称 + 地址，四类内置接口共用。 */
     static final class LiveSource {
         final String name;
         final String url;
@@ -37,48 +39,69 @@ final class BuiltinConfig {
     }
 
     private static volatile boolean loading;
-    // 内置直播源列表（整体替换，读写线程安全），缓存里按行存成 名称|地址。
+    // 内置接口列表（整体替换，读写线程安全），缓存里按行存成 名称|地址。
     private static volatile List<LiveSource> lives = new ArrayList<>();
-    private static String vod = "";
-    private static String liveScript = "";
-    private static String vodScript = "";
+    private static volatile List<LiveSource> vods = new ArrayList<>();
+    private static volatile List<LiveSource> liveScripts = new ArrayList<>();
+    private static volatile List<LiveSource> vodScripts = new ArrayList<>();
 
     private BuiltinConfig() {
     }
 
     /** 兼容旧调用：返回第一个内置直播源地址，没有则空串。 */
     static String live() {
-        List<LiveSource> l = lives;
-        return l.isEmpty() ? "" : l.get(0).url;
+        return first(lives);
     }
 
     /** 全部内置直播源地址（保持配置里的先后顺序）。 */
     static List<String> liveUrls() {
-        List<String> out = new ArrayList<>();
-        for (LiveSource s : lives) out.add(s.url);
-        return out;
+        return urls(lives);
     }
 
-    /** 内置直播源的自定义名称；未命名或非内置源返回空串。 */
-    static String liveName(String url) {
-        if (url == null) return "";
-        String s = url.trim();
-        for (LiveSource it : lives) {
-            if (it.url.equals(s)) return it.name;
-        }
-        return "";
-    }
-
+    /** 兼容旧调用：返回第一个内置点播接口地址，没有则空串。 */
     static String vod() {
-        return vod;
+        return first(vods);
     }
 
+    /** 全部内置点播接口地址（可无限多）。 */
+    static List<String> vodUrls() {
+        return urls(vods);
+    }
+
+    /** 内置点播接口的名称；未命名或非内置源返回空串。 */
+    static String vodName(String url) {
+        return nameOf(vods, url);
+    }
+
+    /** 兼容旧调用：返回第一个内置直播脚本地址，没有则空串。 */
     static String liveScript() {
-        return liveScript;
+        return first(liveScripts);
     }
 
+    /** 全部内置直播脚本地址（可无限多）。 */
+    static List<String> liveScriptUrls() {
+        return urls(liveScripts);
+    }
+
+    /** 兼容旧调用：返回第一个内置点播脚本地址，没有则空串。 */
     static String vodScript() {
-        return vodScript;
+        return first(vodScripts);
+    }
+
+    /** 全部内置点播脚本地址（可无限多）。 */
+    static List<String> vodScriptUrls() {
+        return urls(vodScripts);
+    }
+
+    /** 任意一类内置接口的名称；不是内置接口返回空串。 */
+    static String name(String url) {
+        String n = nameOf(lives, url);
+        if (!n.isEmpty()) return n;
+        n = nameOf(vods, url);
+        if (!n.isEmpty()) return n;
+        n = nameOf(liveScripts, url);
+        if (!n.isEmpty()) return n;
+        return nameOf(vodScripts, url);
     }
 
     /** 拉取远程配置；已加载过则直接返回。失败时保留上次成功的缓存。 */
@@ -87,9 +110,9 @@ final class BuiltinConfig {
         SharedPreferences sp = app.getSharedPreferences(SP, Context.MODE_PRIVATE);
         // 远程配置是明文，本地缓存一律按密文保存，读出来再解封
         lives = parseLives(Obf.unseal(sp.getString("live", "")));
-        vod = Obf.unseal(sp.getString("vod", ""));
-        liveScript = Obf.unseal(sp.getString("live_script", ""));
-        vodScript = Obf.unseal(sp.getString("vod_script", ""));
+        vods = parseLives(Obf.unseal(sp.getString("vod", "")));
+        liveScripts = parseLives(Obf.unseal(sp.getString("live_script", "")));
+        vodScripts = parseLives(Obf.unseal(sp.getString("vod_script", "")));
         synchronized (BuiltinConfig.class) {
             if (loading) return;
             loading = true;
@@ -117,7 +140,11 @@ final class BuiltinConfig {
             return false;
         }
         List<LiveSource> newLives = new ArrayList<>();
-        String v = vod, ls = liveScript, vs = vodScript;
+        List<LiveSource> newVods = new ArrayList<>();
+        List<LiveSource> newLiveScripts = new ArrayList<>();
+        List<LiveSource> newVodScripts = new ArrayList<>();
+        // 文档里没写的类型沿用上次缓存，避免改一类配置把其它类清空
+        boolean hasLives = false, hasVods = false, hasLiveScripts = false, hasVodScripts = false;
         boolean any = false;
         for (String line : raw.split("\\r?\\n")) {
             String s = line.trim();
@@ -131,48 +158,63 @@ final class BuiltinConfig {
             switch (key) {
                 case "live":
                 case "直播": {
-                    // 直播源可多条，逐行累积，不去重（允许同名不同源）
                     LiveSource src = parseLiveLine(val);
                     if (src != null) {
                         newLives.add(src);
+                        hasLives = true;
                         any = true;
                     }
                     break;
                 }
                 case "vod":
-                case "点播":
-                    v = val;
-                    any = true;
+                case "点播": {
+                    LiveSource src = parseLiveLine(val);
+                    if (src != null) {
+                        newVods.add(src);
+                        hasVods = true;
+                        any = true;
+                    }
                     break;
+                }
                 case "live_script":
-                case "直播脚本":
-                    ls = val;
-                    any = true;
+                case "直播脚本": {
+                    LiveSource src = parseLiveLine(val);
+                    if (src != null) {
+                        newLiveScripts.add(src);
+                        hasLiveScripts = true;
+                        any = true;
+                    }
                     break;
+                }
                 case "vod_script":
-                case "点播脚本":
-                    vs = val;
-                    any = true;
+                case "点播脚本": {
+                    LiveSource src = parseLiveLine(val);
+                    if (src != null) {
+                        newVodScripts.add(src);
+                        hasVodScripts = true;
+                        any = true;
+                    }
                     break;
+                }
                 default:
                     break;
             }
         }
         if (!any) return false;
-        lives = newLives;
-        vod = v;
-        liveScript = ls;
-        vodScript = vs;
+        if (hasLives) lives = newLives;
+        if (hasVods) vods = newVods;
+        if (hasLiveScripts) liveScripts = newLiveScripts;
+        if (hasVodScripts) vodScripts = newVodScripts;
         app.getSharedPreferences(SP, Context.MODE_PRIVATE).edit()
-                .putString("live", Obf.seal(joinLives(newLives)))
-                .putString("vod", Obf.seal(v))
-                .putString("live_script", Obf.seal(ls))
-                .putString("vod_script", Obf.seal(vs))
+                .putString("live", Obf.seal(joinSources(lives)))
+                .putString("vod", Obf.seal(joinSources(vods)))
+                .putString("live_script", Obf.seal(joinSources(liveScripts)))
+                .putString("vod_script", Obf.seal(joinSources(vodScripts)))
                 .apply();
         return true;
     }
 
-    /** 解析一行直播源：支持 名称|地址、名称｜地址、纯地址。 */
+    /** 解析一行接口：支持 名称|地址、名称｜地址、纯地址。 */
     private static LiveSource parseLiveLine(String val) {
         String s = val == null ? "" : val.trim();
         if (s.isEmpty()) return null;
@@ -209,7 +251,7 @@ final class BuiltinConfig {
         return out;
     }
 
-    private static String joinLives(List<LiveSource> list) {
+    private static String joinSources(List<LiveSource> list) {
         StringBuilder sb = new StringBuilder();
         for (LiveSource s : list) {
             if (sb.length() > 0) sb.append('\n');
@@ -217,5 +259,25 @@ final class BuiltinConfig {
             else sb.append(s.name).append('|').append(s.url);
         }
         return sb.toString();
+    }
+
+    private static String first(List<LiveSource> list) {
+        return list.isEmpty() ? "" : list.get(0).url;
+    }
+
+    private static List<String> urls(List<LiveSource> list) {
+        List<String> out = new ArrayList<>();
+        for (LiveSource s : list) out.add(s.url);
+        return out;
+    }
+
+    private static String nameOf(List<LiveSource> list, String url) {
+        if (url == null) return "";
+        String s = url.trim();
+        if (s.isEmpty()) return "";
+        for (LiveSource it : list) {
+            if (it.url.equals(s)) return it.name;
+        }
+        return "";
     }
 }

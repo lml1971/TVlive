@@ -49,7 +49,7 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
-    private static final int SCHEMA = 4;
+    private static final int SCHEMA = 5;
     private static final String LINES_FILE = "vod_lines.json";
     private static final String SITES_PREFIX = "vod_sites_v2_";
 
@@ -141,7 +141,9 @@ public final class VodCatalog {
         int scriptNo = 1;
         for (String script : Prefs.vodScripts(app)) {
             if (script == null || script.trim().isEmpty()) continue;
-            out.add(new Line(scriptNo == 1 ? "点播脚本" : "点播脚本" + scriptNo, script.trim()));
+            String label = Prefs.sourceName(app, script);
+            if (label.isEmpty()) label = scriptNo == 1 ? "点播脚本" : "点播脚本" + scriptNo;
+            out.add(new Line(label, script.trim()));
             scriptNo++;
         }
         try {
@@ -157,11 +159,11 @@ public final class VodCatalog {
         List<Line> out = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         Exception lastError = null;
-        // 内置接口 + 用户添加的接口全部加载，互不覆盖。
+        // 内置接口（可多条，可命名）+ 用户添加的接口全部加载，互不覆盖。
         for (String source : Prefs.vodUrls(app)) {
             try {
                 String text = Net.getSmart(source);
-                for (Line line : parseConfigText(text, source)) {
+                for (Line line : parseConfigText(text, source, BuiltinConfig.vodName(source))) {
                     if (seen.add(line.url)) out.add(line);
                 }
             } catch (Exception e) {
@@ -172,7 +174,7 @@ public final class VodCatalog {
         return out;
     }
 
-    private static List<Line> parseConfigText(String text, String sourceUrl) throws Exception {
+    private static List<Line> parseConfigText(String text, String sourceUrl, String displayName) throws Exception {
         List<Line> out = new ArrayList<>();
         String rawText = text == null ? "" : text.trim();
         if (rawText.startsWith("\uFEFF")) rawText = rawText.substring(1).trim();
@@ -255,6 +257,23 @@ public final class VodCatalog {
                 out.add(new Line(name, url));
                 idx++;
             }
+        }
+        return applyLineName(out, displayName);
+    }
+
+    /**
+     * 内置点播接口的名称要能在“选择线路”里看到：
+     * 一条接口本身就是一个配置时直接换名；聚合出多条线路时加“名称 · 原名称”前缀。
+     */
+    private static List<Line> applyLineName(List<Line> lines, String displayName) {
+        if (displayName == null || displayName.isEmpty() || lines.isEmpty()) return lines;
+        if (lines.size() == 1) {
+            Line one = lines.get(0);
+            return java.util.Collections.singletonList(new Line(displayName, one.url));
+        }
+        List<Line> out = new ArrayList<>();
+        for (Line l : lines) {
+            out.add(new Line(displayName + " · " + l.name, l.url));
         }
         return out;
     }
@@ -344,8 +363,12 @@ public final class VodCatalog {
         if (isPythonScript(line.url)) {
             // 单个 .py 脚本直接生成一个 PY 站点，省去先下载再解析配置的步骤。
             VodSite site = new VodSite();
-            site.name = BuiltinConfig.vodScript().equals(line.url)
-                    ? "内置点播脚本" : "Python 脚本";
+            String label = Prefs.sourceName(app, line.url);
+            if (label.isEmpty()) {
+                label = BuiltinConfig.vodScriptUrls().contains(line.url)
+                        ? "内置点播脚本" : "Python 脚本";
+            }
+            site.name = label;
             site.key = Util.md5(VodSite.KIND_PY + "|" + line.url + "|");
             site.type = "4";
             site.api = line.url;

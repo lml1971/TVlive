@@ -73,10 +73,10 @@ public final class Prefs {
         return out;
     }
 
-    /** 内置 + 用户添加的点播聚合接口；内置始终保留。 */
+    /** 内置（可多条）+ 用户添加的点播聚合接口；内置始终保留。 */
     public static List<String> vodUrls(Context c) {
         List<String> out = new ArrayList<>();
-        addUrl(out, vodUrl(c));
+        for (String s : BuiltinConfig.vodUrls()) addUrl(out, s);
         addUrl(out, customVodUrl(c));
         for (String s : extraVods(c)) addUrl(out, s);
         return out;
@@ -206,11 +206,12 @@ public final class Prefs {
         sp(c).edit().putString("extra_vod_scripts", v == null ? "" : v.trim()).apply();
     }
 
-    /** 用户脚本优先，内置脚本始终作为最后的兜底。 */
+    /** 用户脚本优先，内置脚本（可多条）始终作为最后的兜底。 */
     public static List<String> liveScripts(Context c) {
         List<String> out = new ArrayList<>();
         addUrl(out, customLiveScript(c));
         for (String s : extraLiveScripts(c)) addUrl(out, s);
+        for (String s : BuiltinConfig.liveScriptUrls()) addUrl(out, s);
         addUrl(out, builtinLiveScript());
         return out;
     }
@@ -219,13 +220,14 @@ public final class Prefs {
         List<String> out = new ArrayList<>();
         addUrl(out, customVodScript(c));
         for (String s : extraVodScripts(c)) addUrl(out, s);
+        for (String s : BuiltinConfig.vodScriptUrls()) addUrl(out, s);
         addUrl(out, builtinVodScript());
         return out;
     }
 
     public static void addLiveScript(Context c, String v) {
         String s = v == null ? "" : v.trim();
-        if (s.isEmpty() || s.equals(builtinLiveScript())) return;
+        if (s.isEmpty() || BuiltinConfig.liveScriptUrls().contains(s)) return;
         if (customLiveScript(c).isEmpty()) {
             setLiveScript(c, s);
             return;
@@ -239,7 +241,7 @@ public final class Prefs {
 
     public static void addVodScript(Context c, String v) {
         String s = v == null ? "" : v.trim();
-        if (s.isEmpty() || s.equals(builtinVodScript())) return;
+        if (s.isEmpty() || BuiltinConfig.vodScriptUrls().contains(s)) return;
         if (customVodScript(c).isEmpty()) {
             setVodScript(c, s);
             return;
@@ -369,7 +371,7 @@ public final class Prefs {
     public static boolean isCustomLiveSource(Context c, String mode, String url) {
         if (url == null || url.trim().isEmpty()) return false;
         String value = url.trim();
-        if (LIVE_MODE_SCRIPT.equals(mode)) return !value.equals(builtinLiveScript());
+        if (LIVE_MODE_SCRIPT.equals(mode)) return !BuiltinConfig.liveScriptUrls().contains(value);
         if (LIVE_MODE_BUILTIN.equals(mode)) return !BuiltinConfig.liveUrls().contains(value);
         if (LIVE_MODE_CONFIG.equals(mode)) {
             return value.equals(customVodUrl(c)) || extraVods(c).contains(value);
@@ -377,15 +379,15 @@ public final class Prefs {
         return false;
     }
 
-    /** 接口自定义名称：URL → 名称；未命名的接口在直播源里按 脚本1/内置1/配置1… 展示。 */
+    /** 接口自定义名称：URL → 名称；内置接口的名称由远程配置下发，优先于用户名称。 */
     private static final String KEY_SOURCE_NAMES = "source_names";
 
     public static String sourceName(Context c, String url) {
         if (url == null) return "";
         String s = url.trim();
         if (s.isEmpty()) return "";
-        // 内置源的名称由远程配置下发，优先于用户自定义名称
-        String builtin = BuiltinConfig.liveName(s);
+        // 内置接口（直播 / 点播 / 两类脚本）的名称统一由远程配置下发
+        String builtin = BuiltinConfig.name(s);
         if (!builtin.isEmpty()) return builtin;
         try {
             return nameMap(c).optString(s, "");
