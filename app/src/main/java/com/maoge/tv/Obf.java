@@ -44,6 +44,19 @@ final class Obf {
         return d(s.substring(PREFIX.length()));
     }
 
+    /**
+     * 加密成 enc: 密文。远程配置本身是明文，取回后落本地缓存时用它加密，
+     * 保证软件里（缓存文件、界面）看不到明文地址。
+     */
+    static String seal(String plain) {
+        if (plain == null || plain.isEmpty()) return "";
+        byte[] raw = plain.getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < raw.length; i++) {
+            raw[i] ^= KEY[i % KEY.length];
+        }
+        return PREFIX + Base64.encodeToString(raw, Base64.NO_WRAP);
+    }
+
     /** 诊断弹窗展示用：只留协议、小段主机名和末尾文件名，避免整条线路被截图外流。 */
     static String mask(String url) {
         if (url == null) return "";

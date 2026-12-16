@@ -85,10 +85,11 @@ final class BuiltinConfig {
     static void load(final Context context) {
         final Context app = context.getApplicationContext();
         SharedPreferences sp = app.getSharedPreferences(SP, Context.MODE_PRIVATE);
-        lives = parseLives(sp.getString("live", ""));
-        vod = sp.getString("vod", "");
-        liveScript = sp.getString("live_script", "");
-        vodScript = sp.getString("vod_script", "");
+        // 远程配置是明文，本地缓存一律按密文保存，读出来再解封
+        lives = parseLives(Obf.unseal(sp.getString("live", "")));
+        vod = Obf.unseal(sp.getString("vod", ""));
+        liveScript = Obf.unseal(sp.getString("live_script", ""));
+        vodScript = Obf.unseal(sp.getString("vod_script", ""));
         synchronized (BuiltinConfig.class) {
             if (loading) return;
             loading = true;
@@ -163,10 +164,10 @@ final class BuiltinConfig {
         liveScript = ls;
         vodScript = vs;
         app.getSharedPreferences(SP, Context.MODE_PRIVATE).edit()
-                .putString("live", joinLives(newLives))
-                .putString("vod", v)
-                .putString("live_script", ls)
-                .putString("vod_script", vs)
+                .putString("live", Obf.seal(joinLives(newLives)))
+                .putString("vod", Obf.seal(v))
+                .putString("live_script", Obf.seal(ls))
+                .putString("vod_script", Obf.seal(vs))
                 .apply();
         return true;
     }
