@@ -103,3 +103,13 @@ jobs:
               done
           echo "remaining releases:"
           gh release list --limit 1000 --json tagName --jq '.[].tagName' || true
+          # 一些历史 release 被删掉后 tag 仍留在仓库里，这里一并清掉，只保留本次的 tag
+          git ls-remote --tags --refs origin | sed 's|.*refs/tags/||' \
+            | grep -v -x "$KEEP_TAG" \
+            | while read -r tag; do
+                if [ -z "$tag" ]; then continue; fi
+                echo "pruning old tag: $tag"
+                git push --delete origin "$tag" || true
+              done
+          echo "remaining tags:"
+          git ls-remote --tags --refs origin | sed 's|.*refs/tags/||' || true
