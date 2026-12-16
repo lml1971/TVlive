@@ -18,9 +18,10 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -42,12 +43,19 @@ public final class LiveScript {
             + "var console={log:log,warn:log,error:log};";
     /** 单次脚本最多执行 2000 万条指令，超时/死循环立即中止，防止线程被永久占用。 */
     private static final int MAX_INSTRUCTIONS = 20_000_000;
-    /** 脚本并发固定 2 个线程：以前用 cached 池，脚本卡住会不断新建线程，播放越久越卡。 */
-    private static final ExecutorService EXEC = Executors.newFixedThreadPool(2, r -> {
-        Thread t = new Thread(r, "live-script");
-        t.setDaemon(true);
-        return t;
-    });
+    /**
+     * 脚本并发固定 2 个线程、最多排队 2 个：以前是固定 2 线程 + 无界队列，
+     * 脚本里的网络请求卡住时（cancel 打断不了 socket 读）刷新任务会越排越多，
+     * 后台刷新拿到的地址早已过期，表现就是播一会后卡顿黑屏。
+     * 队列满时由调用线程自己执行（背压），结果不会再“排队排到失效”。
+     */
+    private static final ExecutorService EXEC = new ThreadPoolExecutor(
+            2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(2),
+            r -> {
+                Thread t = new Thread(r, "live-script");
+                t.setDaemon(true);
+                return t;
+            }, new ThreadPoolExecutor.CallerRunsPolicy());
 
     static {
         // 全局指令计数观察器：脚本死循环不会再无限跑，Future 取消也能真正让它停下来。

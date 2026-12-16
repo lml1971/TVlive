@@ -23,7 +23,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,10 +50,33 @@ public final class NanoHls {
     private static final String TAG = "NanoHls";
     /** 插件未提供 expiresAt 时，每隔多少秒强制刷新一次上游地址，防止播放一会后过期卡死。 */
     private static final int NO_EXPIRY_REFRESH_SEC = 200;
+    /**
+     * 兜底同步刷新的最长等待：必须明显小于播放器读本地代理的超时（20s），
+     * 否则一次插件刷新就会把 m3u8 请求拖到超时，表现为“播一会就卡死黑屏”。
+     */
+    private static final long SYNC_REFRESH_WAIT_MS = 12000L;
     private static final Pattern URI_ATTR =
             Pattern.compile("URI=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
     private static final Pattern CHARSET =
             Pattern.compile("charset=([^;\\s]+)", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 连接处理线程池：以前每个分片请求都新建裸线程，上游一慢（长连接阻塞十几秒）
+     * 线程数就无上限增长，越播越卡直至 ANR/黑屏。改成固定上限 + 有界队列做背压。
+     */
+    private static final ExecutorService CONN_POOL = new ThreadPoolExecutor(
+            2, 16, 30L, TimeUnit.SECONDS, new ArrayBlockingQueue<>(64), r -> {
+        Thread t = new Thread(r, "nano-hls-conn");
+        t.setDaemon(true);
+        return t;
+    }, new ThreadPoolExecutor.AbortPolicy());
+
+    /** 后台刷新插件地址，绝不在正在播放的请求线程上做同步刷新。 */
+    private static final ExecutorService REFRESH_POOL = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "nano-hls-refresh");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static volatile NanoHls instance;
 
@@ -102,7 +132,12 @@ public final class NanoHls {
         } catch (IOException e) {
             throw new RuntimeException("本地 HLS 代理启动失败：" + e.getMessage(), e);
         }
-        client = Net.api();
+        // 专用上游客户端：去掉整体 callTimeout(30s)。大分片/慢线路下载超过 30s 会被整条掐断，
+        // 播放器只看到“分片提前结束”，表现为周期性卡一下。
+        client = Net.api().newBuilder()
+                .callTimeout(0, TimeUnit.MILLISECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .build();
         Thread t = new Thread(this::acceptLoop, "nano-hls");
         t.setDaemon(true);
         t.start();
@@ -110,13 +145,17 @@ public final class NanoHls {
 
     public static final class Session {
         String id;
-        String manifestUrl = "";
-        List<String> manifestUrls = new ArrayList<>();
-        Map<String, String> headers = new LinkedHashMap<>();
+        volatile String manifestUrl = "";
+        volatile List<String> manifestUrls = new ArrayList<>();
+        volatile Map<String, String> headers = new LinkedHashMap<>();
         List<String> allowedHosts = new ArrayList<>();
         List<String> credentialHosts = new ArrayList<>();
-        long expiresAt = 0;
-        long lastRefreshAt = 0;
+        volatile long expiresAt = 0;
+        volatile long lastRefreshAt = 0;
+        /** 最近一次发起刷新（无论成败）的时间，用来限制刷新频率，避免每个分片请求都触发刷新。 */
+        volatile long lastRefreshAttemptAt = 0;
+        /** 同一会话同时只允许一次刷新，避免刷新风暴把播放请求一起拖死。 */
+        final AtomicBoolean refreshing = new AtomicBoolean(false);
         boolean validateFirstSegment = false;
         boolean manifestOkLogged;
     }
@@ -168,9 +207,15 @@ public final class NanoHls {
         while (!closed) {
             try {
                 Socket sock = server.accept();
-                Thread t = new Thread(() -> handle(sock), "nano-hls-conn");
-                t.setDaemon(true);
-                t.start();
+                try {
+                    CONN_POOL.execute(() -> handle(sock));
+                } catch (RejectedExecutionException e) {
+                    // 队列已满：直接关掉这条连接让播放器重试，好过无限堆线程拖死进程
+                    try {
+                        sock.close();
+                    } catch (IOException ignored) {
+                    }
+                }
             } catch (IOException e) {
                 if (closed) return;
                 Log.w(TAG, "accept: " + e.getMessage());
@@ -274,17 +319,21 @@ public final class NanoHls {
     }
 
     private Fetched fetchManifest(Session s) throws IOException {
-        maybeRefresh(s, false);
+        // 快路径：用现有地址取清单，成功立即返回。
+        // 以前每次请求前都同步刷新插件，插件刷新（WebView JS + 上游请求）超过播放器
+        // 读超时就会让 m3u8 拉取失败，表现为“顺畅几分钟后卡顿黑屏”。
         IOException last = null;
-        List<String> urls = manifestCandidates(s);
-        for (String u : urls) {
+        for (String u : manifestCandidates(s)) {
             try {
-                return fetchOne(u, s);
+                Fetched f = fetchOne(u, s);
+                prefetchIfNeeded(s);
+                return f;
             } catch (IOException e) {
                 last = e;
             }
         }
-        if (maybeRefresh(s, true)) {
+        // 慢路径：现有地址全部失败才同步刷新一次（有等待上限），拿到新地址再试。
+        if (maybeRefresh(s)) {
             for (String u : manifestCandidates(s)) {
                 try {
                     return fetchOne(u, s);
@@ -323,18 +372,73 @@ public final class NanoHls {
         return urls;
     }
 
-    private boolean maybeRefresh(Session s, boolean force) {
-        long nowSec = System.currentTimeMillis() / 1000L;
+    private boolean needsRefresh(Session s) {
+        long nowMs = System.currentTimeMillis();
+        long nowSec = nowMs / 1000L;
+        // 两次刷新至少间隔 30s：插件若一直不给新的 expiresAt，也不能每个分片都去刷新一次
+        if (s.lastRefreshAttemptAt > 0 && nowMs - s.lastRefreshAttemptAt < 30_000L) return false;
         boolean expired = s.expiresAt > 0 && nowSec >= s.expiresAt - 5;
         // 插件没给过期时间时，按固定周期刷新一次上游地址，避免播放一会后地址过期卡死
-        boolean stale = s.expiresAt == 0 && s.lastRefreshAt > 0
-                && nowSec - s.lastRefreshAt >= NO_EXPIRY_REFRESH_SEC;
-        if (!force && !expired && !stale) return false;
+        long last = Math.max(s.lastRefreshAt, s.lastRefreshAttemptAt / 1000L);
+        boolean stale = s.expiresAt == 0 && last > 0 && nowSec - last >= NO_EXPIRY_REFRESH_SEC;
+        return expired || stale;
+    }
+
+    /** 快路径用：地址临近过期时交给后台线程换新，完全不阻塞当前播放请求。 */
+    private void prefetchIfNeeded(Session s) {
+        if (!needsRefresh(s)) return;
+        if (!s.refreshing.compareAndSet(false, true)) return;
+        s.lastRefreshAttemptAt = System.currentTimeMillis();
         try {
-            JSONObject update = NanoHost.refreshSession(s.id);
+            REFRESH_POOL.execute(() -> {
+                try {
+                    applyRefresh(s, 40_000L);
+                } finally {
+                    s.refreshing.set(false);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            s.refreshing.set(false);
+        }
+    }
+
+    /** 慢路径用（现有地址已失效）：同步刷新一次，等待时间有上限，避免回 502 之前拖太久。 */
+    private boolean maybeRefresh(Session s) {
+        if (!needsRefresh(s)) return false;
+        // 已有后台刷新在跑：等它一小会儿，避免重复向插件发起刷新
+        long askedAt = System.currentTimeMillis();
+        long deadline = askedAt + SYNC_REFRESH_WAIT_MS;
+        while (!s.refreshing.compareAndSet(false, true)) {
+            if (System.currentTimeMillis() >= deadline) return false;
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        if (s.lastRefreshAttemptAt > askedAt) {
+            // 后台刷新刚刚做过，直接复用新地址
+            s.refreshing.set(false);
+            return true;
+        }
+        try {
+            return applyRefresh(s, SYNC_REFRESH_WAIT_MS - 1000L);
+        } finally {
+            s.refreshing.set(false);
+        }
+    }
+
+    /** 调用插件刷新并写回会话；调用方负责 refreshing 标记。 */
+    private boolean applyRefresh(Session s, long timeoutMs) {
+        s.lastRefreshAttemptAt = System.currentTimeMillis();
+        try {
+            JSONObject update = NanoHost.refreshSession(s.id, timeoutMs);
             if (update == null) return false;
             applyUpdate(s, update);
-            s.lastRefreshAt = nowSec;
+            // 插件这次没给 expiresAt 就按“未知”处理，否则旧时间戳会让会话一直判定为已过期
+            if (!update.has("expiresAt")) s.expiresAt = 0;
+            s.lastRefreshAt = System.currentTimeMillis() / 1000L;
             return true;
         } catch (Exception e) {
             Log.w(TAG, "refresh: " + e.getMessage());

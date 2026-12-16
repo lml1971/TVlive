@@ -183,9 +183,14 @@ public final class NanoHost {
     }
 
     public static JSONObject refreshSession(String sessionId) throws Exception {
+        return refreshSession(sessionId, 40_000L);
+    }
+
+    /** 带等待上限的刷新：本地代理用它避免一次插件刷新把 m3u8 请求拖到播放器超时。 */
+    public static JSONObject refreshSession(String sessionId, long timeoutMs) throws Exception {
         NanoHost h = instance;
         if (h == null) return null;
-        return h.doRefresh(sessionId);
+        return h.doRefresh(sessionId, timeoutMs);
     }
 
     public static void stop(Context context) {
@@ -267,13 +272,25 @@ public final class NanoHost {
 
     private void doActivity(String sessionId, String kind) throws Exception {
         if (webView == null) return;
+        String k = kind == null ? "closed" : kind;
         JSONObject event = new JSONObject();
         event.put("sessionID", sessionId);
-        event.put("kind", kind == null ? "closed" : kind);
-        invoke("mediaActivity", "[" + event + "]", 20000);
+        event.put("kind", k);
+        try {
+            invoke("mediaActivity", "[" + event + "]", 20000);
+        } finally {
+            // "closed" 表示会话彻底结束：通知插件后同时释放本地代理会话。
+            // 以前只通知插件、不释放代理会话，每换一次台/重新解析就留下一个永久会话，
+            // 播得越久会话越多、插件刷新负载越重，最后拖成卡顿黑屏。
+            if ("closed".equals(k)) hls.close(sessionId);
+        }
     }
 
     private JSONObject doRefresh(String sessionId) throws Exception {
+        return doRefresh(sessionId, 40_000L);
+    }
+
+    private JSONObject doRefresh(String sessionId, long timeoutMs) throws Exception {
         ensureReady();
         String id = "r" + seq.incrementAndGet();
         Pending p = new Pending();
@@ -286,7 +303,9 @@ public final class NanoHost {
                 if (w == null) throw new IllegalStateException("nanoTV 引擎不可用");
                 w.evaluateJavascript(js, null);
             });
-            if (!p.latch.await(40, TimeUnit.SECONDS)) throw new Exception("nanoTV 刷新超时");
+            if (!p.latch.await(Math.max(1000L, timeoutMs), TimeUnit.MILLISECONDS)) {
+                throw new Exception("nanoTV 刷新超时");
+            }
             if (!p.ok) throw new Exception(errorOf(p.payload));
             String payload = p.payload == null ? "null" : p.payload.trim();
             if (payload.isEmpty() || "null".equals(payload)) return null;

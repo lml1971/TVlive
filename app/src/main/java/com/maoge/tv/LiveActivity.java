@@ -36,8 +36,10 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 public class LiveActivity extends BaseActivity {
@@ -46,6 +48,8 @@ public class LiveActivity extends BaseActivity {
 
     private PlayerView playerView;
     private ExoPlayer player;
+    /** 当前播放器创建时使用的请求头：ExoPlayer 的数据源工厂在 build 时固定，换台换头必须重建。 */
+    private Map<String, String> playerHeaders;
     private Player.Listener playerListener;
     private View root;
     private View loadingBox;
@@ -114,6 +118,8 @@ public class LiveActivity extends BaseActivity {
     private boolean scriptRefreshing = false;
     private boolean refreshRestart = false;
     private long lastScriptRefreshAt = 0;
+    /** 刷新请求的序号：刷新超时被判定卡死后会重发，旧请求回来时不能覆盖新结果。 */
+    private int scriptRefreshSeq = 0;
     /** 一次脚本刷新的起点，用来发现“刷新请求卡住后又断流”的死等状态。 */
     private long scriptRefreshStartedAt = 0;
     private static final long SCRIPT_REFRESH_MS = 150_000L;
@@ -521,7 +527,13 @@ public class LiveActivity extends BaseActivity {
                         NanoHost.mediaActivity(LiveActivity.this, r.sessionId, "closed");
                         return;
                     }
+                    String previous = nanoSessionId;
                     nanoSessionId = r.sessionId;
+                    // 重新解析后旧会话不再使用，必须显式关闭，否则每次刷新都留下一个
+                    // 一直让插件后台刷新的会话，越播越慢。
+                    if (previous != null && !previous.equals(r.sessionId)) {
+                        NanoHost.mediaActivity(LiveActivity.this, previous, "closed");
+                    }
                     loadingText.setText("正在播放 " + name);
                     Players.ParsedUrl p = new Players.ParsedUrl();
                     p.url = r.url;
@@ -544,6 +556,11 @@ public class LiveActivity extends BaseActivity {
     }
 
     private void startPlayer(Players.ParsedUrl p, String mime) {
+        // 复用播放器时请求头不会生效（DataSource 工厂在 build 时已固定 UA/Referer），
+        // 换台后若请求头不同必须重建播放器，否则新频道会被上游按旧头拒绝，重连几次后黑屏。
+        if (player != null && !comparableHeaders(p.headers).equals(playerHeaders)) {
+            releasePlayerOnly();
+        }
         final int token = ++playToken;
         loadingBox.setVisibility(View.VISIBLE);
         loadingText.setText("正在播放 " + (current == null ? "" : current.name));
@@ -553,7 +570,10 @@ public class LiveActivity extends BaseActivity {
         readySince = 0;
 
         try {
-            if (player == null) player = Players.buildLive(this, p.headers);
+            if (player == null) {
+                player = Players.buildLive(this, p.headers);
+                playerHeaders = comparableHeaders(p.headers);
+            }
         } catch (Exception e) {
             showError("播放器启动失败：" + e.getMessage());
             return;
@@ -604,6 +624,18 @@ public class LiveActivity extends BaseActivity {
         } catch (Exception e) {
             showError("播放失败：" + e.getMessage());
         }
+    }
+
+    /** 比较请求头时忽略 Connection（劫持自愈会临时加，没必要为它重建播放器）。 */
+    private static Map<String, String> comparableHeaders(Map<String, String> headers) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (headers == null) return out;
+        for (Map.Entry<String, String> e : headers.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null) continue;
+            if ("Connection".equalsIgnoreCase(e.getKey())) continue;
+            out.put(e.getKey(), e.getValue());
+        }
+        return out;
     }
 
     private int sameSourceRetryLimit() {
@@ -928,12 +960,15 @@ public class LiveActivity extends BaseActivity {
         scriptRefreshStartedAt = System.currentTimeMillis();
         refreshRestart = restart;
         lastScriptRefreshAt = System.currentTimeMillis();
+        final int refreshSeq = ++scriptRefreshSeq;
         final String key = current.key();
         final int wantSource = sourceIndex;
         final String requestMode = currentMode;
         final int requestSourceIndex = currentSourceIndex;
         final int requestLoadSeq = loadSeq;
         LiveRepository.load(this, requestMode, requestSourceIndex, (result, error) -> runOnUiThread(() -> {
+            // 判定卡死后重发过更新的一次刷新，旧结果直接丢弃，避免两个刷新互相打断播放
+            if (refreshSeq != scriptRefreshSeq) return;
             scriptRefreshing = false;
             // 切换接口或重新加载后，旧刷新结果不能再覆盖当前列表或写入当前缓存。
             if (requestLoadSeq != loadSeq || !requestMode.equals(currentMode)
@@ -1279,6 +1314,7 @@ public class LiveActivity extends BaseActivity {
             player = null;
         }
         playerListener = null;
+        playerHeaders = null;
         playerView.setPlayer(null);
     }
 
