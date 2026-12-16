@@ -365,6 +365,18 @@ public final class Prefs {
         sp(c).edit().putInt("live_source_" + mode, Math.max(0, index)).apply();
     }
 
+    /** 只有用户添加的接口才允许跨启动记忆，软件默认接口始终回到脚本源。 */
+    public static boolean isCustomLiveSource(Context c, String mode, String url) {
+        if (url == null || url.trim().isEmpty()) return false;
+        String value = url.trim();
+        if (LIVE_MODE_SCRIPT.equals(mode)) return !value.equals(builtinLiveScript());
+        if (LIVE_MODE_BUILTIN.equals(mode)) return !BuiltinConfig.liveUrls().contains(value);
+        if (LIVE_MODE_CONFIG.equals(mode)) {
+            return value.equals(customVodUrl(c)) || extraVods(c).contains(value);
+        }
+        return false;
+    }
+
     /** 接口自定义名称：URL → 名称；未命名的接口在直播源里按 脚本1/内置1/配置1… 展示。 */
     private static final String KEY_SOURCE_NAMES = "source_names";
 
@@ -467,13 +479,30 @@ public final class Prefs {
         sp(c).edit().putFloat("play_speed", speed).apply();
     }
 
-    /** 启动时是否自动检查更新；用户在更新框点“稍后”后关闭，仅手动检查。 */
+    /** 默认不在开机时提示更新；用户可在设置的检查更新区域主动开启。 */
     public static boolean autoUpdate(Context c) {
-        return sp(c).getBoolean("auto_update", true);
+        return sp(c).getBoolean("auto_update", false);
     }
 
     public static void setAutoUpdate(Context c, boolean v) {
         sp(c).edit().putBoolean("auto_update", v).apply();
+    }
+
+    public static int homeBackgroundStyle(Context c) {
+        return Math.max(0, Math.min(3, sp(c).getInt("home_background_style", 0)));
+    }
+
+    public static void setHomeBackgroundStyle(Context c, int style) {
+        sp(c).edit().putInt("home_background_style", Math.max(0, Math.min(3, style))).apply();
+    }
+
+    /** 启动页渐变不透明度：0 完全透明，100 完全不透明。 */
+    public static int homeBackgroundAlpha(Context c) {
+        return Math.max(0, Math.min(100, sp(c).getInt("home_background_alpha", 100)));
+    }
+
+    public static void setHomeBackgroundAlpha(Context c, int alpha) {
+        sp(c).edit().putInt("home_background_alpha", Math.max(0, Math.min(100, alpha))).apply();
     }
 
     /** 测速选出的最快前缀线路下标（用于查询 release / 下载），-1 表示暂无。 */

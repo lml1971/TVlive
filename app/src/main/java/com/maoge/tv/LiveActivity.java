@@ -18,7 +18,6 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
@@ -36,12 +35,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-public class LiveActivity extends AppCompatActivity {
+public class LiveActivity extends BaseActivity {
 
     private static final String TAG = "LiveActivity";
 
     private PlayerView playerView;
     private ExoPlayer player;
+    private Player.Listener playerListener;
     private View root;
     private View loadingBox;
     private TextView loadingText;
@@ -88,7 +88,6 @@ public class LiveActivity extends AppCompatActivity {
      * 效果等价于手动“换台再换回来”，并逐次更换请求 UA/Referer 绕过劫持。
      */
     private int hijackRetries = 0;
-    private static final int HIJACK_MAX_RETRY = 2;
     /** 脚本直播地址带时效，重连无效时重新执行脚本换新地址。 */
     private int scriptRefreshes = 0;
     private long readySince = 0;
@@ -195,6 +194,7 @@ public class LiveActivity extends AppCompatActivity {
 
         playerView.setFocusable(false);
         playerView.setClickable(true);
+        playerView.setKeepContentOnPlayerReset(true);
 
         findViewById(R.id.btnRetry).setOnClickListener(v -> retryAll());
         findViewById(R.id.btnMode).setOnClickListener(v -> showModeDialog());
@@ -258,15 +258,28 @@ public class LiveActivity extends AppCompatActivity {
         ((ViewGroup) root).addView(nanoContainer, 2, 2);
         NanoHost.get(this).attachTo(nanoContainer);
         root.requestFocus();
-        currentMode = initialMode();
-        currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
-                Prefs.liveSourceIndex(this, currentMode));
+        restoreInitialSource();
 
         // 不缓存直播频道列表/播放地址，每次启动都重新执行脚本或读取源，
         // 避免拿过期地址起播导致解析失败、卡顿。
         LiveCache.clearLegacy(this);
         loadSource(false);
         handler.post(tick);
+    }
+
+    /** 自定义源恢复上次选择；默认源不记忆，始终回到软件内置脚本。 */
+    private void restoreInitialSource() {
+        String savedMode = Prefs.liveMode(this);
+        int savedIndex = LiveRepository.clampSourceIndex(this, savedMode,
+                Prefs.liveSourceIndex(this, savedMode));
+        if (LiveRepository.isCustomSource(this, savedMode, savedIndex)) {
+            currentMode = savedMode;
+            currentSourceIndex = savedIndex;
+            return;
+        }
+        currentMode = initialMode();
+        currentSourceIndex = Prefs.LIVE_MODE_SCRIPT.equals(currentMode)
+                ? Math.max(0, LiveRepository.sourceCount(this, currentMode) - 1) : 0;
     }
 
     /** 每次进入直播页默认回到脚本源；没有脚本源时才用内置源。配置源只能手选进入。 */
@@ -488,9 +501,7 @@ public class LiveActivity extends AppCompatActivity {
     private void playNano() {
         final String channelId = NanoHost.channelIdOf(playingRaw);
         final String name = current == null ? "" : current.name;
-        // 必须先 releasePlayerOnly（其内部 playToken++ 会作废旧播放器回调），再捕获 token；
-        // 否则 resolve 回调时 token != playToken 恒成立，命中守卫跳过 startPlayer，永远不出画面。
-        releasePlayerOnly();
+        // 解析期间保留旧播放器和最后一帧，新地址就绪后直接替换媒体，避免重连黑屏。
         final int token = ++playToken;
         loadingBox.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
@@ -526,7 +537,6 @@ public class LiveActivity extends AppCompatActivity {
     }
 
     private void startPlayer(Players.ParsedUrl p, String mime) {
-        releasePlayerOnly();
         final int token = ++playToken;
         loadingBox.setVisibility(View.VISIBLE);
         loadingText.setText("正在播放 " + (current == null ? "" : current.name));
@@ -536,13 +546,14 @@ public class LiveActivity extends AppCompatActivity {
         readySince = 0;
 
         try {
-            player = Players.buildLive(this, p.headers);
+            if (player == null) player = Players.buildLive(this, p.headers);
         } catch (Exception e) {
             showError("播放器启动失败：" + e.getMessage());
             return;
         }
         playerView.setPlayer(player);
-        player.addListener(new Player.Listener() {
+        if (playerListener != null) player.removeListener(playerListener);
+        playerListener = new Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int state) {
                 if (token != playToken) return;
@@ -577,7 +588,8 @@ public class LiveActivity extends AppCompatActivity {
                     onSourceFailed(error.getErrorCodeName());
                 });
             }
-        });
+        };
+        player.addListener(playerListener);
         try {
             player.setMediaItem(Players.item(p, mime));
             player.setPlayWhenReady(true);
@@ -585,6 +597,18 @@ public class LiveActivity extends AppCompatActivity {
         } catch (Exception e) {
             showError("播放失败：" + e.getMessage());
         }
+    }
+
+    private int sameSourceRetryLimit() {
+        return Prefs.LIVE_MODE_SCRIPT.equals(currentMode) ? 2 : 1;
+    }
+
+    private int sameSourceRetryCount() {
+        return sameSourceRetries + hijackRetries;
+    }
+
+    private boolean canRetrySameSource() {
+        return sameSourceRetryCount() < sameSourceRetryLimit();
     }
 
     private void onSourceFailed(String reason) {
@@ -600,23 +624,26 @@ public class LiveActivity extends AppCompatActivity {
 
         // 只有成功出图后的中断才原地重连；首次连接就失败的地址直接换下一条，
         // 避免缓存刷新后反复重试失效线路，长时间停在“正在重连”。
-        if (readySince > 0 && !NanoHost.isNanoUrl(playingRaw) && sameSourceRetries < 2) {
+        if (readySince > 0 && !NanoHost.isNanoUrl(playingRaw) && canRetrySameSource()) {
             sameSourceRetries++;
-            Util.toast(this, "直播中断，正在重连（" + sameSourceRetries + "/2）…");
+            int attempt = sameSourceRetryCount();
+            Util.toast(this, "直播中断，正在重连（" + attempt + "/" + sameSourceRetryLimit() + "）…");
             final String key = current.key();
             final int retrySource = sourceIndex;
+            final int retryToken = playToken;
             handler.postDelayed(() -> {
                 // 后台刷新可能已经替换了 Channel 对象，按分组+名称判断是否是同一节目
+                if (playToken != retryToken) return;
                 if (current == null || !current.key().equals(key)) return;
                 if (sourceIndex != retrySource) return;
                 playCurrent();
-            }, 1200);
+            }, Prefs.LIVE_MODE_SCRIPT.equals(currentMode) ? 500 : 1000);
             return;
         }
 
         if (NanoHost.isNanoUrl(playingRaw)) {
             String sid = nanoSessionId;
-            if (nanoReopenCount < 2) {
+            if (nanoReopenCount < sameSourceRetryLimit()) {
                 nanoReopenCount++;
                 nanoSessionId = null;
                 if (sid != null) {
@@ -653,7 +680,10 @@ public class LiveActivity extends AppCompatActivity {
         int next = nextSource();
         if (next >= 0) {
             sourceIndex = next;
+            sameSourceRetries = 0;
             hijackRetries = 0;
+            nanoReopenCount = 0;
+            readySince = 0;
             updateOsd();
             playCurrent();
             return;
@@ -668,23 +698,27 @@ public class LiveActivity extends AppCompatActivity {
     private boolean trySelfHeal(String reason) {
         if (current == null) return false;
         if (NanoHost.isNanoUrl(playingRaw)) return false;
-        if (hijackRetries >= HIJACK_MAX_RETRY) return false;
+        if (!canRetrySameSource()) return false;
         hijackRetries++;
+        int attempt = sameSourceRetryCount();
+        int limit = sameSourceRetryLimit();
         final String key = current.key();
         final int retrySource = sourceIndex;
         final int retrySeq = loadSeq;
-        Log.w(TAG, "self-heal " + hijackRetries + "/" + HIJACK_MAX_RETRY + ": " + reason);
+        final int retryToken = playToken;
+        Log.w(TAG, "self-heal " + attempt + "/" + limit + ": " + reason);
         Util.toast(this, "直播源异常（" + reason + "），正在自动重连（"
-                + hijackRetries + "/" + HIJACK_MAX_RETRY + "）…");
+                + attempt + "/" + limit + "）…");
+        long delay = Prefs.LIVE_MODE_SCRIPT.equals(currentMode)
+                ? 250L + attempt * 250L : 1000L;
         handler.postDelayed(() -> {
-            if (loadSeq != retrySeq) return;
+            if (loadSeq != retrySeq || playToken != retryToken) return;
             if (current == null || !current.key().equals(key)) return;
             if (sourceIndex != retrySource) return;
             bufferSince = 0;
-            sameSourceRetries = 0;
             readySince = 0;
             playCurrent();
-        }, 600L + hijackRetries * 400L);
+        }, delay);
         return true;
     }
 
@@ -694,7 +728,7 @@ public class LiveActivity extends AppCompatActivity {
      */
     private void maybeReloadAdSource(int token) {
         if (player == null || current == null) return;
-        if (hijackRetries >= HIJACK_MAX_RETRY) return;
+        if (!canRetrySameSource()) return;
         boolean live;
         long duration;
         try {
@@ -905,6 +939,8 @@ public class LiveActivity extends AppCompatActivity {
             if (doRestart) {
                 failedUrls.clear();
                 sameSourceRetries = 0;
+                hijackRetries = 0;
+                nanoReopenCount = 0;
                 scriptRefreshes = 0;
                 readySince = 0;
                 playCurrent();
@@ -1084,6 +1120,7 @@ public class LiveActivity extends AppCompatActivity {
         failedUrls.clear();
         sameSourceRetries = 0;
         hijackRetries = 0;
+        nanoReopenCount = 0;
         scriptRefreshes = 0;
         readySince = 0;
         triedModes.clear();
@@ -1219,12 +1256,14 @@ public class LiveActivity extends AppCompatActivity {
     private void releasePlayerOnly() {
         playToken++;
         if (player != null) {
+            if (playerListener != null) player.removeListener(playerListener);
             try {
                 player.release();
             } catch (Exception ignored) {
             }
             player = null;
         }
+        playerListener = null;
         playerView.setPlayer(null);
     }
 

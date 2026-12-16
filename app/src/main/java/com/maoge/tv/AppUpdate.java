@@ -49,7 +49,7 @@ public final class AppUpdate {
     private AppUpdate() {}
 
     /**
-     * 检查更新。manual=false 时受「自动更新」开关控制：用户在更新框点过“稍后”后不再主动检查；
+     * 检查更新。manual=false 时受「自动更新」开关控制，默认关闭；
      * manual=true（设置页手动点检查更新）始终执行，并在无更新/失败时给出提示。
      */
     public static void check(Activity activity, boolean manual) {
@@ -69,13 +69,11 @@ public final class AppUpdate {
                 }
                 String tag = release.optString("tag_name", "");
                 // tag_name 可能是 "v1.0.20" 或 "1.0.20"
-                int remoteRun = parseRunNumber(tag);
-                int localRun = parseRunNumber(current);
-                if (remoteRun <= 0 || localRun <= 0) {
+                if (parseRunNumber(tag) <= 0 || parseRunNumber(current) <= 0) {
                     if (manual) toast(activity, "无法识别版本号");
                     return;
                 }
-                if (remoteRun <= localRun) { // 已是最新
+                if (compareVersions(tag, current) <= 0) { // 已是最新
                     if (manual) toast(activity, "已是最新版本");
                     return;
                 }
@@ -102,11 +100,7 @@ public final class AppUpdate {
                 .setTitle("发现新版本 " + tag)
                 .setMessage(note.isEmpty() ? "是否下载更新？" : (note.length() > 200 ? note.substring(0, 200) + "…" : note))
                 .setPositiveButton("下载安装", (d, which) -> downloadAndInstall(activity, url, tag))
-                .setNegativeButton("稍后", (d, which) -> {
-                    // 用户取消本次更新后，不再主动弹出；仍可在设置页手动检查
-                    Prefs.setAutoUpdate(activity, false);
-                    Util.toast(activity, "已关闭自动更新，可在设置里手动检查更新");
-                })
+                .setNegativeButton("稍后", null)
                 .show();
     }
 
@@ -401,7 +395,30 @@ public final class AppUpdate {
         return null;
     }
 
-    /** 从类似 "v1.0.19" 或 "1.0.19" 中提取第三段（run number）。 */
+    /** 按主、次、修订号逐段比较，避免把 v2.1.1 误判为低于 v2.0.123。 */
+    private static int compareVersions(String left, String right) {
+        String[] a = left == null ? new String[0] : left.replace("v", "").trim().split("\\.");
+        String[] b = right == null ? new String[0] : right.replace("v", "").trim().split("\\.");
+        int count = Math.max(a.length, b.length);
+        for (int i = 0; i < count; i++) {
+            int av = i < a.length ? versionPart(a[i]) : 0;
+            int bv = i < b.length ? versionPart(b[i]) : 0;
+            if (av != bv) return Integer.compare(av, bv);
+        }
+        return 0;
+    }
+
+    private static int versionPart(String value) {
+        String digits = value == null ? "" : value.replaceAll("[^0-9].*$", "");
+        if (digits.isEmpty()) return 0;
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    /** 从类似 "v2.1.1" 或 "2.1.1" 中提取第三段，用于校验版本格式。 */
     private static int parseRunNumber(String version) {
         if (version == null) return 0;
         String v = version.replace("v", "").trim();
