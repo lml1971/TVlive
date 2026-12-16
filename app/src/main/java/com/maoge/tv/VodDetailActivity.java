@@ -11,7 +11,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -24,7 +23,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class VodDetailActivity extends AppCompatActivity {
+public class VodDetailActivity extends BaseActivity {
 
     private final List<VodDetail.Episode> episodes = new ArrayList<>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();

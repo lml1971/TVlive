@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/homeRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_gradient"
@@ -7,6 +8,7 @@
     android:clipToPadding="false">
 
     <LinearLayout
+        android:id="@+id/mainContent"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
@@ -117,7 +119,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:maxLines="2"
                     android:text="内置直播源 · M3U / TXT / JSON · 台标频道墙"
+                    android:textAlignment="center"
                     android:textColor="@color/text_dim"
                     android:textSize="13sp" />
 
@@ -167,7 +172,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:maxLines="2"
                     android:text="TVBox / CatVodOpen 聚合 · 多格式订阅"
+                    android:textAlignment="center"
                     android:textColor="@color/text_dim"
                     android:textSize="13sp" />
 
@@ -209,13 +217,14 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:gravity="end"
-                android:text="v2 新增 · 多格式源兼容 · 频道墙 · 台标信息层"
+                android:text="v2.1 · 横屏自适应 · 流畅重连 · 个性背景"
                 android:textColor="@color/text_faint"
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 
     <TextView
+        android:id="@+id/homeFooter"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
@@ -240,7 +249,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:singleLine="true"
-            android:text="茂哥影视 v2 新版：直播 / 点播多格式源兼容升级 · 全新频道墙 · 台标信息层 · 品牌新图标　｜　学习作品，仅供家庭自用，无广告、不收费"
+            android:text="茂哥影视 v2.1：横屏与大小屏自适应 · 直播重连优化 · 启动页渐变背景　｜　学习作品，仅供家庭自用，无广告、不收费"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:textStyle="bold"

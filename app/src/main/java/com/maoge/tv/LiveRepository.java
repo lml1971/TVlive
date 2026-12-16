@@ -38,6 +38,10 @@ public final class LiveRepository {
         return Math.min(Math.max(0, index), count - 1);
     }
 
+    public static boolean isCustomSource(Context context, String mode, int index) {
+        return Prefs.isCustomLiveSource(context, mode, urlAt(context, mode, index));
+    }
+
     public static String sourceLabel(String mode, int index) {
         return defaultLabel(mode, index);
     }

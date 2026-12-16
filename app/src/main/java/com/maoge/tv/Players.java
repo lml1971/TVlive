@@ -83,7 +83,7 @@ public final class Players {
      */
     public static ExoPlayer buildLive(Context ctx, Map<String, String> headers) {
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(4000, 30000, 800, 3000)
+                .setBufferDurationsMs(4000, 30000, 800, 1000)
                 .setBackBuffer(15000, false)
                 .build();
         return build(ctx, headers, loadControl);

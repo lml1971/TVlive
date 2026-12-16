@@ -12,9 +12,9 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
@@ -22,7 +22,7 @@ import com.bumptech.glide.Glide;
 import java.util.ArrayList;
 import java.util.List;
 
-public class SettingsActivity extends AppCompatActivity {
+public class SettingsActivity extends BaseActivity {
 
     private static final int REQ_LOCAL_LIVE = 1001;
     private static final int REQ_LOCAL_VOD = 1003;
@@ -37,7 +37,11 @@ public class SettingsActivity extends AppCompatActivity {
     private LinearLayout mirrorChips;
     private TextView tvSpeedTestResult;
     private TextView tvAutoUpdate;
+    private LinearLayout backgroundStyleChips;
+    private View backgroundPreview;
+    private TextView tvBackgroundAlpha;
     private final List<TextView> chipViews = new ArrayList<>();
+    private final List<TextView> backgroundStyleViews = new ArrayList<>();
     private boolean speedTesting = false;
 
     @Override
@@ -51,6 +55,7 @@ public class SettingsActivity extends AppCompatActivity {
         fill();
         bindVersion();
         bindUpdatePanel();
+        bindBackgroundPanel();
 
         Button save = findViewById(R.id.btnSave);
         Button def = findViewById(R.id.btnDefault);
@@ -101,6 +106,74 @@ public class SettingsActivity extends AppCompatActivity {
         } catch (Exception ignored) {
         }
         about.setText(getString(R.string.about_text, "v" + (vn == null ? "" : vn)));
+    }
+
+    private void bindBackgroundPanel() {
+        backgroundPreview = findViewById(R.id.homeBackgroundPreview);
+        backgroundStyleChips = findViewById(R.id.backgroundStyleChips);
+        tvBackgroundAlpha = findViewById(R.id.tvBackgroundAlpha);
+        for (int i = 0; i < HomeBackground.count(); i++) {
+            final int style = i;
+            TextView chip = new TextView(this);
+            chip.setText(HomeBackground.label(i));
+            chip.setTextSize(12);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(12), dp(7), dp(12), dp(7));
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(8));
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                Prefs.setHomeBackgroundStyle(this, style);
+                refreshBackgroundStyles();
+                HomeBackground.apply(this, backgroundPreview);
+            });
+            backgroundStyleChips.addView(chip);
+            backgroundStyleViews.add(chip);
+        }
+
+        SeekBar alpha = findViewById(R.id.backgroundAlpha);
+        alpha.setProgress(Prefs.homeBackgroundAlpha(this));
+        updateBackgroundAlpha(alpha.getProgress());
+        alpha.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                Prefs.setHomeBackgroundAlpha(SettingsActivity.this, progress);
+                updateBackgroundAlpha(progress);
+                HomeBackground.apply(SettingsActivity.this, backgroundPreview);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+        refreshBackgroundStyles();
+        HomeBackground.apply(this, backgroundPreview);
+    }
+
+    private void refreshBackgroundStyles() {
+        int selected = Prefs.homeBackgroundStyle(this);
+        for (int i = 0; i < backgroundStyleViews.size(); i++) {
+            TextView chip = backgroundStyleViews.get(i);
+            if (i == selected) {
+                chip.setBackgroundResource(R.drawable.bg_chip_selected);
+                chip.setTextColor(Color.BLACK);
+            } else {
+                chip.setBackgroundResource(R.drawable.bg_chip);
+                chip.setTextColor(ContextCompat.getColor(this, R.color.text));
+            }
+        }
+    }
+
+    private void updateBackgroundAlpha(int alpha) {
+        if (tvBackgroundAlpha != null) tvBackgroundAlpha.setText(alpha + "%");
     }
 
     /** GitHub 镜像源面板：测速、手动检查更新、主页、二维码、自动更新开关。 */

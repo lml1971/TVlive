@@ -8,9 +8,7 @@ import android.view.View;
 import android.view.animation.LinearInterpolator;
 import android.widget.TextView;
 
-import androidx.appcompat.app.AppCompatActivity;
-
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends BaseActivity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -18,6 +16,8 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        HomeBackground.apply(this, findViewById(R.id.homeRoot));
+        fitLaunchContent();
         // 回到首页时释放上次点播会话，避免静态持有整份详情
         VodSession.clear();
         // 启动即清掉旧版直播列表缓存，避免用过期频道地址起播
@@ -47,8 +47,34 @@ public class MainActivity extends AppCompatActivity {
         addFocusScale(settings);
         live.requestFocus();
 
-        // 启动时自动检查更新（不阻塞 UI）；用户取消过后不再主动提示
+        // 默认不检查；只有用户在设置里主动开启后才在启动时检查。
         AppUpdate.check(this, false);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        HomeBackground.apply(this, findViewById(R.id.homeRoot));
+    }
+
+    /** 大屏保持原始比例，小屏整体等比缩小，避免横屏手机启动页拥挤或裁切。 */
+    private void fitLaunchContent() {
+        final View root = findViewById(R.id.homeRoot);
+        final View content = findViewById(R.id.mainContent);
+        final View footer = findViewById(R.id.homeFooter);
+        root.post(() -> {
+            if (root.getHeight() < Util.dp(this, 480)) footer.setVisibility(View.GONE);
+            int reserved = footer.getVisibility() == View.VISIBLE
+                    ? footer.getHeight() + Util.dp(this, 24) : Util.dp(this, 16);
+            int available = Math.max(1, root.getHeight() - reserved);
+            float scale = content.getHeight() > available
+                    ? available / (float) content.getHeight() : 1f;
+            content.setPivotX(content.getWidth() / 2f);
+            content.setPivotY(content.getHeight() / 2f);
+            content.setScaleX(scale);
+            content.setScaleY(scale);
+            content.setTranslationY(-reserved / 2f);
+        });
     }
 
     @Override
