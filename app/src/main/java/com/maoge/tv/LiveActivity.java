@@ -19,9 +19,14 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackGroup;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
@@ -202,9 +207,10 @@ public class LiveActivity extends BaseActivity {
         findViewById(R.id.btnEpg).setOnClickListener(v -> showEpgDialog());
         findViewById(R.id.btnSource).setOnClickListener(v -> switchSource(1));
         findViewById(R.id.btnScreen).setOnClickListener(v -> toggleResize());
+        findViewById(R.id.btnAudio).setOnClickListener(v -> showAudioDialog());
         osdButtons = new View[]{findViewById(R.id.btnMode), findViewById(R.id.btnList),
                 findViewById(R.id.btnEpg), findViewById(R.id.btnSource),
-                findViewById(R.id.btnScreen)};
+                findViewById(R.id.btnScreen), findViewById(R.id.btnAudio)};
         for (View button : osdButtons) button.setFocusable(true);
 
         GestureDetector detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
@@ -267,27 +273,22 @@ public class LiveActivity extends BaseActivity {
         handler.post(tick);
     }
 
-    /** 自定义源恢复上次选择；默认源不记忆，始终回到软件内置脚本。 */
+    /** 本次进程内用户手动选择过的直播源；进程重启后清空，回到内置源。 */
+    private static String sessionMode = null;
+    private static int sessionIndex = -1;
+
+    /** 软件重启后固定加载内置源；脚本源、配置源只保留本次运行内手动选择的结果。 */
     private void restoreInitialSource() {
-        String savedMode = Prefs.liveMode(this);
-        int savedIndex = LiveRepository.clampSourceIndex(this, savedMode,
-                Prefs.liveSourceIndex(this, savedMode));
-        if (LiveRepository.isCustomSource(this, savedMode, savedIndex)) {
-            currentMode = savedMode;
-            currentSourceIndex = savedIndex;
+        if (sessionMode != null) {
+            currentMode = sessionMode;
+            currentSourceIndex = LiveRepository.clampSourceIndex(this, sessionMode, sessionIndex);
             return;
         }
-        currentMode = initialMode();
-        currentSourceIndex = Prefs.LIVE_MODE_SCRIPT.equals(currentMode)
-                ? Math.max(0, LiveRepository.sourceCount(this, currentMode) - 1) : 0;
-    }
-
-    /** 每次进入直播页默认回到脚本源；没有脚本源时才用内置源。配置源只能手选进入。 */
-    private String initialMode() {
-        if (LiveRepository.sourceCount(this, Prefs.LIVE_MODE_SCRIPT) > 0) {
-            return Prefs.LIVE_MODE_SCRIPT;
-        }
-        return Prefs.LIVE_MODE_BUILTIN;
+        currentMode = Prefs.LIVE_MODE_BUILTIN;
+        currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
+                Prefs.liveSourceIndex(this, currentMode));
+        sessionMode = currentMode;
+        sessionIndex = currentSourceIndex;
     }
 
     private void loadSource(boolean keep) {
@@ -301,6 +302,8 @@ public class LiveActivity extends BaseActivity {
         }
         currentMode = mode;
         currentSourceIndex = source;
+        sessionMode = mode;
+        sessionIndex = source;
         Prefs.setLiveMode(this, mode);
         Prefs.setLiveSourceIndex(this, mode, source);
         final int seq = ++loadSeq;
@@ -1343,6 +1346,85 @@ public class LiveActivity extends BaseActivity {
         }
         playerView.setResizeMode(mode);
         Util.toast(this, "画面：" + label);
+    }
+
+    /** 有图像无声音时手动选音轨：部分设备解不了 AC3/EAC3，切到 AAC 音轨即可出声。 */
+    private void showAudioDialog() {
+        if (player == null) {
+            Util.toast(this, "播放器还没准备好");
+            return;
+        }
+        Tracks tracks = player.getCurrentTracks();
+        final List<TrackGroup> groups = new ArrayList<>();
+        final List<Integer> indexes = new ArrayList<>();
+        final List<String> names = new ArrayList<>();
+        int select = 0;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < g.length; i++) {
+                Format f = g.getTrackFormat(i);
+                String label = audioLabel(f, names.size());
+                if (g.isTrackSelected(i)) {
+                    label = "● " + label;
+                    select = names.size();
+                } else {
+                    label = "　 " + label;
+                }
+                if (!g.isTrackSupported(i)) label += "（设备可能不支持）";
+                names.add(label);
+                groups.add(g.getMediaTrackGroup());
+                indexes.add(i);
+            }
+        }
+        if (names.isEmpty()) {
+            Util.toast(this, "当前节目没有可选音轨");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("选择音轨")
+                .setSingleChoiceItems(names.toArray(new String[0]), select, (d, which) -> {
+                    try {
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters()
+                                .buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                .setOverrideForType(new TrackSelectionOverride(
+                                        groups.get(which), indexes.get(which)))
+                                .build());
+                        Util.toast(this, "已切换音轨：" + names.get(which)
+                                .replace("●", "").replace("　", "").trim());
+                    } catch (Exception e) {
+                        Util.toast(this, "切换音轨失败：" + e.getMessage());
+                    }
+                    d.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private String audioLabel(Format f, int seq) {
+        String label = f.label == null ? "" : f.label.trim();
+        String lang = f.language == null ? "" : f.language.trim();
+        String langName = languageName(lang);
+        if (label.isEmpty()) {
+            label = langName;
+        } else if (!langName.isEmpty() && !label.contains(langName)) {
+            label += " · " + langName;
+        }
+        if (label.isEmpty()) label = "音轨 " + (seq + 1);
+        if (f.channelCount > 0) label += " · " + f.channelCount + "声道";
+        if (f.sampleMimeType != null && f.sampleMimeType.contains("ac3")) label += " AC3";
+        return label;
+    }
+
+    private String languageName(String lang) {
+        if (lang == null) return "";
+        String l = lang.toLowerCase(Locale.US);
+        if (l.startsWith("zh") || l.equals("chi") || l.equals("zho")) return "中文";
+        if (l.startsWith("en") || l.equals("eng")) return "英语";
+        if (l.startsWith("ja") || l.equals("jpn")) return "日语";
+        if (l.startsWith("ko") || l.equals("kor")) return "韩语";
+        if (l.startsWith("yue") || l.equals("cant")) return "粤语";
+        return lang;
     }
 
     private void toggleOverlay() {
