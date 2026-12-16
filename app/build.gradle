@@ -4,11 +4,11 @@ plugins {
 
 apply plugin: 'com.chaquo.python'
 
-def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
-// v2.1 从 1 重新编号；versionCode 从 2124 起递增，保证可覆盖安装 v2.0.123（2123）。
-def releasePatch = (System.getenv("RELEASE_PATCH") ?: Math.max(1, runNumber - 123).toString()).toInteger()
-def appVersionName = "2.1." + releasePatch
-def appVersionCode = 2123 + releasePatch
+// v2.0 版号段：自 2.0.125 起，由工作流按已发布的 v2.0.* 版本号自动 +1（本地构建默认 125）。
+def releasePatch = (System.getenv("RELEASE_PATCH") ?: "125").toInteger()
+def appVersionName = "2.0." + releasePatch
+// 保持高于 2.1.x 号段（2123+patch），确保能覆盖安装旧版本
+def appVersionCode = 2200 + releasePatch
 
 android {
     namespace 'com.maoge.tv'

@@ -47,7 +47,8 @@ public class MainActivity extends BaseActivity {
         addFocusScale(settings);
         live.requestFocus();
 
-        // 默认不检查；只有用户在设置里主动开启后才在启动时检查。
+        // 不再自动弹更新：升级后首次启动把开关复位为关闭，只有用户自己在设置里打开才会在启动时检查。
+        Prefs.resetAutoUpdateOnce(this);
         AppUpdate.check(this, false);
     }
 

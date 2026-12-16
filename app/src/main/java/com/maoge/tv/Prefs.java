@@ -488,6 +488,16 @@ public final class Prefs {
         sp(c).edit().putBoolean("auto_update", v).apply();
     }
 
+    /** v2.0.125 起不再默认自动检查更新：升级后首次启动复位为关闭，避免旧设置继续弹更新框。 */
+    public static void resetAutoUpdateOnce(Context c) {
+        SharedPreferences p = sp(c);
+        if (p.getBoolean("auto_update_reset_2_0_125", false)) return;
+        p.edit()
+                .putBoolean("auto_update", false)
+                .putBoolean("auto_update_reset_2_0_125", true)
+                .apply();
+    }
+
     public static int homeBackgroundStyle(Context c) {
         return Math.max(0, Math.min(3, sp(c).getInt("home_background_style", 0)));
     }
