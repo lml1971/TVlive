@@ -195,8 +195,6 @@ public class SettingsActivity extends BaseActivity {
         Button btnSpeed = findViewById(R.id.btnSpeedTest);
         btnSpeed.setOnClickListener(v -> runSpeedTest());
         findViewById(R.id.btnCheckUpdate).setOnClickListener(v -> AppUpdate.check(this, true));
-        findViewById(R.id.rowGithubHome).setOnClickListener(v -> openUrl(GhMirrors.HOME));
-        ((TextView) findViewById(R.id.tvGithubUrl)).setText(GhMirrors.HOME);
         showQr((ImageView) findViewById(R.id.ivGithubQr));
         loadQr((ImageView) findViewById(R.id.ivAuthorQr), "author_qr");
         loadQr((ImageView) findViewById(R.id.ivTeaQr), "tea_qr");
@@ -283,16 +281,6 @@ public class SettingsActivity extends BaseActivity {
             refreshMirrorHighlight();
             Util.toast(SettingsActivity.this, text);
         });
-    }
-
-    private void openUrl(String url) {
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
-        } catch (Exception e) {
-            Util.toast(this, "无法打开：" + url);
-        }
     }
 
     /** 三个二维码都用 drawable 里的图片，尺寸统一，避免运行时生成大小不一致。 */
