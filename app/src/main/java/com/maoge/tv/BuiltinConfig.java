@@ -21,8 +21,8 @@ import java.util.List;
 final class BuiltinConfig {
 
     private static final String TAG = "BuiltinConfig";
-    private static final String RAW =
-            "https://raw.githubusercontent.com/lml1971/mgcftvjh/refs/heads/main/builtin.txt";
+    private static final String RAW = Obf.d(
+            "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVkM4LjgiSlweRk5a");
     private static final String SP = "builtin_cfg";
 
     /** 一条内置直播源：名称 + 地址。 */
@@ -124,7 +124,8 @@ final class BuiltinConfig {
             int eq = s.indexOf('=');
             if (eq <= 0) continue;
             String key = s.substring(0, eq).trim().toLowerCase();
-            String val = s.substring(eq + 1).trim();
+            // 地址可以用 enc: 前缀写成密文，运行时自动解密；写明文同样兼容
+            String val = Obf.unseal(s.substring(eq + 1));
             if (val.isEmpty()) continue;
             switch (key) {
                 case "live":
@@ -181,6 +182,9 @@ final class BuiltinConfig {
             name = s.substring(0, sep).trim();
             url = s.substring(sep + 1).trim();
         }
+        if (url.isEmpty()) return null;
+        // 名称与地址分开写时，地址仍可能是 enc: 密文
+        url = Obf.unseal(url);
         if (url.isEmpty()) return null;
         return new LiveSource(name, url);
     }

@@ -278,9 +278,9 @@ public final class Net {
 
     static String stripProxy(String url) {
         String[] prefixes = {
-                "https://gh-proxy.com/", "http://gh-proxy.com/",
-                "https://gh-proxy.org/", "http://gh-proxy.org/",
-                "https://github.moeyy.xyz/", "https://ghproxy.net/"
+                Obf.d("JTMgJlAIHx1RRn4VESRLAA8uKDl5"), Obf.d("JTMgJhkdH1VeAyMXDDNKV0IiKns="),
+                Obf.d("JTMgJlAIHx1RRn4VESRLAA8iNTN5"), Obf.d("JTMgJhkdH1VeAyMXDDNKV04/IHs="),
+                Obf.d("JTMgJlAIHx1RRycNFikdFE4oPi14W0tKHQ=="), Obf.d("JTMgJlAIHx1RRiMXDDNKV08oM3s=")
         };
         for (String p : prefixes) {
             if (url.startsWith(p)) return url.substring(p.length());

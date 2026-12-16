@@ -40,11 +40,38 @@ public final class LiveScript {
             + "function joinUrl(a,b){return __net.joinUrl(a,b);}"
             + "function log(s){__net.log(String(s));}"
             + "var console={log:log,warn:log,error:log};";
-    private static final ExecutorService EXEC = Executors.newCachedThreadPool(r -> {
+    /** 单次脚本最多执行 2000 万条指令，超时/死循环立即中止，防止线程被永久占用。 */
+    private static final int MAX_INSTRUCTIONS = 20_000_000;
+    /** 脚本并发固定 2 个线程：以前用 cached 池，脚本卡住会不断新建线程，播放越久越卡。 */
+    private static final ExecutorService EXEC = Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "live-script");
         t.setDaemon(true);
         return t;
     });
+
+    static {
+        // 全局指令计数观察器：脚本死循环不会再无限跑，Future 取消也能真正让它停下来。
+        // 若此前已经有 Rhino 上下文（先用过点播脚本），全局工厂无法替换，这里退化为仅固定线程池。
+        try {
+            org.mozilla.javascript.ContextFactory.initGlobal(
+                    new org.mozilla.javascript.ContextFactory() {
+                        @Override
+                        protected org.mozilla.javascript.Context makeContext() {
+                            org.mozilla.javascript.Context cx = super.makeContext();
+                            cx.setInstructionObserverThreshold(MAX_INSTRUCTIONS);
+                            return cx;
+                        }
+
+                        @Override
+                        protected void observeInstructionCount(org.mozilla.javascript.Context cx,
+                                                              int instructionCount) {
+                            throw new RuntimeException("script timeout");
+                        }
+                    });
+        } catch (Throwable ignored) {
+            // 忽略：不影响脚本执行，只是没有指令数上限
+        }
+    }
 
     private LiveScript() {
     }

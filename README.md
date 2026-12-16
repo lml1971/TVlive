@@ -67,6 +67,13 @@ keystore/release.jks                     发布签名（别名 tvlivekey）
 - **远程配置**：包内不再硬编码任何直播 / 点播 / 脚本地址。内置接口与跑马灯内容远程下发，拉取策略与
   检查更新一致（多镜像并发测速、取最快可达线路），改配置无需升级版本；
   远程不可达且无缓存时没有可用源（空壳）。
+- **地址加密**：包内的仓库 / 镜像 / 台标库地址以密文存放（循环异或 + Base64），运行时才还原；
+  `builtin.txt` 里的值也可写成 `enc:<密文>`，加载时自动解密，明文配置照旧兼容。
+  生成密文：
+  ```bash
+  python3 -c "import base64;k=b'MGTV#2026.SecK3y!';s='https://example.com/x';print('enc:'+base64.b64encode(bytes(c^k[i%len(k)] for i,c in enumerate(s.encode()))).decode())"
+  ```
+  站内「源诊断 / 详情诊断」里的接口地址已脱敏，截图外发不会暴露整条线路。
 - **APK**：推送到 `main` 后 GitHub Actions 自动构建签名包，发布到 Releases：
   `v2.0.<release_number>` → `MaogeTV-v2.0.<release_number>.apk`（附 `SHA256.txt`）。
   升级请覆盖安装，需保持同一签名。

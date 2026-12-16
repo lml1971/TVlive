@@ -19,8 +19,8 @@ final class Notice {
 
     /** 主文档在 mgcftvjh 仓库根目录；未部署时回退旧地址，保证跑马灯不断。 */
     private static final String[] RAW = {
-            "https://raw.githubusercontent.com/lml1971/mgcftvjh/refs/heads/main/notice.txt",
-            "https://raw.githubusercontent.com/lml1971/TVlive/refs/heads/main/notice.txt"
+            Obf.d("JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVk8iMz01RhxESkI="),
+            Obf.d("JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdYng/DBUuHAtEKzR7PkZTVEEZQzIMDWRdFlUkJDF4V0pE")
     };
     interface Callback {
         void onDone(boolean ok);

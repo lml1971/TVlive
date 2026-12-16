@@ -103,12 +103,12 @@ public class VodDetailActivity extends BaseActivity {
         if (site == null) return;
         StringBuilder sb = new StringBuilder();
         sb.append("源：").append(site.name).append("  [").append(site.kindLabel()).append("]\n")
-                .append("API：").append(site.api).append('\n');
-        if (site.ext != null && !site.ext.isEmpty()) sb.append("EXT：").append(site.ext).append('\n');
+                .append("API：").append(Obf.mask(site.api)).append('\n');
+        if (site.ext != null && !site.ext.isEmpty()) sb.append("EXT：").append(Obf.mask(site.ext)).append('\n');
         if (site.spiderJar != null && !site.spiderJar.isEmpty()) {
-            sb.append("Spider：").append(site.spiderJar).append('\n');
+            sb.append("Spider：").append(Obf.mask(site.spiderJar)).append('\n');
         }
-        if (site.jar != null && !site.jar.isEmpty()) sb.append("Jar：").append(site.jar).append('\n');
+        if (site.jar != null && !site.jar.isEmpty()) sb.append("Jar：").append(Obf.mask(site.jar)).append('\n');
         if (item != null) {
             sb.append("影片：").append(item.name).append('\n')
                     .append("详情 ID：").append(item.id).append('\n');

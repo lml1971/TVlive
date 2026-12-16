@@ -16,8 +16,8 @@ import java.util.Locale;
 final class TvLogo {
 
     /** myTVlogo 台标库；github.com/raw 会二次跳转且在部分网络下 404，直接用 raw 域名。 */
-    private static final String BASE =
-            "https://raw.githubusercontent.com/mytv-android/myTVlogo/master/img/";
+    private static final String BASE = Obf.d(
+            "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiA+ICAOU15WREE6AUwmSi13ISgzOQxfUUFCSyFKCiZUVg==");
 
     private TvLogo() {
     }

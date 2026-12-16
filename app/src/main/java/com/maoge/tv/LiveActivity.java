@@ -114,7 +114,11 @@ public class LiveActivity extends BaseActivity {
     private boolean scriptRefreshing = false;
     private boolean refreshRestart = false;
     private long lastScriptRefreshAt = 0;
+    /** 一次脚本刷新的起点，用来发现“刷新请求卡住后又断流”的死等状态。 */
+    private long scriptRefreshStartedAt = 0;
     private static final long SCRIPT_REFRESH_MS = 150_000L;
+    /** 刷新超时：脚本执行有 30s 上限，超过这个时间还没回调就允许重新发起。 */
+    private static final long SCRIPT_REFRESH_STUCK_MS = 25_000L;
 
     private boolean overlayVisible = false;
     private int overlayPane = 0; // 0：分组，1：频道
@@ -671,8 +675,8 @@ public class LiveActivity extends BaseActivity {
 
         // 脚本直播的播放地址通常带时效（约 5-7 分钟），过期后重连同一地址必然失败。
         // 先在后台重新执行脚本换新地址；失败则继续找同节目源。
-        if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode) && scriptRefreshes < 2
-                && now - lastScriptRefreshAt > 45000) {
+        if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode) && scriptRefreshes < 3
+                && now - lastScriptRefreshAt > 15000) {
             scriptRefreshes++;
             Util.toast(this, "直播地址失效，正在后台刷新源…");
             refreshCurrentChannel(true);
@@ -899,6 +903,9 @@ public class LiveActivity extends BaseActivity {
         String fresh = current.urls.get(sourceIndex);
         if (fresh == null || fresh.isEmpty()) return;
         if (fresh.equals(playingRaw)) return;
+        // 正在缓冲时不要在这里重载：卡顿看门狗会用新地址整体重起播，
+        // 两边同时动会让画面反复中断。
+        if (player.getPlaybackState() == Player.STATE_BUFFERING) return;
         readySince = 0;
         sameSourceRetries = 0;
         hijackRetries = 0;
@@ -909,11 +916,16 @@ public class LiveActivity extends BaseActivity {
     private void refreshCurrentChannel(final boolean restart) {
         if (current == null) return;
         if (scriptRefreshing) {
-            // 后台预刷新进行中又断流了：等它完成后直接用新地址重新起播
-            if (restart) refreshRestart = true;
-            return;
+            // 上一次刷新还在跑：短暂等待即可；若久无回调（脚本卡死）就放弃旧请求重发，
+            // 否则断流后会一直停在“正在重连”的黑屏上。
+            if (System.currentTimeMillis() - scriptRefreshStartedAt < SCRIPT_REFRESH_STUCK_MS) {
+                if (restart) refreshRestart = true;
+                return;
+            }
+            scriptRefreshing = false;
         }
         scriptRefreshing = true;
+        scriptRefreshStartedAt = System.currentTimeMillis();
         refreshRestart = restart;
         lastScriptRefreshAt = System.currentTimeMillis();
         final String key = current.key();
@@ -986,14 +998,14 @@ public class LiveActivity extends BaseActivity {
         handler.postDelayed(scriptRefreshRunnable, SCRIPT_REFRESH_MS);
     }
 
-    /** 直播地址通常几分钟过期，出图约 2.5 分钟后静默换一批新地址，地址变化时无缝重载。 */
+    /** 脚本直播地址通常几分钟过期，出图约 2.5 分钟后静默换一批新地址，地址变化时无缝重载。 */
     private final Runnable scriptRefreshRunnable = () -> {
-        if (current == null || player == null || !player.isPlaying()) return;
+        if (current == null || player == null) return;
         if (!Prefs.LIVE_MODE_SCRIPT.equals(currentMode)) return;
-        if (System.currentTimeMillis() - lastScriptRefreshAt < 60_000) {
-            scheduleScriptRefresh();
-            return;
-        }
+        // 先排下一次再判断条件：以前播放器恰好处于缓冲（isPlaying()==false）时直接 return，
+        // 刷新链就此永久中断，地址过期后只剩卡顿黑屏。
+        scheduleScriptRefresh();
+        if (System.currentTimeMillis() - lastScriptRefreshAt < 60_000) return;
         refreshCurrentChannel(false);
     };
 

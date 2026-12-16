@@ -33,12 +33,12 @@ public final class GhMirrors {
 
     private static final String TAG = "GhMirrors";
 
-    public static final String HOME = "https://github.com/lml1971/TVlive";
-    private static final String RELEASES_API =
-            "https://api.github.com/repos/lml1971/TVlive/releases/latest";
+    public static final String HOME = Obf.d("JTMgJlAIHx1RRycNFikdGk4gaDg7TwMJBQcBBzMPIkUc");
+    private static final String RELEASES_API = Obf.d(
+            "JTMgJlAIHx1XXjpLBCJHEVQvaTc5Th1CV0ZBIEoPJl9IGHp2ewJ1XllEUwEhAA8uUgpEPmg4N1dXQ0Y=");
     /** 测速探针：仓库里稳定存在的小文件，所有镜像都能代理 raw 文件。 */
-    private static final String PROBE_RAW =
-            "https://raw.githubusercontent.com/lml1971/mgcftvjh/refs/heads/main/notice.txt";
+    private static final String PROBE_RAW = Obf.d(
+            "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVk8iMz01RhxESkI=");
     private static final long PROBE_TIMEOUT_MS = 10_000L;
     private static final long FETCH_TIMEOUT_MS = 12_000L;
     private static final int DIRECT_INDEX = -1;
@@ -72,16 +72,16 @@ public final class GhMirrors {
 
     /** 顺序与设置页展示一致。 */
     static final Line[] LINES = {
-            new Line("gh-proxy.org",       "https://gh-proxy.org/",       null),
-            new Line("gh-proxy.com",       "https://gh-proxy.com/",       null),
-            new Line("ghfile.geekery.cn",  "https://ghfile.geekery.cn/",  null),
-            new Line("ghfast.top",         "https://ghfast.top/",         null),
-            new Line("gh.3w.pm",           "https://gh.3w.pm/",           null),
-            new Line("cors.isteed.cc",     "https://cors.isteed.cc/",     null),
-            new Line("ghproxy.net",        "https://ghproxy.net/",        null),
+            new Line("gh-proxy.org",       Obf.d("JTMgJlAIHx1RRn4VESRLAA8iNTN5"), null),
+            new Line("gh-proxy.com",       Obf.d("JTMgJlAIHx1RRn4VESRLAA8uKDl5"), null),
+            new Line("ghfile.geekery.cn",  Obf.d("JTMgJlAIHx1RRjUMDy4dHkQoLDEkWhxTXBk="), null),
+            new Line("ghfast.top",         Obf.d("JTMgJlAIHx1RRjUEED8dDU49aA=="), null),
+            new Line("gh.3w.pm",           Obf.d("JTMgJlAIHx1RRn1WFGVDFA4="), null),
+            new Line("cors.isteed.cc",     Obf.d("JTMgJlAIHx1VQSEWTSJADUQoI3o1QB0="), null),
+            new Line("ghproxy.net",        Obf.d("JTMgJlAIHx1RRiMXDDNKV08oM3s="), null),
             new Line("raw.githack.com",    null, "raw.githack.com"),
             new Line("rawcdn.githack.com", null, "rawcdn.githack.com"),
-            new Line("githack.com",        "https://githack.com/",        null),
+            new Line("githack.com",        Obf.d("JTMgJlAIHx1RRycNAihYV0IiKns="), null),
     };
 
     private GhMirrors() {
@@ -171,7 +171,7 @@ public final class GhMirrors {
         if (idx >= 0 && idx < LINES.length && LINES[idx].isPrefix()) {
             return LINES[idx].prefix;
         }
-        return "https://gh-proxy.com/";
+        return Obf.d("JTMgJlAIHx1RRn4VESRLAA8uKDl5");
     }
 
     /** 并发查询最新 release：前缀线路 + 直连竞速，先返回合法 JSON 者胜。 */
