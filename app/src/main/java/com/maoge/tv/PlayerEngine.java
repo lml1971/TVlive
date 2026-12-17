@@ -81,7 +81,7 @@ final class PlayerEngine {
 
     private void prepareExo() {
         if (exo != null) return;
-        exo = live ? Players.buildLive(context, pendingUrl.headers)
+        exo = live ? Players.buildLive(context, pendingUrl.headers, pendingUrl.url)
                 : Players.build(context, pendingUrl.headers);
         exoView.setPlayer(exo);
         exo.addListener(new Player.Listener() {
