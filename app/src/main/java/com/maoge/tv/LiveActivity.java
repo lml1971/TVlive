@@ -12,6 +12,10 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
@@ -48,6 +52,11 @@ public class LiveActivity extends BaseActivity {
 
     private PlayerView playerView;
     private ExoPlayer player;
+    /** 网页直播：接口地址本身是网页时，用铺满屏幕的 WebView 打开。 */
+    private WebView webView;
+    private boolean webMode = false;
+    private View webFullscreenBox;
+    private WebChromeClient.CustomViewCallback webFullscreenCallback;
     /** 当前播放器创建时使用的请求头：ExoPlayer 的数据源工厂在 build 时固定，换台换头必须重建。 */
     private Map<String, String> playerHeaders;
     private Player.Listener playerListener;
@@ -496,6 +505,12 @@ public class LiveActivity extends BaseActivity {
         }
         if (sourceIndex < 0 || sourceIndex >= current.urls.size()) sourceIndex = 0;
         playingRaw = current.urls.get(sourceIndex);
+        // 网页直播：接口地址直接就是网页，用全屏 WebView 打开，不交给 ExoPlayer
+        if (current.web) {
+            playWeb(playingRaw);
+            return;
+        }
+        releaseWeb();
         if (NanoHost.isNanoUrl(playingRaw)) {
             playNano();
             return;
@@ -1073,7 +1088,9 @@ public class LiveActivity extends BaseActivity {
         if (groups.isEmpty()) return;
         List<String> names = new ArrayList<>();
         for (LiveGroup g : groups) {
-            for (Channel c : g.channels) names.add(c.name);
+            for (Channel c : g.channels) {
+                if (!c.web) names.add(c.name);
+            }
         }
         if (names.isEmpty()) return;
         Epg.preload(this, names, () -> runOnUiThread(() -> {
@@ -1085,7 +1102,8 @@ public class LiveActivity extends BaseActivity {
     private void updateEpgBar() {
         // 节目单不常驻：只在控制条（遥控按键/手机触屏）出现时一起显示
         boolean osdShown = topOsd != null && topOsd.getVisibility() == View.VISIBLE;
-        if (epgBar == null || tvEpgNow == null || current == null || groups.isEmpty() || !osdShown) {
+        if (epgBar == null || tvEpgNow == null || current == null || current.web
+                || groups.isEmpty() || !osdShown) {
             if (epgBar != null) epgBar.setVisibility(View.GONE);
             return;
         }
@@ -1118,6 +1136,10 @@ public class LiveActivity extends BaseActivity {
 
     private void showEpgDialog() {
         if (current == null) return;
+        if (current.web) {
+            Util.toast(this, "网页直播暂无节目单");
+            return;
+        }
         List<Epg.Program> list = Epg.day(current.name);
         if (list.isEmpty()) {
             Util.toast(this, "暂无节目单，正在后台更新…");
@@ -1155,6 +1177,11 @@ public class LiveActivity extends BaseActivity {
         lastSwitchTime = now;
         LiveGroup g = groups.get(groupIndex);
         if (g.channels.isEmpty()) return;
+        // 网页直播只有一个频道，换台不重新加载网页
+        if (g.channels.size() == 1 && g.channels.get(0).web) {
+            showOsd();
+            return;
+        }
         int ci = (channelIndex + delta) % g.channels.size();
         if (ci < 0) ci += g.channels.size();
         scriptRefreshes = 0;
@@ -1321,6 +1348,194 @@ public class LiveActivity extends BaseActivity {
     private void releasePlayer() {
         releasePlayerOnly();
         loadingBox.setVisibility(View.GONE);
+    }
+
+    // ---------------- 网页直播 ----------------
+
+    /** 打开网页直播：铺满屏幕、自动隐藏系统栏，页面内的全屏播放同样支持。 */
+    private void playWeb(String url) {
+        if (url == null || url.trim().isEmpty()) {
+            onChannelFailed("网页地址为空");
+            return;
+        }
+        releasePlayerOnly();
+        closeNanoSession();
+        errorBox.setVisibility(View.GONE);
+        loadingBox.setVisibility(View.VISIBLE);
+        loadingText.setText("正在打开 " + (current == null ? "网页" : current.name) + "…");
+        try {
+            ensureWebView();
+            webMode = true;
+            webView.setVisibility(View.VISIBLE);
+            webView.resumeTimers();
+            webView.loadUrl(url.trim());
+        } catch (Exception e) {
+            webMode = false;
+            showError("当前设备不支持网页播放\n" + e.getMessage());
+            return;
+        }
+        enterImmersive();
+        // 页面加载回调可能因脚本错误不触发，避免一直停在“正在打开”
+        handler.postDelayed(() -> {
+            if (webMode) loadingBox.setVisibility(View.GONE);
+        }, 15000);
+    }
+
+    private void ensureWebView() {
+        if (webView != null) return;
+        webView = new WebView(this);
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        // 允许网页自动播放，进入接口后不需要再点一次播放
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        webView.setBackgroundColor(android.graphics.Color.BLACK);
+        webView.setKeepScreenOn(true);
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                loadingBox.setVisibility(View.GONE);
+                if (!webMode) return;
+                enterImmersive();
+                autoplayWebVideo(view);
+                // 部分播放器在页面加载完后才创建 video，稍后再试一次
+                handler.postDelayed(() -> {
+                    if (webMode && webView == view) autoplayWebVideo(view);
+                }, 3000);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                loadingBox.setVisibility(View.GONE);
+                Util.toast(LiveActivity.this, "网页打开失败：" + description);
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                // 网页播放器请求全屏：铺满整个屏幕，按返回键退出
+                if (webFullscreenBox != null) {
+                    callback.onCustomViewHidden();
+                    return;
+                }
+                FrameLayout box = new FrameLayout(LiveActivity.this);
+                box.setBackgroundColor(android.graphics.Color.BLACK);
+                box.addView(view, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT));
+                ((ViewGroup) root).addView(box, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT));
+                webFullscreenBox = box;
+                webFullscreenCallback = callback;
+                hideOsd();
+                hideOverlay();
+                enterImmersive();
+            }
+
+            @Override
+            public void onHideCustomView() {
+                hideWebFullscreen();
+            }
+        });
+        // 单击呼出/隐藏控制条；不拦截事件，网页里的按钮仍可正常点击
+        GestureDetector webTap = new GestureDetector(this,
+                new GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
+                        if (overlayVisible) hideOverlay();
+                        else if (topOsd.getVisibility() == View.VISIBLE) hideOsd();
+                        else showOsd();
+                        return true;
+                    }
+
+                    @Override
+                    public void onLongPress(@NonNull MotionEvent e) {
+                        showOverlay();
+                    }
+                });
+        webView.setOnTouchListener((v, event) -> {
+            webTap.onTouchEvent(event);
+            return false;
+        });
+        ((ViewGroup) root).addView(webView, 1, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /** 让网页里的 video 自动开始播放（含 CCTV 这类页面内嵌播放器）。 */
+    private void autoplayWebVideo(WebView view) {
+        try {
+            view.evaluateJavascript(
+                    "(function(){try{var vs=document.getElementsByTagName('video');"
+                            + "for(var i=0;i<vs.length;i++){var v=vs[i];"
+                            + "v.setAttribute('playsinline','');v.setAttribute('webkit-playsinline','');"
+                            + "v.muted=false;var p=v.play();if(p&&p.catch)p.catch(function(){});}"
+                            + "}catch(e){}})();", null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void hideWebFullscreen() {
+        if (webFullscreenBox == null) return;
+        ((ViewGroup) root).removeView(webFullscreenBox);
+        webFullscreenBox = null;
+        if (webFullscreenCallback != null) {
+            WebChromeClient.CustomViewCallback cb = webFullscreenCallback;
+            webFullscreenCallback = null;
+            cb.onCustomViewHidden();
+        }
+        if (webMode) enterImmersive();
+    }
+
+    /** 离开网页直播：停止加载并隐藏，保留实例以便返回时复用。 */
+    private void releaseWeb() {
+        if (!webMode && webView == null) return;
+        webMode = false;
+        hideWebFullscreen();
+        if (webView != null) {
+            try {
+                webView.stopLoading();
+                webView.loadUrl("about:blank");
+                webView.setVisibility(View.GONE);
+            } catch (Exception ignored) {
+            }
+        }
+        exitImmersive();
+    }
+
+    private void destroyWeb() {
+        releaseWeb();
+        if (webView != null) {
+            try {
+                ((ViewGroup) root).removeView(webView);
+                webView.destroy();
+            } catch (Exception ignored) {
+            }
+            webView = null;
+        }
+    }
+
+    private void enterImmersive() {
+        try {
+            root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void exitImmersive() {
+        try {
+            root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        } catch (Exception ignored) {
+        }
     }
 
     private void updateOsd() {
@@ -1762,7 +1977,9 @@ public class LiveActivity extends BaseActivity {
 
     @Override
     public void onBackPressed() {
-        if (overlayVisible) {
+        if (webFullscreenBox != null) {
+            hideWebFullscreen();
+        } else if (overlayVisible) {
             hideOverlay();
         } else if (osdNavigation) {
             exitOsdNavigation();
@@ -1774,7 +1991,9 @@ public class LiveActivity extends BaseActivity {
     @Override
     protected void onStart() {
         super.onStart();
-        if (current != null && player == null && loaded) {
+        if (webMode && webView != null) {
+            webView.onResume();
+        } else if (current != null && player == null && loaded) {
             readySince = 0;
             playCurrent();
         }
@@ -1787,6 +2006,7 @@ public class LiveActivity extends BaseActivity {
     protected void onStop() {
         super.onStop();
         if (hud != null) hud.stop();
+        if (webMode && webView != null) webView.onPause();
         releasePlayerOnly();
         closeNanoSession();
     }
@@ -1798,6 +2018,7 @@ public class LiveActivity extends BaseActivity {
         handler.removeCallbacksAndMessages(null);
         releasePlayerOnly();
         closeNanoSession();
+        destroyWeb();
         NanoHost.get(this).detach();
         if (isFinishing()) NanoHost.stop(this);
     }

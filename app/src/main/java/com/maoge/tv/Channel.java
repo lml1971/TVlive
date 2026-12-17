@@ -8,6 +8,8 @@ public class Channel {
     public String name;
     public String group;
     public String logo;
+    /** 网页直播：接口地址本身是一个网页，起播时用全屏 WebView 打开。 */
+    public boolean web;
     public final List<String> urls = new ArrayList<>();
 
     public Channel(String name, String group) {
