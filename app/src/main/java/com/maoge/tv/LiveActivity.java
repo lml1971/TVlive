@@ -507,7 +507,7 @@ public class LiveActivity extends BaseActivity {
             return;
         }
         releaseWeb();
-        // 央视网页直播频道：点击后先解析真实 HLS 地址，再交给 ExoPlayer 全屏播放
+        // 央视：交给官方网页播放器处理动态鉴权和内容保护。
         if (CctvLive.isApiUrl(playingRaw)) {
             playCctv();
             return;
@@ -536,47 +536,14 @@ public class LiveActivity extends BaseActivity {
         currentEngine = Players.initialEngine(this, Players.parse(playingRaw).url);
     }
 
-    /**
-     * 央视网页频道：点击频道墙后异步解析实时 m3u8，解析成功即用播放器起播。
-     * 解析失败退回打开该频道网页，保证频道仍然可看。
-     */
+    /** 央视新版网页负责动态鉴权和内容保护，直接复用可正常播放的官方播放器。 */
     private void playCctv() {
-        final String id = CctvLive.channelId(playingRaw);
-        final String name = current == null ? "" : current.name;
+        String id = CctvLive.channelId(playingRaw);
         if (id.isEmpty()) {
-            onChannelFailed("央视频道解析失败");
+            onChannelFailed("央视频道地址无效");
             return;
         }
-        final int token = ++playToken;
-        loadingBox.setVisibility(View.VISIBLE);
-        errorBox.setVisibility(View.GONE);
-        loadingText.setText("正在解析 " + name + "…");
-        new Thread(() -> {
-            try {
-                final List<String> urls = CctvLive.resolve(id);
-                runOnUiThread(() -> {
-                    if (isFinishing() || token != playToken) return;
-                    if (current == null || !CctvLive.isApiUrl(playingRaw)) return;
-                    // 把解析结果写回频道：后续重连、换线直接复用，不再请求接口
-                    current.urls.clear();
-                    current.urls.addAll(urls);
-                    sourceIndex = 0;
-                    playingRaw = urls.get(0);
-                    updateOsd();
-                    loadingText.setText("正在播放 " + name);
-                    Players.ParsedUrl p = Players.parse(playingRaw);
-                    startPlayer(p, MimeTypes.APPLICATION_M3U8);
-                });
-            } catch (Exception e) {
-                final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                runOnUiThread(() -> {
-                    if (token != playToken) return;
-                    Log.w(TAG, "cctv resolve failed: " + msg);
-                    Util.toast(LiveActivity.this, "解析失败，打开网页直播");
-                    playWeb(CctvLive.pageUrl(id));
-                });
-            }
-        }, "cctv-resolve").start();
+        playWeb(CctvLive.pageUrl(id));
     }
 
     private void playNano() {

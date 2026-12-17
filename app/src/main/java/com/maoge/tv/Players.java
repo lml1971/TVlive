@@ -12,14 +12,10 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
 import java.net.URLDecoder;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -137,32 +133,15 @@ public final class Players {
      * 避免直播越播越落后；长时间播放由 setWakeMode 保持网络唤醒。
      */
     public static ExoPlayer buildLive(Context ctx, Map<String, String> headers) {
-        return buildLive(ctx, headers, null);
-    }
-
-    public static ExoPlayer buildLive(Context ctx, Map<String, String> headers, String url) {
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(4000, 30000, 800, 1000)
                 .setBackBuffer(15000, false)
                 .build();
-        return build(ctx, headers, loadControl, isCctvStream(url));
-    }
-
-    private static boolean isCctvStream(String url) {
-        if (url == null) return false;
-        String host = Uri.parse(url).getHost();
-        if (host == null) return false;
-        host = host.toLowerCase(java.util.Locale.ROOT);
-        return host.endsWith(".cntv.cn") || host.endsWith(".cctv.com");
+        return build(ctx, headers, loadControl);
     }
 
     private static ExoPlayer build(Context ctx, Map<String, String> headers,
                                    DefaultLoadControl loadControl) {
-        return build(ctx, headers, loadControl, false);
-    }
-
-    private static ExoPlayer build(Context ctx, Map<String, String> headers,
-                                   DefaultLoadControl loadControl, boolean cctv) {
         OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(Net.player());
         String userAgent = Net.UA;
         if (headers != null) {
@@ -182,28 +161,13 @@ public final class Players {
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(ctx)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                 .setEnableDecoderFallback(true);
-        if (cctv) {
-            // 系统内核也花屏说明共用硬解异常；央视流优先只使用设备提供的软件解码器。
-            // 个别系统没有软件解码器时保留原列表，避免直接无法播放。
-            renderers.setMediaCodecSelector((mimeType, requiresSecure, requiresTunneling) -> {
-                List<MediaCodecInfo> all = MediaCodecSelector.DEFAULT.getDecoderInfos(
-                        mimeType, requiresSecure, requiresTunneling);
-                List<MediaCodecInfo> software = new ArrayList<>();
-                for (MediaCodecInfo decoder : all) {
-                    if (decoder.softwareOnly) software.add(decoder);
-                }
-                return software.isEmpty() ? all : software;
-            });
-            renderers.forceDisableMediaCodecAsynchronousQueueing();
-        }
-        ExoPlayer.Builder builder = new ExoPlayer.Builder(ctx, renderers)
+        ExoPlayer player = new ExoPlayer.Builder(ctx, renderers)
                 .setMediaSourceFactory(factory)
-                .setLoadControl(loadControl);
-        if (!cctv) {
-            // 其他直播仍微调播放速率；央视保持固定速率，避免兼容设备的时间戳问题。
-            builder.setLivePlaybackSpeedControl(new DefaultLivePlaybackSpeedControl.Builder().build());
-        }
-        ExoPlayer player = builder.build();
+                .setLoadControl(loadControl)
+                // 直播时自动微调播放速率，保持贴近直播边沿，避免越播越落后、
+                // 累积到源端删除旧分片后出现卡死。
+                .setLivePlaybackSpeedControl(new DefaultLivePlaybackSpeedControl.Builder().build())
+                .build();
         AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
