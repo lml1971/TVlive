@@ -20,8 +20,8 @@
     <string name="aggregate_search">聚合搜索</string>
     <string name="live_source">直播接口</string>
     <string name="vod_source">点播接口</string>
-    <string name="live_hint">粘贴直播地址（m3u/txt/json/js/py），保存后追加</string>
-    <string name="vod_hint">粘贴点播地址（json/txt/py），保存后追加</string>
+    <string name="live_hint">粘贴直播地址（m3u/txt/json/js/py/网页），可写 名称|地址</string>
+    <string name="vod_hint">粘贴点播地址（json/txt/py），可写 名称|地址</string>
     <string name="vod_script">添加点播脚本（内置保留）</string>
     <string name="vod_script_hint">添加 TVBox Python .py 地址，内置大师兄脚本始终保留</string>
     <string name="extra_live">追加直播源（每行一个）</string>

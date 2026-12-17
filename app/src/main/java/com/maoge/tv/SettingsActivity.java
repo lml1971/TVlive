@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
@@ -382,6 +383,24 @@ public class SettingsActivity extends BaseActivity {
         label.setLayoutParams(lp);
         row.addView(label);
 
+        // 自定义接口名：网页直播、普通接口、脚本都能改名，名称会显示在直播源/线路列表里
+        TextView rename = new TextView(this);
+        rename.setText("改名");
+        rename.setTextColor(ContextCompat.getColor(this, R.color.text));
+        rename.setTextSize(12);
+        rename.setGravity(Gravity.CENTER);
+        rename.setPadding(dp(12), dp(6), dp(12), dp(6));
+        rename.setBackgroundResource(R.drawable.bg_chip);
+        rename.setClickable(true);
+        rename.setFocusable(true);
+        rename.setOnClickListener(v -> showRenameDialog(type, name, url));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.setMarginStart(dp(10));
+        rename.setLayoutParams(rlp);
+        row.addView(rename);
+
         TextView del = new TextView(this);
         del.setText("删除");
         del.setTextColor(ContextCompat.getColor(this, R.color.text));
@@ -407,34 +426,56 @@ public class SettingsActivity extends BaseActivity {
         listCustom.addView(row);
     }
 
+    private void showRenameDialog(String type, String name, String url) {
+        final EditText input = new EditText(this);
+        input.setText(name == null ? "" : name);
+        input.setHint("接口名称，留空恢复默认");
+        input.setSingleLine(true);
+        input.setPadding(dp(20), dp(12), dp(20), dp(12));
+        new AlertDialog.Builder(this)
+                .setTitle("重命名 · " + type)
+                .setView(input)
+                .setPositiveButton("保存", (d, w) -> {
+                    Prefs.setSourceName(this, url, input.getText().toString());
+                    buildCustomList();
+                    invalidateSources();
+                    Util.toast(this, "名称已保存，返回直播/点播后生效");
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
     private void saveAndAdd() {
-        String live = etLive.getText().toString().trim();
-        String vod = etVod.getText().toString().trim();
-        if (live.isEmpty() && vod.isEmpty()) {
+        String liveRaw = etLive.getText().toString().trim();
+        String vodRaw = etVod.getText().toString().trim();
+        if (liveRaw.isEmpty() && vodRaw.isEmpty()) {
             Util.toast(this, "输入框为空，没有新增接口");
             return;
         }
-        if (!live.isEmpty() && !live.startsWith("http") && !LocalConfig.isLocal(live)) {
+        // 支持“名称|地址”一次填入：名称会显示在直播源 / 点播线路列表
+        String[] live = splitNamed(liveRaw);
+        String[] vod = splitNamed(vodRaw);
+        if (!live[1].isEmpty() && !live[1].startsWith("http") && !LocalConfig.isLocal(live[1])) {
             Util.toast(this, "直播接口需要以 http 开头，或点「本地」选择文件");
             return;
         }
-        if (!vod.isEmpty() && !vod.startsWith("http") && !LocalConfig.isLocal(vod)) {
+        if (!vod[1].isEmpty() && !vod[1].startsWith("http") && !LocalConfig.isLocal(vod[1])) {
             Util.toast(this, "点播接口需要以 http 开头，或点「本地」选择文件");
             return;
         }
         StringBuilder tip = new StringBuilder();
-        if (!live.isEmpty()) {
-            addByType(true, live, "");
-            tip.append("直播 ").append(slotLabel(true, live));
+        if (!live[1].isEmpty()) {
+            addByType(true, live[1], live[0]);
+            tip.append("直播 ").append(slotLabel(true, live[1]));
         }
-        if (!vod.isEmpty()) {
+        if (!vod[1].isEmpty()) {
             if (tip.length() > 0) tip.append("；");
-            addByType(false, vod, "");
-            tip.append("点播 ").append(slotLabel(false, vod));
+            addByType(false, vod[1], vod[0]);
+            tip.append("点播 ").append(slotLabel(false, vod[1]));
         }
         etLive.setText("");
         etVod.setText("");
@@ -442,6 +483,21 @@ public class SettingsActivity extends BaseActivity {
         PySpider.clear();
         buildCustomList();
         Util.toast(this, "已添加（" + tip + "），返回直播/点播后生效");
+    }
+
+    /** 拆分“名称|地址”（英文 | 或中文 ｜）；没有名称时返回空名称。 */
+    private static String[] splitNamed(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        if (s.isEmpty()) return new String[]{"", ""};
+        int a = s.indexOf('|');
+        int b = s.indexOf('｜');
+        int sep = a < 0 ? b : (b < 0 ? a : Math.min(a, b));
+        if (sep > 0) {
+            String name = s.substring(0, sep).trim();
+            String url = s.substring(sep + 1).trim();
+            if (!url.isEmpty()) return new String[]{name, url};
+        }
+        return new String[]{"", s};
     }
 
     /**
