@@ -511,6 +511,11 @@ public class LiveActivity extends BaseActivity {
             return;
         }
         releaseWeb();
+        // 央视网页直播频道：点击后先解析真实 HLS 地址，再交给 ExoPlayer 全屏播放
+        if (CctvLive.isApiUrl(playingRaw)) {
+            playCctv();
+            return;
+        }
         if (NanoHost.isNanoUrl(playingRaw)) {
             playNano();
             return;
@@ -524,6 +529,49 @@ public class LiveActivity extends BaseActivity {
         String[] modes = Players.modes(p.url);
         attemptMode = 0;
         startPlayer(p, modes[0]);
+    }
+
+    /**
+     * 央视网页频道：点击频道墙后异步解析实时 m3u8，解析成功即用 ExoPlayer 起播。
+     * 解析失败退回打开该频道网页，保证频道仍然可看。
+     */
+    private void playCctv() {
+        final String id = CctvLive.channelId(playingRaw);
+        final String name = current == null ? "" : current.name;
+        if (id.isEmpty()) {
+            onChannelFailed("央视频道解析失败");
+            return;
+        }
+        final int token = ++playToken;
+        loadingBox.setVisibility(View.VISIBLE);
+        errorBox.setVisibility(View.GONE);
+        loadingText.setText("正在解析 " + name + "…");
+        new Thread(() -> {
+            try {
+                final List<String> urls = CctvLive.resolve(id);
+                runOnUiThread(() -> {
+                    if (isFinishing() || token != playToken) return;
+                    if (current == null || !CctvLive.isApiUrl(playingRaw)) return;
+                    // 把解析结果写回频道：后续重连、换线直接复用，不再请求接口
+                    current.urls.clear();
+                    current.urls.addAll(urls);
+                    sourceIndex = 0;
+                    playingRaw = urls.get(0);
+                    updateOsd();
+                    loadingText.setText("正在播放 " + name);
+                    Players.ParsedUrl p = Players.parse(playingRaw);
+                    startPlayer(p, MimeTypes.APPLICATION_M3U8);
+                });
+            } catch (Exception e) {
+                final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    if (token != playToken) return;
+                    Log.w(TAG, "cctv resolve failed: " + msg);
+                    Util.toast(LiveActivity.this, "解析失败，打开网页直播");
+                    playWeb(CctvLive.pageUrl(id));
+                });
+            }
+        }, "cctv-resolve").start();
     }
 
     private void playNano() {
@@ -602,6 +650,8 @@ public class LiveActivity extends BaseActivity {
                 if (state == Player.STATE_READY) {
                     loadingBox.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
+                    // 出图后进入沉浸式全屏，隐藏系统状态栏/导航栏
+                    enterImmersive();
                     bufferSince = 0;
                     if (readySince == 0) {
                         readySince = System.currentTimeMillis();
@@ -1787,8 +1837,10 @@ public class LiveActivity extends BaseActivity {
         if (channelIndex < 0 || channelIndex >= group.channels.size()) return;
         int gi = groupIndex;
         int ci = channelIndex;
+        // 换到别的频道时从第一线路开始，避免沿用上一个频道的线路序号
+        int si = group.channels.get(ci) == current ? sourceIndex : 0;
         hideOverlay();
-        playAt(gi, ci, sourceIndex, true);
+        playAt(gi, ci, si, true);
     }
 
     private void enterOsdNavigation() {
@@ -2107,8 +2159,11 @@ public class LiveActivity extends BaseActivity {
                 int pos = rvChannels.getChildAdapterPosition(view);
                 if (pos < 0) return;
                 channelIndex = pos;
+                Channel target = groups.get(groupIndex).channels.get(pos);
+                // 换台从第一线路开始；重复点当前频道则保留已选线路
+                int si = target == current ? sourceIndex : 0;
                 hideOverlay();
-                playAt(groupIndex, pos, sourceIndex, true);
+                playAt(groupIndex, pos, si, true);
             });
             return new VH(v);
         }

@@ -114,10 +114,17 @@ public final class LiveRepository {
         return urls;
     }
 
-    /** 内置直播分类中的一个接口；接口地址直接是网页时按“网页直播”处理。 */
+    /** 内置直播分类中的一个接口；央视直播页会解析成频道墙，其它网页按“网页直播”处理。 */
     private static String loadBuiltin(Context app, String url, List<LiveGroup> all) {
         try {
             String text = Net.getSmart(url);
+            if (CctvLive.isLivePage(url)) {
+                List<LiveGroup> groups = CctvLive.parse(text);
+                if (!groups.isEmpty()) {
+                    merge(all, groups);
+                    return null;
+                }
+            }
             if (WebPage.isPage(text)) {
                 all.add(webGroup(app, url));
                 return null;
