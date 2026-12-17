@@ -4,6 +4,7 @@
 /.idea/
 /build/
 /app/build/
+/dist/
 .DS_Store
 !gradle/wrapper/gradle-wrapper.jar
 .uploads/
