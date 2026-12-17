@@ -31,8 +31,13 @@ public class MainActivity extends BaseActivity {
         }
         version.setText("v" + (vn == null ? "" : vn));
 
-        // 开机条幅：透明背景，文字从右向左飘过一遍，漂完即隐藏（不设固定时长）
-        startBanner();
+        // 开机条幅与直播/点播跑马灯共用远程文档，获取成功后才显示。
+        Notice.load(this, ok -> runOnUiThread(() -> {
+            if (!ok || isDestroyed() || Notice.text().isEmpty()) return;
+            TextView bannerText = findViewById(R.id.bannerText);
+            bannerText.setText(Notice.text());
+            startBanner();
+        }));
 
         View live = findViewById(R.id.cardLive);
         View vod = findViewById(R.id.cardVod);
