@@ -131,6 +131,13 @@ public final class LiveRepository {
             }
             List<LiveGroup> parsed = LiveParser.parse(text, url);
             if (BuiltinConfig.isWebViewTvFull(url)) {
+                // 全频道源只保留央视、国家、卫视和山西，剔除已归档或维护不足的地方分组。
+                List<LiveGroup> selected = new ArrayList<>();
+                for (int i = 0; i < parsed.size(); i++) {
+                    LiveGroup group = parsed.get(i);
+                    if (i < 3 || "山西".equals(group.name)) selected.add(group);
+                }
+                parsed = selected;
                 // 该源以官方网页为主，但保留少数 M3U8/FLV 等原生直链线路。
                 for (LiveGroup group : parsed) {
                     for (Channel channel : group.channels) {

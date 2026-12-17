@@ -374,7 +374,7 @@ public class WebPlayerView extends FrameLayout {
         enteringFullscreen = true;
         fullscreenAttempts = 0;
         fullscreenUrl = getUrl();
-        handler.postDelayed(fullscreenTask, 1000);
+        handler.postDelayed(fullscreenTask, 300);
     }
 
     private void cancelFullscreenAttempts() {
@@ -412,8 +412,9 @@ public class WebPlayerView extends FrameLayout {
 
     public void exitFullscreen() {
         cancelFullscreenAttempts();
-        if (pageFullscreen) {
-            evaluate("(function(){try{if(document.exitFullscreen&&document.fullscreenElement)"
+        if (isFullscreen()) {
+            evaluate("(function(){try{if(window.wvt_exitFullscreen){window.wvt_exitFullscreen();}"
+                    + "else if(document.exitFullscreen&&document.fullscreenElement)"
                     + "{document.exitFullscreen();}else if(document.webkitExitFullscreen"
                     + "&&document.webkitFullscreenElement){document.webkitExitFullscreen();}}"
                     + "catch(e){}})();");
@@ -507,7 +508,7 @@ public class WebPlayerView extends FrameLayout {
         systemView = null;
     }
 
-    private final class JsBridge {
+    public final class JsBridge {
         @JavascriptInterface
         public void schemeEnterFullscreen() {
             handler.post(WebPlayerView.this::tryEnterFullscreen);
