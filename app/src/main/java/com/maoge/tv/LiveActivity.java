@@ -502,8 +502,8 @@ public class LiveActivity extends BaseActivity {
         if (sourceIndex < 0 || sourceIndex >= current.urls.size()) sourceIndex = 0;
         playingRaw = current.urls.get(sourceIndex);
         prepareEngineSelection();
-        // 网页直播：接口地址直接就是网页，用全屏 WebView 打开，不交给 ExoPlayer
-        if (current.web) {
+        // 混合频道按当前线路选择内核：网页交给 WebView，直链仍走原生双内核。
+        if (current.web && !WebPage.isMediaUrl(playingRaw)) {
             playWeb(playingRaw);
             return;
         }

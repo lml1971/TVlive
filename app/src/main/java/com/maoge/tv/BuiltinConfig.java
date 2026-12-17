@@ -26,6 +26,8 @@ final class BuiltinConfig {
     private static final String RAW = Obf.d(
             "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVkM4LjgiSlweRk5a");
     private static final String SP = "builtin_cfg";
+    // 来源：WebViewTV（hxh19950701/WebViewTvLive）。主分支已删除列表，固定到最后一个未停用版本。
+    private static final String WEBVIEW_TV_FULL = "https://raw.githubusercontent.com/hxh19950701/WebViewTvLive/35b9703611f81a49108f452cdfe3e463546163ae/channels/3.0/china_mainland.json";
 
     /** 一条内置接口：名称 + 地址，四类内置接口共用。 */
     static final class LiveSource {
@@ -53,9 +55,15 @@ final class BuiltinConfig {
         return first(lives);
     }
 
-    /** 全部内置直播源地址（保持配置里的先后顺序）。 */
+    /** 全部内置直播源地址（远程配置在前，固定全频道源在后）。 */
     static List<String> liveUrls() {
-        return urls(lives);
+        List<String> out = urls(lives);
+        if (!out.contains(WEBVIEW_TV_FULL)) out.add(WEBVIEW_TV_FULL);
+        return out;
+    }
+
+    static boolean isWebViewTvFull(String url) {
+        return WEBVIEW_TV_FULL.equals(url == null ? "" : url.trim());
     }
 
     /** 兼容旧调用：返回第一个内置点播接口地址，没有则空串。 */
@@ -95,6 +103,7 @@ final class BuiltinConfig {
 
     /** 任意一类内置接口的名称；不是内置接口返回空串。 */
     static String name(String url) {
+        if (isWebViewTvFull(url)) return "WebViewTV 国内全频道";
         String n = nameOf(lives, url);
         if (!n.isEmpty()) return n;
         n = nameOf(vods, url);

@@ -96,9 +96,17 @@ public final class LiveParser {
     private static void addChannelFromObj(JSONObject ch, Map<String, LiveGroup> map) {
         String name = JsonUtil.optString(ch, "name", "title", "channel");
         String url = JsonUtil.optString(ch, "url", "playUrl", "play_url");
-        String group = JsonUtil.optString(ch, "group", "group-title", "category");
+        String group = JsonUtil.optString(ch, "group", "groupName", "group-title", "category");
         String logo = JsonUtil.optString(ch, "logo", "tvg-logo", "icon");
         Channel c = addChannel(map, group, name, url);
+        // WebViewTV 等列表用 urls 保存同一频道的多条线路。
+        JSONArray urls = ch.optJSONArray("urls");
+        if (urls != null) {
+            for (int i = 0; i < urls.length(); i++) {
+                Channel added = addChannel(map, group, name, urls.optString(i));
+                if (c == null) c = added;
+            }
+        }
         if (c != null && c.logo == null && !logo.isEmpty()) c.logo = logo;
     }
 

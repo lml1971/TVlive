@@ -129,7 +129,21 @@ public final class LiveRepository {
                 all.add(webGroup(app, url));
                 return null;
             }
-            merge(all, LiveParser.parse(text, url));
+            List<LiveGroup> parsed = LiveParser.parse(text, url);
+            if (BuiltinConfig.isWebViewTvFull(url)) {
+                // 该源以官方网页为主，但保留少数 M3U8/FLV 等原生直链线路。
+                for (LiveGroup group : parsed) {
+                    for (Channel channel : group.channels) {
+                        for (String source : channel.urls) {
+                            if (!WebPage.isMediaUrl(source)) {
+                                channel.web = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            merge(all, parsed);
             return null;
         } catch (Exception e) {
             // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就交给 WebView 打开

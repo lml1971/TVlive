@@ -38,6 +38,20 @@ final class WebPage {
                 || low.endsWith(".shtml") || low.endsWith("/");
     }
 
+    /** 明确的媒体直链；其余已声明为网页的频道线路交给 WebView。 */
+    static boolean isMediaUrl(String url) {
+        if (url == null) return false;
+        String low = url.trim().toLowerCase(Locale.US);
+        if (low.startsWith("rtmp://") || low.startsWith("rtsp://")
+                || low.startsWith("udp://") || low.startsWith("rtp://")) return true;
+        String[] extensions = {".m3u8", ".mpd", ".mp4", ".m4v", ".flv", ".ts",
+                ".m2ts", ".mkv", ".mp3", ".m4a", ".aac"};
+        for (String extension : extensions) {
+            if (low.contains(extension)) return true;
+        }
+        return false;
+    }
+
     /** 网页接口显示名：内置 / 自定义名称优先，其次域名，最后用 fallback。 */
     static String name(Context c, String url, String fallback) {
         String n = Prefs.sourceName(c, url);
