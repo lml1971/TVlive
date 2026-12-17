@@ -34,7 +34,7 @@
     <string name="restore_builtin">恢复内置源</string>
     <string name="clear_cache">清空缓存</string>
     <string name="custom_list_title">已添加接口（可单独删除，内置源不在列表）</string>
-    <string name="about_text">茂哥影视 %1$s\n\n告别广电收费，极简看电视！内置直播与 TVBox 点播聚合，无广告、不收费，仅供家庭自用。\n\n【基础能力】\n直播：内置源、配置源、脚本源三类可选，上下换台、左右换源。\n点播：先选线路再选站点，搜索、选集、清晰度切换；支持 CMS、JS、DRPY、PY、JAR、CSP 接口。\n\n【v2 新增】\n· 直播源：新增 JSON 源（lives 数组、分组映射、扁平映射），M3U 支持 EXTHTTP / EXTVLCOPT 请求头，TXT 支持 #genre# 分组与 GBK 编码\n· 点播订阅：兼容 CatVodOpen / TVBox 的 video 外层包装、字符串化 sites、裸站点数组与 XML 站点配置\n· 点播接口：分类、列表、详情统一识别 video 信封\n· 频道墙：台标卡片、分组频道数、多源角标、正在播放指示与分组 / 频道统计\n· 播放信息层：频道台标与“直播”角标\n· 品牌图标：应用内为作者头像标识，桌面与启动图标为人形像\n· 版本升级：v2.0.x 版号段，覆盖安装即可</string>
+    <string name="about_text">茂哥影视 %1$s\n\n告别广电收费，极简看电视！内置直播与 TVBox 点播聚合，无广告、不收费，仅供家庭自用。\n\n【基础能力】\n直播：内置源、配置源、脚本源三类可选，上下换台、左右换源。\n点播：先选线路再选站点，搜索、选集、清晰度切换；支持 CMS、JS、DRPY、PY、JAR、CSP 接口。\n\n【v2 新增】\n· 直播源：新增 JSON 源（lives 数组、分组映射、扁平映射），M3U 支持 EXTHTTP / EXTVLCOPT 请求头，TXT 支持 #genre# 分组与 GBK 编码\n· 点播订阅：兼容 CatVodOpen / TVBox 的 video 外层包装、字符串化 sites、裸站点数组与 XML 站点配置\n· 点播接口：分类、列表、详情统一识别 video 信封\n· 频道墙：台标卡片、分组频道数、多源角标、正在播放指示与分组 / 频道统计\n· 播放信息层：频道台标与“直播”角标\n· 品牌图标：应用内为作者头像标识，桌面与启动图标为人形像\n· 版本升级：v2.0.x 版号段，覆盖安装即可\n\n【网页播放】\n频道数据与站点适配参考 WebViewTV（hxh19950701/WebViewTvLive），网页内核使用腾讯 X5 / 系统 WebView。内容版权归原网站所有，仅供学习研究。</string>
     <string name="mirror_title">GitHub 镜像源</string>
     <string name="mirror_subtitle">检查更新与下载时并发测速所有线路，选最快可达者</string>
     <string name="auto_speed_test">自动测速</string>

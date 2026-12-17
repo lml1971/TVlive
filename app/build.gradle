@@ -99,4 +99,6 @@ dependencies {
     implementation 'org.mozilla:rhino:1.7.15'
     implementation 'com.google.code.gson:gson:2.10.1'
     implementation 'com.google.zxing:core:3.5.3'
+    // 网页直播优先使用腾讯 X5；未就绪时由统一播放组件回退系统 WebView。
+    implementation 'com.tencent.tbs:tbssdk:44286'
 }

@@ -8,6 +8,8 @@
 -keep class com.maoge.tv.** { *; }
 -keep class com.chaquo.python.** { *; }
 -keep class com.google.gson.** { *; }
+-keep class com.tencent.smtt.** { *; }
+-dontwarn com.tencent.smtt.**
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 
 # 第三方库的可选依赖，缺失不影响使用

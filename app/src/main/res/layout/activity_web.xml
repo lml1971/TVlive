@@ -6,7 +6,7 @@
     android:background="@color/black"
     android:keepScreenOn="true">
 
-    <WebView
+    <com.maoge.tv.WebPlayerView
         android:id="@+id/webView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

@@ -4,13 +4,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.webkit.WebChromeClient;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.widget.FrameLayout;
 import android.widget.TextView;
 
 /**
@@ -19,11 +13,9 @@ import android.widget.TextView;
  */
 public class WebActivity extends BaseActivity {
 
-    private WebView webView;
+    private WebPlayerView webView;
     private View root;
     private View titleBox;
-    private View fullscreenBox;
-    private WebChromeClient.CustomViewCallback fullscreenCallback;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -48,79 +40,36 @@ public class WebActivity extends BaseActivity {
         handler.postDelayed(() -> titleBox.setVisibility(View.GONE), 4000);
 
         webView = findViewById(R.id.webView);
-        WebSettings s = webView.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        webView.setBackgroundColor(android.graphics.Color.BLACK);
-        webView.setKeepScreenOn(true);
-        webView.setWebViewClient(new WebViewClient() {
+        webView.setListener(new WebPlayerView.Listener() {
             @Override
-            public void onPageFinished(WebView view, String pageUrl) {
+            public void onPageFinished(String url) {
                 enterImmersive();
-                autoplayVideo(view);
-                handler.postDelayed(() -> autoplayVideo(view), 3000);
             }
 
             @Override
-            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-                Util.toast(WebActivity.this, "网页打开失败：" + description);
-            }
-        });
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onShowCustomView(View view, CustomViewCallback callback) {
-                if (fullscreenBox != null) {
-                    callback.onCustomViewHidden();
-                    return;
-                }
-                FrameLayout box = new FrameLayout(WebActivity.this);
-                box.setBackgroundColor(android.graphics.Color.BLACK);
-                box.addView(view, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT));
-                ((ViewGroup) root).addView(box, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT));
-                fullscreenBox = box;
-                fullscreenCallback = callback;
+            public void onVideoPlaying() {
                 titleBox.setVisibility(View.GONE);
-                enterImmersive();
             }
 
             @Override
-            public void onHideCustomView() {
-                hideFullscreen();
+            public void onError(String message) {
+                Util.toast(WebActivity.this, "网页打开失败：" + message);
+            }
+
+            @Override
+            public void onFullscreenChanged(boolean fullscreen) {
+                if (fullscreen) titleBox.setVisibility(View.GONE);
+                enterImmersive();
             }
         });
-        webView.loadUrl(url.trim());
-        enterImmersive();
-    }
-
-    /** 让网页里的 video 自动开始播放。 */
-    private void autoplayVideo(WebView view) {
         try {
-            view.evaluateJavascript(
-                    "(function(){try{var vs=document.getElementsByTagName('video');"
-                            + "for(var i=0;i<vs.length;i++){var v=vs[i];"
-                            + "v.setAttribute('playsinline','');v.setAttribute('webkit-playsinline','');"
-                            + "v.muted=false;var p=v.play();if(p&&p.catch)p.catch(function(){});}"
-                            + "}catch(e){}})();", null);
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void hideFullscreen() {
-        if (fullscreenBox == null) return;
-        ((ViewGroup) root).removeView(fullscreenBox);
-        fullscreenBox = null;
-        if (fullscreenCallback != null) {
-            WebChromeClient.CustomViewCallback cb = fullscreenCallback;
-            fullscreenCallback = null;
-            cb.onCustomViewHidden();
+            webView.loadUrl(url.trim());
+        } catch (Throwable e) {
+            handler.removeCallbacksAndMessages(null);
+            TextView hint = findViewById(R.id.tvWebHint);
+            String message = e.getMessage() == null ? "网页播放内核不可用，请联网后重试" : e.getMessage();
+            hint.setText(message);
+            Util.toast(this, message);
         }
         enterImmersive();
     }
@@ -139,8 +88,8 @@ public class WebActivity extends BaseActivity {
 
     @Override
     public void onBackPressed() {
-        if (fullscreenBox != null) {
-            hideFullscreen();
+        if (webView != null && webView.isFullscreen()) {
+            webView.exitFullscreen();
         } else {
             super.onBackPressed();
         }
