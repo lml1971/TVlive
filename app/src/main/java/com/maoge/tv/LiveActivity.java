@@ -1338,7 +1338,7 @@ public class LiveActivity extends BaseActivity {
     private void showModeDialog() {
         if (overlayVisible) hideOverlay();
         final String[] order = {
-                Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_CONFIG};
+                Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN};
         final List<String> modes = new ArrayList<>();
         final List<Integer> indices = new ArrayList<>();
         final List<String> labels = new ArrayList<>();
