@@ -119,7 +119,7 @@ public final class LiveRepository {
         try {
             String text = Net.getSmart(url);
             if (WebPage.isPage(text)) {
-                all.add(webGroup(app, url));
+                all.add(webGroup(app, url, text));
                 return null;
             }
             merge(all, LiveParser.parse(text, url));
@@ -127,7 +127,7 @@ public final class LiveRepository {
         } catch (Exception e) {
             // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就交给 WebView 打开
             if (WebPage.looksLikeUrl(url)) {
-                all.add(webGroup(app, url));
+                all.add(webGroup(app, url, null));
                 return null;
             }
             return e.getClass().getSimpleName() + ": " + e.getMessage();
