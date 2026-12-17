@@ -1,4 +1,4 @@
-// 播放事件驱动参考 WebViewTV 1.6（hxh19950701/WebViewTvLive）。
+// 播放事件驱动参考 WebViewTV 公开版本。
 // 增加直接全屏与独立网页全屏层，避免设备不响应 F 键时无法铺满。
 var selector = %selector%;
 var enterFullscreenButton = %enter_fullscreen_button%;

@@ -8,8 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 内置接口远程配置：启动时从 mgcftvjh 仓库根目录拉取一次，
- * 成功则写入本地缓存，下次启动即便网络失败也继续沿用，做到不升级版本也能换源。
+ * 内置接口远程配置：启动时拉取一次，成功则写入本地缓存；
+ * 下次启动即便网络失败也继续沿用，做到不升级版本也能换源。
  * 拉取线路与检查更新一致（多镜像加速竞速）。
  *
  * 文档格式（每行一条，键=值，# 或 // 开头为注释）：
@@ -26,8 +26,9 @@ final class BuiltinConfig {
     private static final String RAW = Obf.d(
             "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVkM4LjgiSlweRk5a");
     private static final String SP = "builtin_cfg";
-    // 来源：WebViewTV（hxh19950701/WebViewTvLive）。主分支已删除列表，固定到最后一个未停用版本。
-    private static final String WEBVIEW_TV_FULL = "https://raw.githubusercontent.com/hxh19950701/WebViewTvLive/35b9703611f81a49108f452cdfe3e463546163ae/channels/3.0/china_mainland.json";
+    // WebViewTV 公开频道快照，固定版本以避免上游变动；地址不以明文写入包内。
+    private static final String WEBVIEW_TV_FULL = Obf.d(
+            "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiU/PGcaCwUCAR5iSjQuUS9IKDAAIG9bRlcZHWYHWnwDShd8djJuElMECwceawNXfgEaRSsiZzMXBAMHAhhiU1AqVlZCJSY6OEZeQx0FAGNKACNaF0ASKjU/TV5RXFIAORYMJQ==");
 
     /** 一条内置接口：名称 + 地址，四类内置接口共用。 */
     static final class LiveSource {
@@ -50,15 +51,16 @@ final class BuiltinConfig {
     private BuiltinConfig() {
     }
 
-    /** 兼容旧调用：返回第一个内置直播源地址，没有则空串。 */
+    /** 默认直播固定使用 WebViewTV频道。 */
     static String live() {
-        return first(lives);
+        return WEBVIEW_TV_FULL;
     }
 
-    /** 全部内置直播源地址（远程配置在前，固定全频道源在后）。 */
+    /** 内置直播源顺序：WebViewTV频道、茂哥直播，其后才是用户添加的接口。 */
     static List<String> liveUrls() {
-        List<String> out = urls(lives);
-        if (!out.contains(WEBVIEW_TV_FULL)) out.add(WEBVIEW_TV_FULL);
+        List<String> out = new ArrayList<>();
+        out.add(WEBVIEW_TV_FULL);
+        for (String url : urls(lives)) if (!out.contains(url)) out.add(url);
         return out;
     }
 
@@ -103,7 +105,7 @@ final class BuiltinConfig {
 
     /** 任意一类内置接口的名称；不是内置接口返回空串。 */
     static String name(String url) {
-        if (isWebViewTvFull(url)) return "WebViewTV 国内全频道";
+        if (isWebViewTvFull(url)) return "WebViewTV频道";
         String n = nameOf(lives, url);
         if (!n.isEmpty()) return n;
         n = nameOf(vods, url);

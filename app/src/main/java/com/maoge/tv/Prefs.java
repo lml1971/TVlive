@@ -11,8 +11,8 @@ import java.util.List;
 
 public final class Prefs {
 
-    // 内置接口地址不再硬编码在包内：全部由 mgcftvjh 仓库根目录的 builtin.txt 下发。
-    // 远程文档拉取失败且无本地缓存时，直播/点播没有可用接口（空壳），符合“不升级也能换源”的取舍。
+    // 远程接口地址不以明文硬编码在包内，由远程配置统一下发。
+    // 拉取失败时沿用本地缓存；没有缓存的内置接口暂不可用。
     public static final String DEFAULT_LIVE = "";
     public static final String DEFAULT_VOD = "";
     /** 内置点播脚本由远程配置下发。 */

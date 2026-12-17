@@ -99,7 +99,7 @@ public final class LiveParser {
         String group = JsonUtil.optString(ch, "group", "groupName", "group-title", "category");
         String logo = JsonUtil.optString(ch, "logo", "tvg-logo", "icon");
         Channel c = addChannel(map, group, name, url);
-        // WebViewTV 等列表用 urls 保存同一频道的多条线路。
+        // 多线路频道列表用 urls 保存同一频道的全部线路。
         JSONArray urls = ch.optJSONArray("urls");
         if (urls != null) {
             for (int i = 0; i < urls.length(); i++) {

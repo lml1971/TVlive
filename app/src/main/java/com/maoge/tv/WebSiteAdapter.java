@@ -12,8 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
- * 官方直播网页的站点适配。播放事件与全屏策略参考 WebViewTV 1.6
- * （hxh19950701/WebViewTvLive，com.vasthread.webviewtv），保留原项目署名。
+ * 官方直播网页的站点适配，播放事件与全屏策略参考 WebViewTV 公开版本整理。
  */
 final class WebSiteAdapter {
 
@@ -44,7 +43,7 @@ final class WebSiteAdapter {
         String u = url == null ? "" : url.toLowerCase(Locale.US);
         if (u.contains("jlntv.cn")) return JLN;
         if (u.contains("tv.cctv.com")) return CCTV;
-        // 这些站点沿用 WebViewTV 的通用桌面播放器适配：播放后向页面分发 F 键。
+        // 通用桌面播放器适配：播放后结合网页事件与原生按键进入全屏。
         if (u.contains("live.mgtv.com") || u.contains("gdtv.cn")
                 || u.contains("sztv.com.cn") || u.contains("yangshipin.cn")) {
             return COMMON;

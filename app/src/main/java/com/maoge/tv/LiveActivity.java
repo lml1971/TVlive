@@ -397,10 +397,10 @@ public class LiveActivity extends BaseActivity {
         }));
     }
 
-    /** 加载失败时顺序尝试下一个未失败接口；配置源（大街源）质量不稳，不参与自动切换。 */
+    /** 加载失败时按内置源、脚本源顺序尝试；配置源不参与自动切换。 */
     private boolean loadNextSource(boolean keep) {
         final String[] order = {
-                Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN};
+                Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
         final List<String> modes = new ArrayList<>();
         final List<Integer> indices = new ArrayList<>();
         int current = -1;
@@ -1299,7 +1299,7 @@ public class LiveActivity extends BaseActivity {
     private void showModeDialog() {
         if (overlayVisible) hideOverlay();
         final String[] order = {
-                Prefs.LIVE_MODE_SCRIPT, Prefs.LIVE_MODE_BUILTIN};
+                Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
         final List<String> modes = new ArrayList<>();
         final List<Integer> indices = new ArrayList<>();
         final List<String> labels = new ArrayList<>();

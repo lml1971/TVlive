@@ -25,10 +25,12 @@
 | 点播接口 | 分类、列表、详情统一识别 `video` 信封，减少接口适配差异 |
 | 频道墙 | 台标卡片、分组频道数、多源角标、正在播放指示、分组 / 频道总数统计 |
 | 播放信息层 | 顶部 OSD 增加频道台标与「直播」角标 |
-| 品牌 | 以作者头像美化生成的品牌图标，同步应用内、桌面与自适应图标 |
+| 品牌 | 统一应用内、桌面与自适应图标 |
 | 版本 | 版本号自 `v2.0.125` 起递增，`versionCode` 2325+，覆盖安装即可 |
 
 ## 支持的源格式
+
+内置直播源按 **WebViewTV频道 → 茂哥直播 → 脚本源（央视频）** 排列；WebViewTV频道仅保留央视、国家、卫视三个分组。
 
 - **直播**：TXT（`频道名,地址`，支持 `#genre#` 分组与多线路）、M3U（`tvg-name` /
   `group-title` / `tvg-logo`、`#EXTGRP`、请求头）、JSON（TVBox `lives`、分组对象、扁平对象、数组）、
@@ -56,7 +58,7 @@ app/src/main/java/com/maoge/tv/          业务代码
 app/src/main/python/                     Python 运行时桥接脚本
 app/src/main/res/                        布局、图标、字符串
 docs/                                    README 品牌图（banner / logo）
-keystore/release.jks                     发布签名（别名 tvlivekey）
+keystore/release.jks                     发布签名文件
 .github/workflows/build-release.yml      推送 main 自动构建并发布 APK
 ```
 
@@ -64,16 +66,10 @@ keystore/release.jks                     发布签名（别名 tvlivekey）
 
 - **代码**：直播支持内置源、点播配置 `lives`、JS / PY 脚本三种来源；点播支持 CMS、
   drpy 规则、PY 爬虫与配置自带 `spider` jar。
-- **远程配置**：包内不再硬编码任何直播 / 点播 / 脚本地址。内置接口与跑马灯内容远程下发，拉取策略与
-  检查更新一致（多镜像并发测速、取最快可达线路），改配置无需升级版本；
-  远程不可达且无缓存时没有可用源（空壳）。
-- **地址加密**：包内的仓库 / 镜像 / 台标库地址以密文存放（循环异或 + Base64），运行时才还原；
-  `builtin.txt` 里的值也可写成 `enc:<密文>`，加载时自动解密，明文配置照旧兼容。
-  生成密文：
-  ```bash
-  python3 -c "import base64;k=b'MGTV#2026.SecK3y!';s='https://example.com/x';print('enc:'+base64.b64encode(bytes(c^k[i%len(k)] for i,c in enumerate(s.encode()))).decode())"
-  ```
-  站内「源诊断 / 详情诊断」里的接口地址已脱敏，截图外发不会暴露整条线路。
+- **远程配置**：直播、点播、脚本与公告支持远程下发，改配置无需升级版本；
+  WebViewTV频道使用固定公开快照，远程不可达且无缓存时，对应接口暂不可用。
+- **地址保护**：包内敏感配置以密文存放，远程配置值支持 `enc:<密文>`，加载时自动解密；
+  密钥和生成方式不在公开文档中提供。站内诊断只展示脱敏地址，避免截图暴露完整线路。
 - **APK**：推送到 `main` 后 GitHub Actions 自动构建签名包，发布到 Releases：
   `v2.0.<release_number>` → `MaogeTV-v2.0.<release_number>.apk`（附 `SHA256.txt`）。
   升级请覆盖安装，需保持同一签名。
