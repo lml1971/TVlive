@@ -57,6 +57,12 @@ public class LiveActivity extends BaseActivity {
     private boolean webMode = false;
     private View webFullscreenBox;
     private WebChromeClient.CustomViewCallback webFullscreenCallback;
+    /** 网页自动播放 / 自动全屏：轮询任务与状态。 */
+    private Runnable webAutoTask;
+    private int webAutoTry;
+    private boolean webVideoFound;
+    /** 已把网页播放器容器铺满屏幕（网页全屏 API 不可用时的兜底），返回键先还原。 */
+    private boolean webCssFullscreen;
     /** 当前播放器创建时使用的请求头：ExoPlayer 的数据源工厂在 build 时固定，换台换头必须重建。 */
     private Map<String, String> playerHeaders;
     private Player.Listener playerListener;
@@ -1400,11 +1406,7 @@ public class LiveActivity extends BaseActivity {
                 loadingBox.setVisibility(View.GONE);
                 if (!webMode) return;
                 enterImmersive();
-                autoplayWebVideo(view);
-                // 部分播放器在页面加载完后才创建 video，稍后再试一次
-                handler.postDelayed(() -> {
-                    if (webMode && webView == view) autoplayWebVideo(view);
-                }, 3000);
+                startWebAuto(view);
             }
 
             @Override
@@ -1466,15 +1468,100 @@ public class LiveActivity extends BaseActivity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
+    /**
+     * 页面加载完成后开始轮询：找到 video 就自动播放并全屏。
+     * CCTV 这类页面的播放器由脚本异步创建，单次注入常常扑空，因此持续重试到出现为止。
+     */
+    private void startWebAuto(WebView view) {
+        stopWebAuto();
+        webAutoTry = 0;
+        webVideoFound = false;
+        webCssFullscreen = false;
+        webAutoTask = new Runnable() {
+            @Override
+            public void run() {
+                if (!webMode || webView != view) return;
+                webAutoTry++;
+                autoplayWebVideo(view);
+                if (!webVideoFound && webAutoTry < 20) handler.postDelayed(this, 1000);
+            }
+        };
+        handler.postDelayed(webAutoTask, 500);
+    }
+
+    private void stopWebAuto() {
+        if (webAutoTask != null) handler.removeCallbacks(webAutoTask);
+        webAutoTask = null;
+    }
+
     /** 让网页里的 video 自动开始播放（含 CCTV 这类页面内嵌播放器）。 */
     private void autoplayWebVideo(WebView view) {
         try {
             view.evaluateJavascript(
                     "(function(){try{var vs=document.getElementsByTagName('video');"
+                            + "if(!vs||!vs.length)return '0';"
                             + "for(var i=0;i<vs.length;i++){var v=vs[i];"
                             + "v.setAttribute('playsinline','');v.setAttribute('webkit-playsinline','');"
                             + "v.muted=false;var p=v.play();if(p&&p.catch)p.catch(function(){});}"
-                            + "}catch(e){}})();", null);
+                            + "return '1';"
+                            + "}catch(e){return '0';}})();",
+                    r -> {
+                        if (!webMode || webView != view) return;
+                        if (!"\"1\"".equals(r)) return;
+                        webVideoFound = true;
+                        stopWebAuto();
+                        fitWebFullscreen(view);
+                    });
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 起播后自动全屏：先试网页自己的全屏 API，不可用就把播放器容器铺满屏幕。 */
+    private void fitWebFullscreen(WebView view) {
+        try {
+            view.evaluateJavascript(
+                    "(function(){try{var v=document.getElementsByTagName('video')[0];"
+                            + "if(!v)return '0';"
+                            + "try{var f=v.requestFullscreen||v.webkitRequestFullscreen;"
+                            + "if(f){var p=f.call(v);if(p&&p.catch)p.catch(function(){});}}catch(e){}"
+                            + "setTimeout(function(){try{"
+                            + "if(document.fullscreenElement||document.webkitFullscreenElement)return;"
+                            + "var b=v;while(b&&b!==document.body){"
+                            + "var r=b.getBoundingClientRect();"
+                            + "if(r.width>=window.innerWidth*0.9&&r.height>20)break;"
+                            + "b=b.parentNode;}"
+                            + "if(!b||b===document.body)return;"
+                            + "window.__mgWebBox=b;window.__mgWebStyle=b.getAttribute('style');"
+                            + "window.__mgVidStyle=v.getAttribute('style');"
+                            + "window.__mgBodyOverflow=document.body.style.overflow;"
+                            + "b.style.position='fixed';b.style.left='0';b.style.top='0';"
+                            + "b.style.width='100%';b.style.height='100%';"
+                            + "b.style.zIndex='2147483000';b.style.background='#000';"
+                            + "v.style.width='100%';v.style.height='100%';v.style.objectFit='contain';"
+                            + "document.body.style.overflow='hidden';"
+                            + "}catch(e){}},900);"
+                            + "return '1';}catch(e){return '0';}})();",
+                    r -> {
+                        if (!webMode || webView != view) return;
+                        if (!"\"1\"".equals(r)) return;
+                        webCssFullscreen = true;
+                        hideOsd();
+                        hideOverlay();
+                    });
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 还原被铺满的播放器容器：返回键先退出网页内的「自动全屏」。 */
+    private void restoreWebLayout(WebView view) {
+        try {
+            view.evaluateJavascript(
+                    "(function(){try{var b=window.__mgWebBox;"
+                            + "if(b){b.setAttribute('style',window.__mgWebStyle||'');}"
+                            + "var v=document.getElementsByTagName('video')[0];"
+                            + "if(v)v.setAttribute('style',window.__mgVidStyle||'');"
+                            + "try{document.body.style.overflow=window.__mgBodyOverflow||'';}catch(e){}"
+                            + "window.__mgWebBox=null;return '1';}catch(e){return '0';}})();", null);
         } catch (Exception ignored) {
         }
     }
@@ -1495,6 +1582,8 @@ public class LiveActivity extends BaseActivity {
     private void releaseWeb() {
         if (!webMode && webView == null) return;
         webMode = false;
+        webCssFullscreen = false;
+        stopWebAuto();
         hideWebFullscreen();
         if (webView != null) {
             try {
@@ -1979,6 +2068,9 @@ public class LiveActivity extends BaseActivity {
     public void onBackPressed() {
         if (webFullscreenBox != null) {
             hideWebFullscreen();
+        } else if (webMode && webCssFullscreen) {
+            webCssFullscreen = false;
+            if (webView != null) restoreWebLayout(webView);
         } else if (overlayVisible) {
             hideOverlay();
         } else if (osdNavigation) {
