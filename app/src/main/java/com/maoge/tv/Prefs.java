@@ -25,6 +25,10 @@ public final class Prefs {
     public static final String LIVE_MODE_CONFIG = "config";
     public static final String LIVE_MODE_SCRIPT = "script";
 
+    public static final String PLAYER_AUTO = "auto";
+    public static final String PLAYER_EXO = "exo";
+    public static final String PLAYER_SYSTEM = "system";
+
     private static final String NAME = "maoge_tv";
 
     /** 内置脚本可被远程配置覆盖，未配置时用代码内常量。 */
@@ -470,6 +474,25 @@ public final class Prefs {
                 .putInt("skip_intro_" + Util.md5(key), Math.max(0, intro))
                 .putInt("skip_outro_" + Util.md5(key), Math.max(0, outro))
                 .apply();
+    }
+
+    /** 自动模式按协议选择内核，失败时在两个内核间切换；手动模式固定所选内核。 */
+    public static String playerEngine(Context c) {
+        String value = sp(c).getString("player_engine", PLAYER_AUTO);
+        if (PLAYER_EXO.equals(value) || PLAYER_SYSTEM.equals(value)) return value;
+        return PLAYER_AUTO;
+    }
+
+    public static void setPlayerEngine(Context c, String value) {
+        if (!PLAYER_EXO.equals(value) && !PLAYER_SYSTEM.equals(value)) value = PLAYER_AUTO;
+        sp(c).edit().putString("player_engine", value).apply();
+    }
+
+    public static String playerEngineLabel(Context c) {
+        String value = playerEngine(c);
+        if (PLAYER_EXO.equals(value)) return "Media3 EXO（固定）";
+        if (PLAYER_SYSTEM.equals(value)) return "系统 MediaPlayer（固定）";
+        return "自动双内核（推荐）";
     }
 
     /** 常驻播放倍速，切集和重进播放器都沿用。 */

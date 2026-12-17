@@ -85,13 +85,10 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <androidx.media3.ui.PlayerView
-            android:id="@+id/playerView"
+        <FrameLayout
+            android:id="@+id/playerContainer"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            app:resize_mode="fit"
-            app:show_buffering="never"
-            app:use_controller="false" />
+            android:layout_height="match_parent" />
 
         <TextView
             android:id="@+id/tvFastSpeed"

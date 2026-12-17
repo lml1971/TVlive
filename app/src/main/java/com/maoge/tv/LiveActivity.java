@@ -26,40 +26,33 @@ import androidx.core.content.ContextCompat;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
-import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.AspectRatioFrameLayout;
-import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 
 public class LiveActivity extends BaseActivity {
 
     private static final String TAG = "LiveActivity";
 
-    private PlayerView playerView;
-    private ExoPlayer player;
+    private FrameLayout playerContainer;
+    private PlayerEngine player;
     /** 网页直播：接口地址本身是网页时，用铺满屏幕的 WebView 打开。 */
     private WebView webView;
     private boolean webMode = false;
     private View webFullscreenBox;
     private WebChromeClient.CustomViewCallback webFullscreenCallback;
-    /** 当前播放器创建时使用的请求头：ExoPlayer 的数据源工厂在 build 时固定，换台换头必须重建。 */
-    private Map<String, String> playerHeaders;
-    private Player.Listener playerListener;
     private View root;
     private View loadingBox;
     private TextView loadingText;
@@ -94,6 +87,9 @@ public class LiveActivity extends BaseActivity {
     private int loadSeq = 0;
     private String playingRaw = "";
     private int attemptMode = 0;
+    private int currentEngine = PlayerEngine.EXO;
+    private String engineKey = "";
+    private final Set<Integer> triedEngines = new HashSet<>();
     private String nanoSessionId;
     private int nanoReopenCount = 0;
     private long bufferSince = 0;
@@ -173,7 +169,7 @@ public class LiveActivity extends BaseActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         root = findViewById(R.id.root);
-        playerView = findViewById(R.id.playerView);
+        playerContainer = findViewById(R.id.playerContainer);
         loadingBox = findViewById(R.id.loadingBox);
         loadingText = findViewById(R.id.loadingText);
         errorBox = findViewById(R.id.errorBox);
@@ -216,9 +212,8 @@ public class LiveActivity extends BaseActivity {
         ((ViewGroup) overlay).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         overlay.setFocusable(false);
 
-        playerView.setFocusable(false);
-        playerView.setClickable(true);
-        playerView.setKeepContentOnPlayerReset(true);
+        playerContainer.setFocusable(false);
+        playerContainer.setClickable(true);
 
         findViewById(R.id.btnRetry).setOnClickListener(v -> retryAll());
         findViewById(R.id.btnMode).setOnClickListener(v -> showModeDialog());
@@ -268,7 +263,7 @@ public class LiveActivity extends BaseActivity {
                 return true;
             }
         });
-        playerView.setOnTouchListener((v, event) -> {
+        playerContainer.setOnTouchListener((v, event) -> {
             if (overlayVisible) return false;
             return detector.onTouchEvent(event);
         });
@@ -505,6 +500,7 @@ public class LiveActivity extends BaseActivity {
         }
         if (sourceIndex < 0 || sourceIndex >= current.urls.size()) sourceIndex = 0;
         playingRaw = current.urls.get(sourceIndex);
+        prepareEngineSelection();
         // 网页直播：接口地址直接就是网页，用全屏 WebView 打开，不交给 ExoPlayer
         if (current.web) {
             playWeb(playingRaw);
@@ -531,8 +527,17 @@ public class LiveActivity extends BaseActivity {
         startPlayer(p, modes[0]);
     }
 
+    /** 同一线路重连保留已尝试内核；换台或换线路才恢复用户首选。 */
+    private void prepareEngineSelection() {
+        String key = current.key() + "|" + sourceIndex + "|" + playingRaw;
+        if (key.equals(engineKey)) return;
+        engineKey = key;
+        triedEngines.clear();
+        currentEngine = Players.initialEngine(this, Players.parse(playingRaw).url);
+    }
+
     /**
-     * 央视网页频道：点击频道墙后异步解析实时 m3u8，解析成功即用 ExoPlayer 起播。
+     * 央视网页频道：点击频道墙后异步解析实时 m3u8，解析成功即用播放器起播。
      * 解析失败退回打开该频道网页，保证频道仍然可看。
      */
     private void playCctv() {
@@ -619,11 +624,8 @@ public class LiveActivity extends BaseActivity {
     }
 
     private void startPlayer(Players.ParsedUrl p, String mime) {
-        // 复用播放器时请求头不会生效（DataSource 工厂在 build 时已固定 UA/Referer），
-        // 换台后若请求头不同必须重建播放器，否则新频道会被上游按旧头拒绝，重连几次后黑屏。
-        if (player != null && !comparableHeaders(p.headers).equals(playerHeaders)) {
-            releasePlayerOnly();
-        }
+        // 双内核或请求头变化时都不能复用旧 DataSource，统一重建以保证新配置生效。
+        releasePlayerOnly();
         final int token = ++playToken;
         loadingBox.setVisibility(View.VISIBLE);
         loadingText.setText("正在播放 " + (current == null ? "" : current.name));
@@ -633,24 +635,12 @@ public class LiveActivity extends BaseActivity {
         readySince = 0;
 
         try {
-            if (player == null) {
-                player = Players.buildLive(this, p.headers);
-                playerHeaders = comparableHeaders(p.headers);
-            }
-        } catch (Exception e) {
-            showError("播放器启动失败：" + e.getMessage());
-            return;
-        }
-        playerView.setPlayer(player);
-        if (playerListener != null) player.removeListener(playerListener);
-        playerListener = new Player.Listener() {
-            @Override
-            public void onPlaybackStateChanged(int state) {
-                if (token != playToken) return;
-                if (state == Player.STATE_READY) {
+            player = new PlayerEngine(this, playerContainer, currentEngine, new PlayerEngine.Listener() {
+                @Override
+                public void onReady() {
+                    if (token != playToken) return;
                     loadingBox.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
-                    // 出图后进入沉浸式全屏，隐藏系统状态栏/导航栏
                     enterImmersive();
                     bufferSince = 0;
                     if (readySince == 0) {
@@ -658,49 +648,39 @@ public class LiveActivity extends BaseActivity {
                         scheduleScriptRefresh();
                         maybeReloadAdSource(token);
                     }
-                } else if (state == Player.STATE_ENDED) {
+                }
+
+                @Override
+                public void onEnded() {
+                    if (token != playToken) return;
                     handler.post(() -> {
                         if (token != playToken) return;
-                        // 直播频道正常不会“播放结束”，多半是被换成了广告/点播片源；
-                        // 自动重连一次同一直播源，等同于手动换台再换回来。
+                        // 直播正常不会结束，先按广告片源或断流进行同源自愈。
                         if (!trySelfHeal("片源结束")) onSourceFailed("播放结束");
                     });
                 }
-            }
 
-            @Override
-            public void onPlayerError(@NonNull PlaybackException error) {
-                if (token != playToken) return;
-                Log.w(TAG, "player error: " + error.getErrorCodeName());
-                handler.post(() -> {
+                @Override
+                public void onError(String reason) {
                     if (token != playToken) return;
-                    // 首次连接就失败，常见于源被劫持跳到广告页/返回错误内容；
-                    // 先同源自动重连（并更换 UA/Referer），再判定为源失效。
-                    if (readySince == 0 && trySelfHeal("连接异常")) return;
-                    onSourceFailed(error.getErrorCodeName());
-                });
-            }
-        };
-        player.addListener(playerListener);
-        try {
-            player.setMediaItem(Players.item(p, mime));
-            player.setPlayWhenReady(true);
-            player.prepare();
+                    Log.w(TAG, "player error: " + reason);
+                    handler.post(() -> handlePlayerError(token, reason));
+                }
+            });
+            player.setResizeMode(resizeMode == 1 ? AspectRatioFrameLayout.RESIZE_MODE_FILL
+                    : resizeMode == 2 ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            player.start(p, mime, true);
         } catch (Exception e) {
-            showError("播放失败：" + e.getMessage());
+            handlePlayerError(token, e.getMessage() == null ? "播放器启动失败" : e.getMessage());
         }
     }
 
-    /** 比较请求头时忽略 Connection（劫持自愈会临时加，没必要为它重建播放器）。 */
-    private static Map<String, String> comparableHeaders(Map<String, String> headers) {
-        Map<String, String> out = new LinkedHashMap<>();
-        if (headers == null) return out;
-        for (Map.Entry<String, String> e : headers.entrySet()) {
-            if (e.getKey() == null || e.getValue() == null) continue;
-            if ("Connection".equalsIgnoreCase(e.getKey())) continue;
-            out.put(e.getKey(), e.getValue());
-        }
-        return out;
+    private void handlePlayerError(int token, String reason) {
+        if (token != playToken) return;
+        // 首次连接失败先同源自愈一次，再继续格式探测、双内核和换源。
+        if (readySince == 0 && trySelfHeal("连接异常")) return;
+        onSourceFailed(reason);
     }
 
     private int sameSourceRetryLimit() {
@@ -713,6 +693,23 @@ public class LiveActivity extends BaseActivity {
 
     private boolean canRetrySameSource() {
         return sameSourceRetryCount() < sameSourceRetryLimit();
+    }
+
+    /** 自动模式下，同一路由切换另一播放内核一次，仍失败才换线路。 */
+    private boolean tryOtherEngine() {
+        if (!Prefs.PLAYER_AUTO.equals(Prefs.playerEngine(this))) return false;
+        triedEngines.add(currentEngine);
+        int next = currentEngine == PlayerEngine.EXO ? PlayerEngine.SYSTEM : PlayerEngine.EXO;
+        if (!triedEngines.add(next)) return false;
+        currentEngine = next;
+        attemptMode = 0;
+        readySince = 0;
+        Players.ParsedUrl p = Players.parse(playingRaw);
+        if (hijackRetries > 0) applyAntiHijackHeaders(p);
+        Util.toast(this, "当前内核播放失败，切换"
+                + (next == PlayerEngine.EXO ? " Media3 EXO" : "系统 MediaPlayer"));
+        startPlayer(p, Players.modes(p.url)[0]);
+        return true;
     }
 
     private void onSourceFailed(String reason) {
@@ -769,6 +766,7 @@ public class LiveActivity extends BaseActivity {
             startPlayer(p, modes[attemptMode]);
             return;
         }
+        if (tryOtherEngine()) return;
 
         // 脚本直播的播放地址通常带时效（约 5-7 分钟），过期后重连同一地址必然失败。
         // 先在后台重新执行脚本换新地址；失败则继续找同节目源。
@@ -1321,6 +1319,8 @@ public class LiveActivity extends BaseActivity {
     private void retryAll() {
         failedChannels.clear();
         failedUrls.clear();
+        triedEngines.clear();
+        engineKey = "";
         sameSourceRetries = 0;
         hijackRetries = 0;
         scriptRefreshes = 0;
@@ -1383,16 +1383,12 @@ public class LiveActivity extends BaseActivity {
     private void releasePlayerOnly() {
         playToken++;
         if (player != null) {
-            if (playerListener != null) player.removeListener(playerListener);
             try {
                 player.release();
             } catch (Exception ignored) {
             }
             player = null;
         }
-        playerListener = null;
-        playerHeaders = null;
-        playerView.setPlayer(null);
     }
 
     private void releasePlayer() {
@@ -1657,7 +1653,7 @@ public class LiveActivity extends BaseActivity {
             mode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
             label = "裁剪铺满";
         }
-        playerView.setResizeMode(mode);
+        if (player != null) player.setResizeMode(mode);
         Util.toast(this, "画面：" + label);
     }
 
@@ -1667,7 +1663,12 @@ public class LiveActivity extends BaseActivity {
             Util.toast(this, "播放器还没准备好");
             return;
         }
-        Tracks tracks = player.getCurrentTracks();
+        ExoPlayer exo = player.exoPlayer();
+        if (exo == null) {
+            Util.toast(this, "系统内核由设备自动选择音轨；如需手动选轨请使用 EXO");
+            return;
+        }
+        Tracks tracks = exo.getCurrentTracks();
         final List<TrackGroup> groups = new ArrayList<>();
         final List<Integer> indexes = new ArrayList<>();
         final List<String> names = new ArrayList<>();
@@ -1697,7 +1698,7 @@ public class LiveActivity extends BaseActivity {
                 .setTitle("选择音轨")
                 .setSingleChoiceItems(names.toArray(new String[0]), select, (d, which) -> {
                     try {
-                        player.setTrackSelectionParameters(player.getTrackSelectionParameters()
+                        exo.setTrackSelectionParameters(exo.getTrackSelectionParameters()
                                 .buildUpon()
                                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                                 .setOverrideForType(new TrackSelectionOverride(

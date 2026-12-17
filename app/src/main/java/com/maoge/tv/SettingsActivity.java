@@ -41,6 +41,7 @@ public class SettingsActivity extends BaseActivity {
     private LinearLayout backgroundStyleChips;
     private View backgroundPreview;
     private TextView tvBackgroundAlpha;
+    private TextView tvPlayerEngine;
     private final List<TextView> chipViews = new ArrayList<>();
     private final List<TextView> backgroundStyleViews = new ArrayList<>();
     private boolean speedTesting = false;
@@ -57,6 +58,7 @@ public class SettingsActivity extends BaseActivity {
         bindVersion();
         bindUpdatePanel();
         bindBackgroundPanel();
+        bindPlayerPanel();
 
         Button save = findViewById(R.id.btnSave);
         Button def = findViewById(R.id.btnDefault);
@@ -107,6 +109,23 @@ public class SettingsActivity extends BaseActivity {
         } catch (Exception ignored) {
         }
         about.setText(getString(R.string.about_text, "v" + (vn == null ? "" : vn)));
+    }
+
+    private void bindPlayerPanel() {
+        tvPlayerEngine = findViewById(R.id.tvPlayerEngine);
+        refreshPlayerEngine();
+        tvPlayerEngine.setOnClickListener(v -> {
+            String current = Prefs.playerEngine(this);
+            String next = Prefs.PLAYER_AUTO.equals(current) ? Prefs.PLAYER_EXO
+                    : Prefs.PLAYER_EXO.equals(current) ? Prefs.PLAYER_SYSTEM : Prefs.PLAYER_AUTO;
+            Prefs.setPlayerEngine(this, next);
+            refreshPlayerEngine();
+            Util.toast(this, "播放内核：" + Prefs.playerEngineLabel(this));
+        });
+    }
+
+    private void refreshPlayerEngine() {
+        if (tvPlayerEngine != null) tvPlayerEngine.setText(Prefs.playerEngineLabel(this));
     }
 
     private void bindBackgroundPanel() {
@@ -495,7 +514,9 @@ public class SettingsActivity extends BaseActivity {
         if (sep > 0) {
             String name = s.substring(0, sep).trim();
             String url = s.substring(sep + 1).trim();
-            if (!url.isEmpty()) return new String[]{name, url};
+            boolean leftIsAddress = name.startsWith("http") || LocalConfig.isLocal(name);
+            // 播放地址自己的 |User-Agent=... 不是“名称|地址”分隔符。
+            if (!leftIsAddress && !url.isEmpty()) return new String[]{name, url};
         }
         return new String[]{"", s};
     }
@@ -505,7 +526,7 @@ public class SettingsActivity extends BaseActivity {
      * .py 一律按脚本；直播 .js 也按脚本；其余按普通接口。
      */
     private static String slotOf(boolean live, String url) {
-        String low = url.toLowerCase();
+        String low = Players.parse(url).url.toLowerCase();
         int cut = low.indexOf('?');
         if (cut > 0) low = low.substring(0, cut);
         if (low.endsWith(".py")) return live ? "live_script" : "vod_script";

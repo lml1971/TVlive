@@ -112,10 +112,28 @@ public final class Net {
     }
 
     public static String get(String url) throws IOException {
-        return get(url, null);
+        return getWithHeaders(url, null);
     }
 
     public static String getQuick(String url) throws IOException {
+        return getQuickWithHeaders(url, null);
+    }
+
+    public static String get(String url, String referer) throws IOException {
+        Players.ParsedUrl parsed = Players.parse(url);
+        if (referer != null && !referer.isEmpty()) parsed.headers.put("Referer", referer);
+        return GET(api(), parsed.url, parsed.headers);
+    }
+
+    private static String getWithHeaders(String url, Map<String, String> headers) throws IOException {
+        Players.ParsedUrl parsed = Players.parse(url);
+        if (headers != null) parsed.headers.putAll(headers);
+        return GET(api(), parsed.url, parsed.headers);
+    }
+
+    private static String getQuickWithHeaders(String url, Map<String, String> headers) throws IOException {
+        Players.ParsedUrl parsed = Players.parse(url);
+        if (headers != null) parsed.headers.putAll(headers);
         if (quickClient == null) {
             synchronized (Net.class) {
                 if (quickClient == null) {
@@ -127,17 +145,13 @@ public final class Net {
                 }
             }
         }
-        return GET(quickClient, url, null);
+        return GET(quickClient, parsed.url, parsed.headers);
     }
 
-    public static String get(String url, String referer) throws IOException {
-        return GET(api(), url, referer);
-    }
-
-    private static String GET(OkHttpClient client, String url, String referer) throws IOException {
+    private static String GET(OkHttpClient client, String url, Map<String, String> headers) throws IOException {
         if (LocalConfig.isLocal(url)) return readLocal(url);
         try {
-            return execute(client, url, referer, false);
+            return execute(client, url, headers, false);
         } catch (IOException e) {
             if (!isNetworkError(e)) throw e; // HTTP 404/403 这类状态错误不重试
         }
@@ -147,28 +161,28 @@ public final class Net {
                 .protocols(Collections.singletonList(okhttp3.Protocol.HTTP_1_1))
                 .build();
         try {
-            return execute(h1, url, referer, true);
+            return execute(h1, url, headers, true);
         } catch (IOException e) {
             last = e;
         }
         // 第三轮：绕过系统/VPN 的 HTTP 代理直连
         OkHttpClient direct = h1.newBuilder().proxy(Proxy.NO_PROXY).build();
         try {
-            return execute(direct, url, referer, true);
+            return execute(direct, url, headers, true);
         } catch (IOException e) {
             last = e;
         }
         // 第四轮：老 CMS 的证书链/TLS 版本不兼容（Read error: ssl=...），用宽松 TLS 再试
         if (isSslError(last)) {
             try {
-                return execute(insecure(direct), url, referer, true);
+                return execute(insecure(direct), url, headers, true);
             } catch (IOException e) {
                 last = e;
             }
         }
         // 第五轮：很多 CMS 同时提供 http，https 握手失败时回退 http
         if (url.startsWith("https://")) {
-            return execute(direct, "http://" + url.substring(8), referer, true);
+            return execute(direct, "http://" + url.substring(8), headers, true);
         }
         throw last;
     }
@@ -209,15 +223,22 @@ public final class Net {
         }
     }
 
-    private static String execute(OkHttpClient client, String url, String referer, boolean noReuse)
-            throws IOException {
+    private static String execute(OkHttpClient client, String url, Map<String, String> headers,
+                                  boolean noReuse) throws IOException {
         Request.Builder b = new Request.Builder()
                 .url(url)
                 .header("User-Agent", UA)
                 .header("Accept", "*/*")
                 .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6");
         if (noReuse) b.header("Connection", "close");
-        if (referer != null && !referer.isEmpty()) b.header("Referer", referer);
+        if (headers != null) {
+            for (Map.Entry<String, String> header : headers.entrySet()) {
+                if (header.getKey() != null && !header.getKey().trim().isEmpty()
+                        && header.getValue() != null) {
+                    b.header(header.getKey(), header.getValue());
+                }
+            }
+        }
         try (Response resp = client.newCall(b.build()).execute()) {
             if (!resp.isSuccessful()) {
                 throw new IOException("HTTP " + resp.code());
@@ -261,14 +282,16 @@ public final class Net {
     }
 
     private static String smart(String url, boolean quick) throws IOException {
+        Players.ParsedUrl parsed = Players.parse(url);
         List<String> candidates = new ArrayList<>();
-        candidates.add(url);
-        String m = stripProxy(url);
-        if (!m.equals(url)) candidates.add(m);
+        candidates.add(parsed.url);
+        String m = stripProxy(parsed.url);
+        if (!m.equals(parsed.url)) candidates.add(m);
         IOException last = null;
         for (String u : candidates) {
             try {
-                return quick ? getQuick(u) : get(u);
+                return quick ? getQuickWithHeaders(u, parsed.headers)
+                        : getWithHeaders(u, parsed.headers);
             } catch (IOException e) {
                 last = e;
             }

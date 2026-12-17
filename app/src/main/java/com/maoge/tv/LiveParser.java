@@ -13,9 +13,6 @@ import java.util.regex.Pattern;
 
 public final class LiveParser {
 
-    private static final Pattern ATTR_NAME = Pattern.compile("tvg-name=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
-    private static final Pattern ATTR_GROUP = Pattern.compile("group-title=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
-    private static final Pattern ATTR_LOGO = Pattern.compile("tvg-logo=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
 
     private LiveParser() {
     }
@@ -147,7 +144,7 @@ public final class LiveParser {
             ch = new Channel(n, g);
             grp.channels.add(ch);
         }
-        ch.addUrl(u);
+        addSources(ch, u);
         return ch;
     }
 
@@ -172,8 +169,10 @@ public final class LiveParser {
 
             if (line.toLowerCase(Locale.US).contains("#genre#")) {
                 int comma = line.indexOf(',');
+                int chineseComma = line.indexOf('，');
+                if (chineseComma >= 0 && (comma < 0 || chineseComma < comma)) comma = chineseComma;
                 String g = comma > 0 ? line.substring(0, comma) : line.replace("#genre#", "").replace("#GENRE#", "");
-                g = g.trim();
+                g = g.trim().replaceAll("[,，]+$", "").trim();
                 if (g.isEmpty()) g = "未分组";
                 cur = map.get(g);
                 if (cur == null) {
@@ -235,18 +234,72 @@ public final class LiveParser {
 
     private static void addSources(Channel ch, String rest) {
         if (rest == null) return;
-        String[] chunks = rest.split(",");
-        for (String chunk : chunks) {
-            for (String u : chunk.split("#")) {
-                String url = u.trim();
-                if (isUrl(url)) ch.addUrl(url);
+        String value = rest.trim().replace("&amp;", "&");
+        if (value.isEmpty()) return;
+        // 请求头 JSON 里的逗号和 # 都不是多线路分隔符。
+        if (value.toLowerCase(Locale.US).contains("#headers#")) {
+            if (isUrl(value)) ch.addUrl(value);
+            return;
+        }
+        int start = 0;
+        for (int i = 0; i <= value.length(); i++) {
+            boolean end = i == value.length();
+            if (!end && value.charAt(i) != ',' && value.charAt(i) != '，') continue;
+            if (!end && !isUrl(value.substring(i + 1).trim())) continue;
+            addHashSources(ch, value.substring(start, i).trim());
+            start = i + 1;
+        }
+    }
+
+    /** 只有 # 后紧跟另一个完整 URL 才拆线路，保留普通 URL 锚点及 | 请求头。 */
+    private static void addHashSources(Channel ch, String value) {
+        int start = 0;
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) != '#') continue;
+            String next = value.substring(i + 1).trim();
+            if (!isUrl(next)) continue;
+            addSource(ch, value.substring(start, i));
+            start = i + 1;
+        }
+        addSource(ch, value.substring(start));
+    }
+
+    private static void addSource(Channel ch, String value) {
+        String url = value == null ? "" : value.trim();
+        if (isUrl(url)) ch.addUrl(url);
+    }
+
+    /** M3U 属性兼容双引号、单引号与未加引号三种写法。 */
+    private static String attr(String line, String name) {
+        Pattern pattern = Pattern.compile("(?:^|\\s)" + Pattern.quote(name)
+                + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s,]+))", Pattern.CASE_INSENSITIVE);
+        Matcher matcher = pattern.matcher(line);
+        if (!matcher.find()) return null;
+        for (int i = 1; i <= 3; i++) {
+            String value = matcher.group(i);
+            if (value != null && !value.trim().isEmpty()) return value.trim();
+        }
+        return null;
+    }
+
+    /** 取引号外第一个逗号后的频道名，频道名里的后续逗号原样保留。 */
+    private static String extInfName(String line) {
+        char quote = 0;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quote != 0) {
+                if (c == quote) quote = 0;
+            } else if (c == '\"' || c == '\'') {
+                quote = c;
+            } else if (c == ',') {
+                return line.substring(i + 1).trim();
             }
         }
+        return "";
     }
 
     private static List<LiveGroup> parseM3u(String text) {
         LinkedHashMap<String, LiveGroup> map = new LinkedHashMap<>();
-        Map<String, String> pending = new LinkedHashMap<>();
         LiveGroup cur = new LiveGroup("未分组");
         map.put(cur.name, cur);
         String pendingName = null;
@@ -260,18 +313,12 @@ public final class LiveParser {
             String upper = line.toUpperCase(Locale.US);
 
             if (upper.startsWith("#EXTINF")) {
-                Matcher m = ATTR_NAME.matcher(line);
-                pendingName = m.find() ? m.group(1) : null;
-                m = ATTR_GROUP.matcher(line);
-                pendingGroup = m.find() ? m.group(1) : null;
-                m = ATTR_LOGO.matcher(line);
-                pendingLogo = m.find() ? m.group(1) : null;
-                if (pendingName == null || pendingName.isEmpty()) {
-                    int comma = line.lastIndexOf(',');
-                    if (comma >= 0 && comma + 1 < line.length()) {
-                        pendingName = line.substring(comma + 1).trim();
-                    }
-                }
+                pendingName = attr(line, "tvg-name");
+                pendingGroup = attr(line, "group-title");
+                if (pendingGroup == null) pendingGroup = attr(line, "group");
+                pendingLogo = attr(line, "tvg-logo");
+                if (pendingLogo == null) pendingLogo = attr(line, "logo");
+                if (pendingName == null || pendingName.isEmpty()) pendingName = extInfName(line);
                 pendingHeaders = null;
                 continue;
             }
@@ -292,6 +339,8 @@ public final class LiveParser {
                         if ("http-user-agent".equalsIgnoreCase(k)) k = "User-Agent";
                         else if ("http-referrer".equalsIgnoreCase(k)
                                 || "http-referer".equalsIgnoreCase(k)) k = "Referer";
+                        else if ("http-cookie".equalsIgnoreCase(k)) k = "Cookie";
+                        else if ("http-origin".equalsIgnoreCase(k)) k = "Origin";
                         if (k.toLowerCase(Locale.US).startsWith("http-")) continue;
                         pendingHeaders = (pendingHeaders == null ? "" : pendingHeaders + "&")
                                 + k + "=" + java.net.URLEncoder.encode(v, "UTF-8");
@@ -308,8 +357,11 @@ public final class LiveParser {
                     String v = opt.substring(eq + 1).trim();
                     if ("http-user-agent".equalsIgnoreCase(k)) k = "User-Agent";
                     else if ("http-referrer".equalsIgnoreCase(k) || "http-referer".equalsIgnoreCase(k)) k = "Referer";
-                    if (k.startsWith("http-")) continue;
-                    pendingHeaders = (pendingHeaders == null ? "" : pendingHeaders + "&") + k + "=" + v;
+                    else if ("http-cookie".equalsIgnoreCase(k)) k = "Cookie";
+                    else if ("http-origin".equalsIgnoreCase(k)) k = "Origin";
+                    else if (k.toLowerCase(Locale.US).startsWith("http-")) continue;
+                    pendingHeaders = (pendingHeaders == null ? "" : pendingHeaders + "&")
+                            + k + "=" + Net.encode(v);
                 }
                 continue;
             }
@@ -329,7 +381,7 @@ public final class LiveParser {
                 ch.logo = pendingLogo;
                 group.channels.add(ch);
             }
-            ch.addUrl(pendingHeaders == null ? line : line + "|" + pendingHeaders);
+            addSources(ch, pendingHeaders == null ? line : line + "|" + pendingHeaders);
             pendingName = null;
             pendingGroup = null;
             pendingLogo = null;

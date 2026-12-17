@@ -10,6 +10,7 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
@@ -32,26 +33,76 @@ public final class Players {
         ParsedUrl p = new ParsedUrl();
         if (raw == null) return p;
         String s = raw.trim();
+        int marker = indexOfIgnoreCase(s, "#headers#");
         int bar = s.indexOf('|');
-        if (bar > 0) {
-            p.url = s.substring(0, bar).trim();
-            String headerPart = s.substring(bar + 1);
-            for (String kv : headerPart.split("&")) {
-                int eq = kv.indexOf('=');
-                if (eq <= 0) continue;
-                String k = kv.substring(0, eq).trim();
-                String v = kv.substring(eq + 1).trim();
-                if (k.isEmpty()) continue;
-                try {
-                    v = URLDecoder.decode(v, "UTF-8");
-                } catch (Exception ignored) {
-                }
-                p.headers.put(k, v);
-            }
-        } else {
+        int split = marker >= 0 ? marker : bar;
+        if (split <= 0) {
             p.url = s;
+            return p;
         }
+        p.url = s.substring(0, split).trim();
+        String headerPart = s.substring(split + (marker >= 0 ? 9 : 1)).trim();
+        parseHeaders(headerPart, p.headers);
         return p;
+    }
+
+    /** 同时兼容 |k=v&x=y、#headers#{JSON} 与旧式 k:v,k:v 请求头。 */
+    private static void parseHeaders(String raw, Map<String, String> out) {
+        if (raw == null || raw.trim().isEmpty()) return;
+        String text = raw.trim();
+        if (text.startsWith("{")) {
+            try {
+                org.json.JSONObject json = new org.json.JSONObject(text);
+                java.util.Iterator<String> keys = json.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    putHeader(out, key, json.optString(key, ""));
+                }
+                return;
+            } catch (Exception ignored) {
+                // 非标准 JSON 继续走旧式分隔解析。
+            }
+        }
+        for (String part : text.replace("{", "").replace("}", "").split("[,&]")) {
+            int eq = part.indexOf('=');
+            int colon = part.indexOf(':');
+            int split = eq > 0 && colon > 0 ? Math.min(eq, colon) : Math.max(eq, colon);
+            if (split <= 0) continue;
+            putHeader(out, part.substring(0, split).replace("\"", "").trim(),
+                    part.substring(split + 1).replace("\"", "").trim());
+        }
+    }
+
+    private static void putHeader(Map<String, String> out, String key, String value) {
+        if (key == null || key.trim().isEmpty() || value == null) return;
+        String name = key.trim();
+        if ("http-user-agent".equalsIgnoreCase(name)) name = "User-Agent";
+        else if ("http-referrer".equalsIgnoreCase(name) || "http-referer".equalsIgnoreCase(name)) {
+            name = "Referer";
+        }
+        String decoded = value.trim();
+        try {
+            decoded = URLDecoder.decode(decoded, "UTF-8");
+        } catch (Exception ignored) {
+        }
+        out.put(name, decoded);
+    }
+
+    private static int indexOfIgnoreCase(String text, String needle) {
+        return text.toLowerCase(Locale.US).indexOf(needle.toLowerCase(Locale.US));
+    }
+
+    /** 自动模式下，EXO 不原生支持的流协议先交给系统内核。 */
+    static int initialEngine(Context context, String url) {
+        String preference = Prefs.playerEngine(context);
+        if (Prefs.PLAYER_SYSTEM.equals(preference)) return PlayerEngine.SYSTEM;
+        String value = url == null ? "" : url.trim().toLowerCase(Locale.US);
+        if (Prefs.PLAYER_AUTO.equals(preference)
+                && (value.startsWith("rtsp://") || value.startsWith("rtp://")
+                || value.startsWith("udp://") || value.startsWith("rtmp://"))) {
+            return PlayerEngine.SYSTEM;
+        }
+        return PlayerEngine.EXO;
     }
 
     /** Mime types to try, in order. A null element means "let ExoPlayer sniff". */
@@ -107,7 +158,10 @@ public final class Players {
             http.setDefaultRequestProperties(headers);
         }
         DefaultMediaSourceFactory factory = new DefaultMediaSourceFactory(http);
-        ExoPlayer player = new ExoPlayer.Builder(ctx)
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(ctx)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                .setEnableDecoderFallback(true);
+        ExoPlayer player = new ExoPlayer.Builder(ctx, renderers)
                 .setMediaSourceFactory(factory)
                 .setLoadControl(loadControl)
                 // 直播时自动微调播放速率，保持贴近直播边沿，避免越播越落后、

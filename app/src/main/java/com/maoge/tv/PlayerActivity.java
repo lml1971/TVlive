@@ -11,15 +11,12 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
-import androidx.media3.common.PlaybackException;
-import androidx.media3.common.Player;
-import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -37,8 +34,8 @@ public class PlayerActivity extends BaseActivity {
     private int episodeIndex = 0;
     private boolean wasPlaying = false;
 
-    private PlayerView playerView;
-    private ExoPlayer player;
+    private FrameLayout playerContainer;
+    private PlayerEngine player;
     private ProgressBar progress;
     private View errorBox;
     private TextView errorText;
@@ -104,8 +101,12 @@ public class PlayerActivity extends BaseActivity {
     private final List<VodDetail.Episode> episodes = new ArrayList<>();
     private EpisodeAdapter adapter;
     private int playToken = 0;
+    private boolean playbackReady = false;
     private int attemptMode = 0;
     private String playingRaw = "";
+    private int currentEngine = PlayerEngine.EXO;
+    private String engineKey = "";
+    private final Set<Integer> triedEngines = new HashSet<>();
 
     private final Runnable skipOutroCheck = new Runnable() {
         @Override
@@ -147,7 +148,7 @@ public class PlayerActivity extends BaseActivity {
         }
         if (sourceIndex < 0 || sourceIndex >= detail.sources.size()) sourceIndex = 0;
 
-        playerView = findViewById(R.id.playerView);
+        playerContainer = findViewById(R.id.playerContainer);
         progress = findViewById(R.id.progress);
         errorBox = findViewById(R.id.errorBox);
         errorText = findViewById(R.id.errorText);
@@ -178,14 +179,14 @@ public class PlayerActivity extends BaseActivity {
         findViewById(R.id.btnForward).setOnClickListener(v -> seekBy(10000));
         findViewById(R.id.btnPlayPause).setOnClickListener(v -> togglePlay());
         findViewById(R.id.btnRetry).setOnClickListener(v -> playCurrent());
-        playerView.setOnClickListener(v -> {
+        playerContainer.setOnClickListener(v -> {
             if (bottomBar.getVisibility() != View.VISIBLE) {
                 showControls();
             } else {
                 togglePlay();
             }
         });
-        bindFastPlay(playerView);
+        bindFastPlay(playerContainer);
         bindFastPlay(findViewById(R.id.btnForward));
 
         VodDetail.VodSource src = detail.source(sourceIndex);
@@ -649,6 +650,12 @@ public class PlayerActivity extends BaseActivity {
 
     private void startWith(String raw, boolean auto) {
         playingRaw = raw;
+        String key = sourceIndex + "|" + episodeIndex + "|" + raw;
+        if (!key.equals(engineKey)) {
+            engineKey = key;
+            triedEngines.clear();
+            currentEngine = Players.initialEngine(this, Players.parse(raw).url);
+        }
         Players.ParsedUrl p = Players.parse(raw);
         String[] modes = Players.modes(p.url);
         attemptMode = 0;
@@ -667,22 +674,16 @@ public class PlayerActivity extends BaseActivity {
     private void startPlayer(Players.ParsedUrl p, String mime) {
         releasePlayer();
         final int token = ++playToken;
+        playbackReady = false;
         progress.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
 
         try {
-            player = Players.build(this, p.headers);
-            player.setPlaybackSpeed(playSpeed);
-        } catch (Exception e) {
-            showError("播放器启动失败：" + e.getMessage());
-            return;
-        }
-        playerView.setPlayer(player);
-        player.addListener(new Player.Listener() {
-            @Override
-            public void onPlaybackStateChanged(int state) {
-                if (token != playToken) return;
-                if (state == Player.STATE_READY) {
+            player = new PlayerEngine(this, playerContainer, currentEngine, new PlayerEngine.Listener() {
+                @Override
+                public void onReady() {
+                    if (token != playToken) return;
+                    playbackReady = true;
                     progress.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
                     long startAt = resumePos;
@@ -691,12 +692,7 @@ public class PlayerActivity extends BaseActivity {
                             && (duration <= 0 || skipIntroMs < duration - 1000)) {
                         startAt = skipIntroMs;
                     }
-                    if (startAt > 0) {
-                        try {
-                            player.seekTo(startAt);
-                        } catch (Exception ignored) {
-                        }
-                    }
+                    if (startAt > 0) player.seekTo(startAt);
                     resumePos = 0;
                     if (autoRunning) {
                         autoRunning = false;
@@ -705,51 +701,74 @@ public class PlayerActivity extends BaseActivity {
                         triedSources.clear();
                         Util.toast(PlayerActivity.this, "自动换源成功，已恢复播放");
                     }
-                } else if (state == Player.STATE_ENDED) {
-                    tvTitle.post(() -> {
-                        if (token != playToken) return;
-                        if (outroHandled) {
-                            Util.toast(PlayerActivity.this, "已跳过片尾，播放结束");
-                            return;
-                        }
-                        VodDetail.VodSource src = detail.source(sourceIndex);
-                        if (src != null && episodeIndex + 1 < src.episodes.size()) {
-                            step(1);
-                        } else {
-                            Util.toast(PlayerActivity.this, "播放结束");
-                        }
-                    });
                 }
-            }
 
-            @Override
-            public void onPlayerError(@NonNull PlaybackException error) {
-                if (token != playToken) return;
-                tvTitle.post(() -> {
+                @Override
+                public void onEnded() {
                     if (token != playToken) return;
-                    String[] modes = Players.modes(Players.parse(playingRaw).url);
-                    if (attemptMode + 1 < modes.length) {
-                        attemptMode++;
-                        startPlayer(Players.parse(playingRaw), modes[attemptMode]);
+                    if (outroHandled) {
+                        Util.toast(PlayerActivity.this, "已跳过片尾，播放结束");
                         return;
                     }
-                    if (tryNextSourceInDetail()) return;
-                    if (autoHops < MAX_AUTO_HOPS) {
-                        startAutoSource(error.getErrorCodeName());
-                        return;
-                    }
-                    autoRunning = false;
-                    showError("播放失败：" + error.getErrorCodeName());
-                });
-            }
-        });
-        try {
-            player.setMediaItem(Players.item(p, mime));
-            player.setPlayWhenReady(true);
-            player.prepare();
+                    VodDetail.VodSource src = detail.source(sourceIndex);
+                    if (src != null && episodeIndex + 1 < src.episodes.size()) step(1);
+                    else Util.toast(PlayerActivity.this, "播放结束");
+                }
+
+                @Override
+                public void onError(String reason) {
+                    if (token != playToken) return;
+                    tvTitle.post(() -> handlePlaybackError(token, reason));
+                }
+            });
+            player.setPlaybackSpeed(playSpeed);
+            player.start(p, mime, false);
+            ui.postDelayed(() -> {
+                if (token == playToken && !playbackReady) handlePlaybackError(token, "连接超时");
+            }, 20000);
         } catch (Exception e) {
-            showError("播放失败：" + e.getMessage());
+            handlePlaybackError(token, e.getMessage() == null ? "播放器启动失败" : e.getMessage());
         }
+    }
+
+    private void handlePlaybackError(int token, String reason) {
+        if (token != playToken) return;
+        Players.ParsedUrl parsed = Players.parse(playingRaw);
+        String[] modes = Players.modes(parsed.url);
+        if (attemptMode + 1 < modes.length) {
+            attemptMode++;
+            startPlayer(parsed, modes[attemptMode]);
+            return;
+        }
+        if (tryOtherEngine()) return;
+        if (tryNextSourceInDetail()) return;
+        if (autoHops < MAX_AUTO_HOPS) {
+            startAutoSource(reason);
+            return;
+        }
+        autoRunning = false;
+        showError("播放失败：" + reason);
+    }
+
+    /** 自动模式下，同一路由先用尽格式探测，再切换另一播放内核。 */
+    private boolean tryOtherEngine() {
+        if (!Prefs.PLAYER_AUTO.equals(Prefs.playerEngine(this))) return false;
+        triedEngines.add(currentEngine);
+        int next = currentEngine == PlayerEngine.EXO ? PlayerEngine.SYSTEM : PlayerEngine.EXO;
+        if (!triedEngines.add(next)) return false;
+        try {
+            if (player != null && player.getCurrentPosition() > 5000) {
+                resumePos = player.getCurrentPosition();
+            }
+        } catch (Exception ignored) {
+        }
+        currentEngine = next;
+        attemptMode = 0;
+        Players.ParsedUrl parsed = Players.parse(playingRaw);
+        Util.toast(this, "当前内核播放失败，切换"
+                + (next == PlayerEngine.EXO ? " Media3 EXO" : "系统 MediaPlayer"));
+        startPlayer(parsed, Players.modes(parsed.url)[0]);
+        return true;
     }
 
     private void showError(String msg) {
@@ -916,7 +935,6 @@ public class PlayerActivity extends BaseActivity {
             }
             player = null;
         }
-        playerView.setPlayer(null);
     }
 
     @Override

@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Layout;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
 import android.widget.TextView;
@@ -31,11 +32,11 @@ public class MainActivity extends BaseActivity {
         }
         version.setText("v" + (vn == null ? "" : vn));
 
-        // 开机条幅与直播/点播跑马灯共用远程文档，获取成功后才显示。
-        Notice.load(this, ok -> runOnUiThread(() -> {
-            if (!ok || isDestroyed() || Notice.text().isEmpty()) return;
+        // 开机条幅读取 banner.txt；直播/点播跑马灯读取 notice.txt，两份内容互不影响。
+        Notice.loadBanner(this, ok -> runOnUiThread(() -> {
+            if (!ok || isDestroyed() || Notice.bannerText().isEmpty()) return;
             TextView bannerText = findViewById(R.id.bannerText);
-            bannerText.setText(Notice.text());
+            bannerText.setText(Notice.bannerText());
             startBanner();
         }));
 
@@ -88,6 +89,8 @@ public class MainActivity extends BaseActivity {
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
         View banner = findViewById(R.id.banner);
+        TextView text = findViewById(R.id.bannerText);
+        if (text != null) text.animate().cancel();
         if (banner != null) banner.animate().cancel();
     }
 
@@ -96,10 +99,16 @@ public class MainActivity extends BaseActivity {
         final View banner = findViewById(R.id.banner);
         final TextView text = findViewById(R.id.bannerText);
         if (banner == null || text == null) return;
+        // wrap_content 受父布局屏宽约束，先按完整正文计算宽度，长文才能从头滚到尾。
+        int fullWidth = (int) Math.ceil(Layout.getDesiredWidth(text.getText(), text.getPaint()))
+                + text.getCompoundPaddingLeft() + text.getCompoundPaddingRight();
+        android.view.ViewGroup.LayoutParams lp = text.getLayoutParams();
+        lp.width = Math.max(1, fullWidth);
+        text.setLayoutParams(lp);
         banner.setVisibility(View.VISIBLE);
         banner.post(() -> {
             int parentWidth = banner.getWidth();
-            int textWidth = text.getWidth();
+            int textWidth = Math.max(text.getWidth(), fullWidth);
             if (parentWidth <= 0 || textWidth <= 0) {
                 banner.setVisibility(View.GONE);
                 return;
