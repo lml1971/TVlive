@@ -186,6 +186,11 @@ public class VodActivity extends BaseActivity {
     private void loadSitesFor(VodCatalog.Line target, boolean force) {
         line = target;
         Prefs.setLastVodLine(this, target.url);
+        // 网页点播：不扫描站点，直接打开全屏网页
+        if (target.web) {
+            openWebLine(target);
+            return;
+        }
         List<VodSite> cached = VodCatalog.peekSites(this, target.url);
         if (cached != null && !cached.isEmpty()) {
             applySites(cached);
@@ -228,9 +233,38 @@ public class VodActivity extends BaseActivity {
         });
     }
 
+    /** 打开网页点播线路：清空站点浏览状态，用全屏网页页打开，返回键回到点播列表。 */
+    private void openWebLine(VodCatalog.Line target) {
+        line = target;
+        Prefs.setLastVodLine(this, target.url);
+        pendingPicker = false;
+        site = null;
+        allSites.clear();
+        categories.clear();
+        items.clear();
+        adapter.notifyDataSetChanged();
+        catBar.removeAllViews();
+        emptyCats.clear();
+        updateCatBarVisibility();
+        tvSite.setText(target.name);
+        tvStatus.setText("网页点播：" + target.name);
+        try {
+            Intent i = new Intent(this, WebActivity.class);
+            i.putExtra("url", target.url);
+            i.putExtra("name", target.name);
+            startActivity(i);
+        } catch (Exception e) {
+            Util.toast(this, "网页打开失败：" + e.getMessage());
+        }
+    }
+
     private void refreshCatalog() {
         if (line == null) {
             loadLines(true);
+            return;
+        }
+        if (line.web) {
+            openWebLine(line);
             return;
         }
         Util.toast(this, "重新扫描线路「" + line.name + "」…");
@@ -703,8 +737,12 @@ public class VodActivity extends BaseActivity {
         final String[] labels = new String[lines.size()];
         for (int i = 0; i < lines.size(); i++) {
             VodCatalog.Line l = lines.get(i);
-            List<VodSite> cached = VodCatalog.peekSites(this, l.url);
             String mark = line != null && line.url.equals(l.url) ? "● " : "";
+            if (l.web) {
+                labels[i] = mark + l.name + "  (网页)";
+                continue;
+            }
+            List<VodSite> cached = VodCatalog.peekSites(this, l.url);
             labels[i] = mark + l.name + "  (" + (cached == null ? "未扫描" : cached.size() + " 个源") + ")";
         }
         new AlertDialog.Builder(this)

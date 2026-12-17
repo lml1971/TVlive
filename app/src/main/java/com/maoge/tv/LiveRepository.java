@@ -5,7 +5,6 @@ import android.content.Context;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * 直播源仓库：内置、点播配置 lives、JS/PY 脚本分类下的每个接口都独立加载，
@@ -119,7 +118,7 @@ public final class LiveRepository {
     private static String loadBuiltin(Context app, String url, List<LiveGroup> all) {
         try {
             String text = Net.getSmart(url);
-            if (isWebPage(text)) {
+            if (WebPage.isPage(text)) {
                 all.add(webGroup(app, url));
                 return null;
             }
@@ -127,7 +126,7 @@ public final class LiveRepository {
             return null;
         } catch (Exception e) {
             // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就交给 WebView 打开
-            if (looksLikeWebUrl(url)) {
+            if (WebPage.looksLikeUrl(url)) {
                 all.add(webGroup(app, url));
                 return null;
             }
@@ -140,47 +139,13 @@ public final class LiveRepository {
      * 而是生成一个可直接全屏打开的网页频道，名称沿用接口名。
      */
     private static LiveGroup webGroup(Context app, String url) {
-        String name = Prefs.sourceName(app, url);
-        if (name == null || name.trim().isEmpty()) {
-            try {
-                java.net.URI u = new java.net.URI(url);
-                name = u.getHost();
-            } catch (Exception ignored) {
-            }
-        }
-        if (name == null || name.trim().isEmpty()) name = "网页直播";
-        name = name.trim();
+        String name = WebPage.name(app, url, "网页直播");
         LiveGroup g = new LiveGroup("网页直播");
         Channel c = new Channel(name, "网页直播");
         c.web = true;
         c.addUrl(url);
         g.channels.add(c);
         return g;
-    }
-
-    /** 判断接口返回的是网页而不是频道列表：排除 m3u8 / XML 播放列表。 */
-    private static boolean isWebPage(String text) {
-        if (text == null) return false;
-        String s = text.trim();
-        if (s.startsWith("\uFEFF")) s = s.substring(1).trim();
-        if (s.isEmpty()) return false;
-        if (s.length() > 1024) s = s.substring(0, 1024);
-        String low = s.toLowerCase(Locale.US);
-        if (low.startsWith("<?xml") || low.startsWith("#extm3u")) return false;
-        return low.startsWith("<!doctype html") || low.startsWith("<html")
-                || low.contains("<head") || low.contains("<body");
-    }
-
-    /** 地址形态像网页：.html/.htm/.shtml 或目录形式（以 / 结尾）。 */
-    private static boolean looksLikeWebUrl(String url) {
-        if (url == null) return false;
-        String low = url.trim().toLowerCase(Locale.US);
-        int cut = low.indexOf('?');
-        if (cut > 0) low = low.substring(0, cut);
-        cut = low.indexOf('#');
-        if (cut > 0) low = low.substring(0, cut);
-        return low.endsWith(".html") || low.endsWith(".htm")
-                || low.endsWith(".shtml") || low.endsWith("/");
     }
 
     /** 点播配置分类中的一个接口。 */

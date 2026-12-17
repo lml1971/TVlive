@@ -1,0 +1,54 @@
+package com.maoge.tv;
+
+import android.content.Context;
+
+import java.util.Locale;
+
+/**
+ * 网页接口识别：直播 / 点播接口地址本身是网页时，交给全屏 WebView 打开，
+ * 不再按频道列表或点播配置解析。
+ */
+final class WebPage {
+
+    private WebPage() {
+    }
+
+    /** 判断接口返回的是网页而不是播放列表 / 配置：排除 m3u8 与 XML。 */
+    static boolean isPage(String text) {
+        if (text == null) return false;
+        String s = text.trim();
+        if (s.startsWith("\uFEFF")) s = s.substring(1).trim();
+        if (s.isEmpty()) return false;
+        if (s.length() > 1024) s = s.substring(0, 1024);
+        String low = s.toLowerCase(Locale.US);
+        if (low.startsWith("<?xml") || low.startsWith("#extm3u")) return false;
+        return low.startsWith("<!doctype html") || low.startsWith("<html")
+                || low.contains("<head") || low.contains("<body");
+    }
+
+    /** 地址形态像网页：.html/.htm/.shtml 或目录形式（以 / 结尾）。 */
+    static boolean looksLikeUrl(String url) {
+        if (url == null) return false;
+        String low = url.trim().toLowerCase(Locale.US);
+        int cut = low.indexOf('?');
+        if (cut > 0) low = low.substring(0, cut);
+        cut = low.indexOf('#');
+        if (cut > 0) low = low.substring(0, cut);
+        return low.endsWith(".html") || low.endsWith(".htm")
+                || low.endsWith(".shtml") || low.endsWith("/");
+    }
+
+    /** 网页接口显示名：内置 / 自定义名称优先，其次域名，最后用 fallback。 */
+    static String name(Context c, String url, String fallback) {
+        String n = Prefs.sourceName(c, url);
+        if (n == null || n.trim().isEmpty()) {
+            try {
+                java.net.URI u = new java.net.URI(url);
+                n = u.getHost();
+            } catch (Exception ignored) {
+            }
+        }
+        if (n == null || n.trim().isEmpty()) n = fallback;
+        return n == null ? "" : n.trim();
+    }
+}

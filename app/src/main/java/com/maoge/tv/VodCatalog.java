@@ -31,10 +31,17 @@ public final class VodCatalog {
     public static final class Line {
         public final String name;
         public final String url;
+        /** 网页点播：地址本身是一个网页，选中后直接用全屏 WebView 打开。 */
+        public final boolean web;
 
         public Line(String name, String url) {
+            this(name, url, false);
+        }
+
+        public Line(String name, String url, boolean web) {
             this.name = name;
             this.url = url;
+            this.web = web;
         }
     }
 
@@ -163,15 +170,29 @@ public final class VodCatalog {
         for (String source : Prefs.vodUrls(app)) {
             try {
                 String text = Net.getSmart(source);
+                if (WebPage.isPage(text)) {
+                    if (seen.add(source)) out.add(webLine(app, source));
+                    continue;
+                }
                 for (Line line : parseConfigText(text, source, BuiltinConfig.vodName(source))) {
                     if (seen.add(line.url)) out.add(line);
                 }
             } catch (Exception e) {
+                // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就走网页点播
+                if (WebPage.looksLikeUrl(source)) {
+                    if (seen.add(source)) out.add(webLine(app, source));
+                    continue;
+                }
                 lastError = e;
             }
         }
         if (out.isEmpty() && lastError != null) throw lastError;
         return out;
+    }
+
+    /** 点播接口地址本身就是网页：生成一条网页线路，名称沿用接口名。 */
+    private static Line webLine(Context app, String url) {
+        return new Line(WebPage.name(app, url, "网页点播"), url, true);
     }
 
     private static List<Line> parseConfigText(String text, String sourceUrl, String displayName) throws Exception {
@@ -750,7 +771,8 @@ public final class VodCatalog {
                 if (o == null) continue;
                 String url = o.optString("url");
                 if (url.isEmpty()) continue;
-                out.add(new Line(o.optString("name", "线路" + (i + 1)), url));
+                out.add(new Line(o.optString("name", "线路" + (i + 1)), url,
+                        o.optBoolean("web", false)));
             }
             if (timeOut != null) timeOut[0] = root.optLong("time", 0);
             return out;
@@ -769,6 +791,7 @@ public final class VodCatalog {
                 JSONObject o = new JSONObject();
                 o.put("name", l.name);
                 o.put("url", l.url);
+                o.put("web", l.web);
                 arr.put(o);
             }
             root.put("lines", arr);
