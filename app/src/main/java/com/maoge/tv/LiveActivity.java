@@ -53,6 +53,7 @@ public class LiveActivity extends BaseActivity {
     private boolean webMode = false;
     private View webFullscreenBox;
     private WebChromeClient.CustomViewCallback webFullscreenCallback;
+    private Runnable webAutoFullscreen;
     private View root;
     private View loadingBox;
     private TextView loadingText;
@@ -1373,6 +1374,7 @@ public class LiveActivity extends BaseActivity {
         }
         releasePlayerOnly();
         closeNanoSession();
+        cancelWebAutoFullscreen();
         errorBox.setVisibility(View.GONE);
         loadingBox.setVisibility(View.VISIBLE);
         loadingText.setText("正在打开 " + (current == null ? "网页" : current.name) + "…");
@@ -1414,6 +1416,7 @@ public class LiveActivity extends BaseActivity {
                 if (!webMode) return;
                 enterImmersive();
                 autoplayWebVideo(view);
+                scheduleWebAutoFullscreen(view);
                 // 部分播放器在页面加载完后才创建 video，稍后再试一次
                 handler.postDelayed(() -> {
                     if (webMode && webView == view) autoplayWebVideo(view);
@@ -1429,6 +1432,7 @@ public class LiveActivity extends BaseActivity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onShowCustomView(View view, CustomViewCallback callback) {
+                cancelWebAutoFullscreen();
                 // 网页播放器请求全屏：铺满整个屏幕，按返回键退出
                 if (webFullscreenBox != null) {
                     callback.onCustomViewHidden();
@@ -1492,6 +1496,64 @@ public class LiveActivity extends BaseActivity {
         }
     }
 
+    private void cancelWebAutoFullscreen() {
+        if (webAutoFullscreen != null) handler.removeCallbacks(webAutoFullscreen);
+        webAutoFullscreen = null;
+    }
+
+    /** 等待网页视频创建后自动全屏一次；失败重试有上限，用户退出后不再强制进入。 */
+    private void scheduleWebAutoFullscreen(WebView view) {
+        cancelWebAutoFullscreen();
+        webAutoFullscreen = new Runnable() {
+            int attempts;
+
+            @Override
+            public void run() {
+                if (!webMode || webView != view || webFullscreenBox != null) {
+                    cancelWebAutoFullscreen();
+                    return;
+                }
+                if (++attempts > 8) {
+                    webAutoFullscreen = null;
+                    return;
+                }
+                autoFullscreenWebVideo(view);
+                if (webAutoFullscreen == this) handler.postDelayed(this, 1600);
+            }
+        };
+        handler.postDelayed(webAutoFullscreen, 1200);
+    }
+
+    private void autoFullscreenWebVideo(WebView view) {
+        String js = "(function(){try{"
+                + "if(document.fullscreenElement||document.webkitFullscreenElement||window.__maogeAutoFullscreen){return 'done';}"
+                + "var v=document.querySelector('video'),c=document.querySelector('canvas');"
+                + "if((!v||v.readyState<2)&&!c){return 'wait';}"
+                + "window.__maogeAutoFullscreen=true;var t=v||c,p=null,requested=false;"
+                + "try{if(t.requestFullscreen){p=t.requestFullscreen();requested=true;}"
+                + "else if(t.webkitRequestFullscreen){p=t.webkitRequestFullscreen();requested=true;}"
+                + "else if(v&&v.webkitEnterFullscreen){v.webkitEnterFullscreen();requested=true;}"
+                + "if(p&&p.catch){p.catch(function(){});}}catch(e){}"
+                + "var clicked=false,selectors=['[id*=\"player_pagefullscreen_\"]','[id*=\"player_fullscreen_\"]'];"
+                + "for(var i=0;i<selectors.length;i++){var b=document.querySelector(selectors[i]);"
+                + "if(b){try{b.click();clicked=true;break;}catch(e){}}}"
+                + "if(!requested&&!clicked&&t){"
+                + "t.style.setProperty('position','fixed','important');"
+                + "t.style.setProperty('left','0','important');t.style.setProperty('top','0','important');"
+                + "t.style.setProperty('width','100vw','important');t.style.setProperty('height','100vh','important');"
+                + "t.style.setProperty('max-width','none','important');t.style.setProperty('object-fit','contain','important');"
+                + "t.style.setProperty('background','#000','important');t.style.setProperty('z-index','2147483647','important');"
+                + "document.documentElement.style.overflow='hidden';document.body.style.overflow='hidden';}"
+                + "return 'done';}catch(e){return 'done';}})();";
+        try {
+            view.evaluateJavascript(js, value -> {
+                if (value != null && value.contains("done")) cancelWebAutoFullscreen();
+            });
+        } catch (Exception ignored) {
+            cancelWebAutoFullscreen();
+        }
+    }
+
     private void hideWebFullscreen() {
         if (webFullscreenBox == null) return;
         ((ViewGroup) root).removeView(webFullscreenBox);
@@ -1506,6 +1568,7 @@ public class LiveActivity extends BaseActivity {
 
     /** 离开网页直播：停止加载并隐藏，保留实例以便返回时复用。 */
     private void releaseWeb() {
+        cancelWebAutoFullscreen();
         if (!webMode && webView == null) return;
         webMode = false;
         hideWebFullscreen();
