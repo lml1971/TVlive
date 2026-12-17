@@ -5,7 +5,6 @@
 /build/
 /app/build/
 /dist/
-/.build-cache/
 .DS_Store
 !gradle/wrapper/gradle-wrapper.jar
 .uploads/
