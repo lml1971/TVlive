@@ -12,10 +12,14 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
 import java.net.URLDecoder;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -179,8 +183,17 @@ public final class Players {
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                 .setEnableDecoderFallback(true);
         if (cctv) {
-            // 部分盒子的私有硬解处理央视 H.264 B 帧会花屏，允许回退到系统公开解码器，
-            // 并关闭异步 MediaCodec 队列；这两个选项不会强制所有设备改用软解。
+            // 系统内核也花屏说明共用硬解异常；央视流优先只使用设备提供的软件解码器。
+            // 个别系统没有软件解码器时保留原列表，避免直接无法播放。
+            renderers.setMediaCodecSelector((mimeType, requiresSecure, requiresTunneling) -> {
+                List<MediaCodecInfo> all = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                        mimeType, requiresSecure, requiresTunneling);
+                List<MediaCodecInfo> software = new ArrayList<>();
+                for (MediaCodecInfo decoder : all) {
+                    if (decoder.softwareOnly) software.add(decoder);
+                }
+                return software.isEmpty() ? all : software;
+            });
             renderers.forceDisableMediaCodecAsynchronousQueueing();
         }
         ExoPlayer.Builder builder = new ExoPlayer.Builder(ctx, renderers)
