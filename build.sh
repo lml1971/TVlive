@@ -8,14 +8,73 @@
 #   ./build.sh --patch 126     # 指定版本号 2.0.126（默认 125）
 #   ./build.sh --no-install    # 不自动下载 JDK / Android SDK，仅使用本机已有环境
 #
+# 缓存位置（JDK / Android SDK / Gradle / 依赖）：
+#   1. MAOGE_BUILD_DIR 指定的目录
+#   2. Windows D 盘：D:\maogetv-build（Git Bash 为 /d，WSL 为 /mnt/d）
+#   3. 未检测到 D 盘时放进项目内的 .build-cache，随项目持久化，Trae 下次可直接复用
+#
 # 环境变量：
-#   MAOGE_BUILD_DIR  工具链缓存目录，默认 ~/.cache/maogetv-build
+#   MAOGE_BUILD_DIR   工具链缓存目录，默认按上面的顺序自动选择
+#   MAOGE_GRADLE_HOME Gradle 依赖缓存目录，默认 <缓存目录>/gradle-user-home
 #   ANDROID_HOME / ANDROID_SDK_ROOT  已有的 Android SDK 目录
-#   JAVA_HOME        已有的 JDK 17 目录
+#   JAVA_HOME         已有的 JDK 17 目录
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD_DIR="${MAOGE_BUILD_DIR:-$HOME/.cache/maogetv-build}"
+
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) HOST_OS="windows" ;;
+    Darwin) HOST_OS="mac" ;;
+    *) HOST_OS="linux" ;;
+esac
+if [ "$HOST_OS" = "windows" ]; then SDK_OS="win"; else SDK_OS="$HOST_OS"; fi
+
+# Git Bash / MSYS 下把路径转成 Java 能识别的 Windows 原生路径
+to_shell_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -u "$1" 2>/dev/null || printf '%s\n' "$1"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
+to_native_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -w "$1" 2>/dev/null || printf '%s\n' "$1"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
+# 选择缓存目录：优先 D 盘，其次项目内持久化目录
+detect_build_dir() {
+    if [ -n "${MAOGE_BUILD_DIR:-}" ]; then
+        to_shell_path "$MAOGE_BUILD_DIR"
+        return
+    fi
+    local d=""
+    if [ -d "/mnt/d" ]; then
+        d="/mnt/d/maogetv-build"          # WSL
+    elif [ -d "/d" ]; then
+        d="/d/maogetv-build"              # Git Bash / MSYS
+    elif command -v cygpath >/dev/null 2>&1; then
+        d="$(cygpath -u 'D:\maogetv-build' 2>/dev/null || true)"
+    fi
+    if [ -n "$d" ] && mkdir -p "$d" 2>/dev/null && [ -w "$d" ]; then
+        printf '%s\n' "$d"
+        return
+    fi
+    if [ -w "$ROOT" ]; then
+        printf '%s\n' "$ROOT/.build-cache"
+        return
+    fi
+    printf '%s\n' "$HOME/.cache/maogetv-build"
+}
+
+BUILD_DIR="$(detect_build_dir)"
+GRADLE_USER_DIR="$(to_shell_path "${MAOGE_GRADLE_HOME:-$BUILD_DIR/gradle-user-home}")"
+export GRADLE_USER_HOME="$(to_native_path "$GRADLE_USER_DIR")"
+mkdir -p "$BUILD_DIR" "$GRADLE_USER_DIR" 2>/dev/null || true
 JDK_DIR="$BUILD_DIR/jdk17"
 SDK_DIR=""
 TASK="assembleRelease"
@@ -24,15 +83,17 @@ INSTALL=1
 CLEAN=0
 PATCH="${RELEASE_PATCH:-}"
 
-CMD_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
-JDK_API="https://api.adoptium.net/v3/binary/latest/17/ga/linux"
+CMD_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-${SDK_OS}-11076708_latest.zip"
+JDK_API="https://api.adoptium.net/v3/binary/latest/17/ga/${HOST_OS}"
 
 info() { printf '\033[36m[build]\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m[build]\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[31m[build]\033[0m %s\n' "$*" >&2; exit 1; }
 
+info "缓存目录：$BUILD_DIR"
+
 usage() {
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 }
 
@@ -70,6 +131,7 @@ find_jdk17() {
         "$(command -v java 2>/dev/null || true)" \
         /usr/lib/jvm/java-17-openjdk*/bin/java \
         /usr/lib/jvm/temurin-17*/bin/java; do
+        candidate="$(to_shell_path "$candidate")"
         [ -n "$candidate" ] && [ -x "$candidate" ] || continue
         if [ "$(java_major "$candidate")" = "17" ]; then
             # 解析 mise / sdkman 等 shim，拿到真正的 JDK 目录
@@ -84,21 +146,36 @@ find_jdk17() {
 
 install_jdk17() {
     command -v curl >/dev/null 2>&1 || die "缺少 curl，无法自动下载 JDK 17"
-    command -v tar >/dev/null 2>&1 || die "缺少 tar，无法解压 JDK 17"
-    local arch jdk_arch url
+    local arch jdk_arch url archive
     case "$(uname -m)" in
         x86_64|amd64) jdk_arch="x64" ;;
         aarch64|arm64) jdk_arch="aarch64" ;;
         *) die "不支持的 CPU 架构：$(uname -m)" ;;
     esac
     url="$JDK_API/$jdk_arch/jdk/hotspot/normal/eclipse"
-    info "下载 JDK 17（$jdk_arch）…"
+    if [ "$HOST_OS" = "windows" ]; then
+        archive="$BUILD_DIR/jdk17.zip"
+    else
+        archive="$BUILD_DIR/jdk17.tar.gz"
+    fi
+    info "下载 JDK 17（$HOST_OS / $jdk_arch）…"
     mkdir -p "$BUILD_DIR"
-    curl -fL --retry 3 --connect-timeout 20 -o "$BUILD_DIR/jdk17.tar.gz" "$url"
+    curl -fL --retry 3 --connect-timeout 20 -o "$archive" "$url"
     rm -rf "$JDK_DIR"
     mkdir -p "$JDK_DIR"
-    tar -xzf "$BUILD_DIR/jdk17.tar.gz" -C "$JDK_DIR" --strip-components=1
-    rm -f "$BUILD_DIR/jdk17.tar.gz"
+    if [ "$HOST_OS" = "windows" ]; then
+        command -v unzip >/dev/null 2>&1 || die "缺少 unzip，无法解压 JDK 17"
+        local tmp="$BUILD_DIR/jdk-unzip"
+        rm -rf "$tmp"
+        mkdir -p "$tmp"
+        unzip -q "$archive" -d "$tmp"
+        mv "$tmp/"*/* "$JDK_DIR" 2>/dev/null || true
+        rm -rf "$tmp"
+    else
+        command -v tar >/dev/null 2>&1 || die "缺少 tar，无法解压 JDK 17"
+        tar -xzf "$archive" -C "$JDK_DIR" --strip-components=1
+    fi
+    rm -f "$archive"
     [ -x "$JDK_DIR/bin/java" ] || die "JDK 17 解压失败"
 }
 
@@ -139,19 +216,24 @@ fi
 
 # ---------- Android SDK ----------
 sdk_ready() {
-    [ -n "${1:-}" ] && [ -d "$1/platforms/android-34" ] \
-        && [ -d "$1/build-tools/34.0.0" ] && [ -x "$1/platform-tools/adb" ]
+    local s="$1"
+    [ -n "$s" ] && [ -d "$s/platforms/android-34" ] \
+        && [ -d "$s/build-tools/34.0.0" ] \
+        && { [ -x "$s/platform-tools/adb" ] || [ -f "$s/platform-tools/adb.exe" ]; }
 }
 
 local_prop_sdk=""
 if [ -f "$ROOT/local.properties" ]; then
     local_prop_sdk="$(sed -n 's/^sdk\.dir=//p' "$ROOT/local.properties" | tail -1)"
+    [ -n "$local_prop_sdk" ] && local_prop_sdk="$(to_shell_path "$local_prop_sdk")"
 fi
 
 for candidate in \
     "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "$local_prop_sdk" \
     "$HOME/Android/Sdk" /opt/android-sdk /usr/local/android-sdk /root/Android/Sdk \
     "$BUILD_DIR/android-sdk"; do
+    [ -n "$candidate" ] || continue
+    candidate="$(to_shell_path "$candidate")"
     if sdk_ready "$candidate"; then
         SDK_DIR="$candidate"
         break
@@ -176,10 +258,13 @@ install_sdk() {
     fi
     rm -rf "$sdk/cmdline-tools.tmp" "$BUILD_DIR/cmdline-tools.zip"
     local sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-    [ -x "$sdkmanager" ] || chmod +x "$sdkmanager"
+    if [ "$HOST_OS" = "windows" ] && [ -f "$sdkmanager.bat" ]; then
+        sdkmanager="$sdkmanager.bat"
+    fi
+    [ -x "$sdkmanager" ] || [ -f "$sdkmanager" ] || die "sdkmanager 不存在：$sdkmanager"
     info "接受 Android SDK 许可并安装 platform 34 / build-tools 34.0.0…"
-    yes | "$sdkmanager" --sdk_root="$sdk" --licenses >/dev/null 2>&1 || true
-    "$sdkmanager" --sdk_root="$sdk" \
+    yes | "$sdkmanager" --sdk_root="$(to_native_path "$sdk")" --licenses >/dev/null 2>&1 || true
+    "$sdkmanager" --sdk_root="$(to_native_path "$sdk")" \
         "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 }
 
@@ -192,12 +277,14 @@ if [ -z "$SDK_DIR" ]; then
         die "未找到完整的 Android SDK（需要 platform 34 + build-tools 34.0.0），请设置 ANDROID_HOME"
     fi
     # 已有 SDK 目录但缺组件时复用该目录，否则安装到缓存目录
+    sdk_root_shell="$(to_shell_path "${ANDROID_SDK_ROOT:-}")"
+    sdk_home_shell="$(to_shell_path "${ANDROID_HOME:-}")"
     if [ -n "$local_prop_sdk" ] && [ -d "$local_prop_sdk" ]; then
         SDK_DIR="$local_prop_sdk"
-    elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "$ANDROID_SDK_ROOT" ]; then
-        SDK_DIR="$ANDROID_SDK_ROOT"
-    elif [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ]; then
-        SDK_DIR="$ANDROID_HOME"
+    elif [ -n "$sdk_root_shell" ] && [ -d "$sdk_root_shell" ]; then
+        SDK_DIR="$sdk_root_shell"
+    elif [ -n "$sdk_home_shell" ] && [ -d "$sdk_home_shell" ]; then
+        SDK_DIR="$sdk_home_shell"
     else
         SDK_DIR="$BUILD_DIR/android-sdk"
     fi
@@ -206,13 +293,14 @@ if [ -z "$SDK_DIR" ]; then
     sdk_ready "$SDK_DIR" || die "Android SDK 安装失败：$SDK_DIR"
 fi
 
+SDK_DIR_NATIVE="$(to_native_path "$SDK_DIR")"
 info "使用 Android SDK：$SDK_DIR"
-export ANDROID_HOME="$SDK_DIR"
-export ANDROID_SDK_ROOT="$SDK_DIR"
+export ANDROID_HOME="$SDK_DIR_NATIVE"
+export ANDROID_SDK_ROOT="$SDK_DIR_NATIVE"
 export PATH="$SDK_DIR/platform-tools:$SDK_DIR/cmdline-tools/latest/bin:$PATH"
 
 # Gradle 通过 local.properties 找 SDK；路径不写入版本库
-printf 'sdk.dir=%s\n' "$SDK_DIR" > "$ROOT/local.properties"
+printf 'sdk.dir=%s\n' "$SDK_DIR_NATIVE" > "$ROOT/local.properties"
 
 # ---------- Gradle ----------
 GRADLE_VERSION="$(sed -n 's/.*gradle-\([0-9][0-9.]*\)-bin\.zip.*/\1/p' \
@@ -298,6 +386,7 @@ fi
 [ -f "$APK" ] || die "构建结束但找不到 APK：$APK"
 
 AAPT2="$SDK_DIR/build-tools/34.0.0/aapt2"
+[ -f "$AAPT2.exe" ] && AAPT2="$AAPT2.exe"
 VERSION=""
 if [ -x "$AAPT2" ]; then
     VERSION="$("$AAPT2" dump badging "$APK" 2>/dev/null \
