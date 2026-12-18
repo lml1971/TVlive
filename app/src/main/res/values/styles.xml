@@ -12,30 +12,12 @@
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 
-    <style name="TextTitle">
-        <item name="android:textColor">@color/text</item>
-        <item name="android:textSize">27sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.02</item>
-    </style>
-
-    <style name="TextDim">
-        <item name="android:textColor">@color/text_dim</item>
-        <item name="android:textSize">13sp</item>
-    </style>
-
     <!-- 分区小标题 -->
     <style name="TextSection">
         <item name="android:textColor">@color/accent2</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:letterSpacing">0.14</item>
-    </style>
-
-    <!-- 说明性小字 -->
-    <style name="TextHint">
-        <item name="android:textColor">@color/text_faint</item>
-        <item name="android:textSize">12sp</item>
     </style>
 
     <style name="Btn" parent="Widget.AppCompat.Button.Borderless">
@@ -57,15 +39,4 @@
         <item name="android:textStyle">bold</item>
     </style>
 
-    <style name="Chip" parent="Widget.AppCompat.Button.Borderless">
-        <item name="android:background">@drawable/bg_chip</item>
-        <item name="android:textColor">@color/chip_text</item>
-        <item name="android:textSize">14sp</item>
-        <item name="android:minHeight">40dp</item>
-        <item name="android:minWidth">68dp</item>
-        <item name="android:paddingLeft">18dp</item>
-        <item name="android:paddingRight">18dp</item>
-        <item name="android:focusable">true</item>
-        <item name="android:clickable">true</item>
-    </style>
 </resources>

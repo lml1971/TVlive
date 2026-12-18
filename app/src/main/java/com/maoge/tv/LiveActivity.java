@@ -281,17 +281,11 @@ public class LiveActivity extends BaseActivity {
         handler.post(tick);
     }
 
-    /** 本次进程内用户手动选择过的直播源；进程重启后清空，回到内置源。 */
-    private static String sessionMode = null;
-    private static int sessionIndex = -1;
-
     /** 每次进入直播（含从点播返回）都回到远程内置源；其它源只在本次手动选择后使用。 */
     private void restoreInitialSource() {
         currentMode = Prefs.LIVE_MODE_BUILTIN;
         currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
                 LiveRepository.defaultLiveIndex(this));
-        sessionMode = currentMode;
-        sessionIndex = currentSourceIndex;
     }
 
     private void loadSource(boolean keep) {
@@ -305,10 +299,6 @@ public class LiveActivity extends BaseActivity {
         }
         currentMode = mode;
         currentSourceIndex = source;
-        sessionMode = mode;
-        sessionIndex = source;
-        Prefs.setLiveMode(this, mode);
-        Prefs.setLiveSourceIndex(this, mode, source);
         final int seq = ++loadSeq;
         if (!keep) {
             loadingBox.setVisibility(View.VISIBLE);
@@ -323,12 +313,11 @@ public class LiveActivity extends BaseActivity {
             if (result == null || result.isEmpty()) {
                 triedModes.add(mode + ":" + source);
                 if (loadNextSource(keep)) return;
-            }
-            loadingBox.setVisibility(View.GONE);
-            if (result == null || result.isEmpty()) {
+                loadingBox.setVisibility(View.GONE);
                 showError("直播源加载失败\n" + (error == null ? "" : error));
                 return;
             }
+            loadingBox.setVisibility(View.GONE);
             groups.clear();
             groups.addAll(result);
             loaded = true;

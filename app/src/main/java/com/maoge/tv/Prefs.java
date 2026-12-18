@@ -20,9 +20,8 @@ public final class Prefs {
     /** 内置直播脚本由远程配置下发。 */
     public static final String DEFAULT_LIVE_SCRIPT = "";
 
-    // 直播源模式：内置 / 点播配置里的 lives / JS-PY 脚本
+    // 直播源模式：内置（含点播接口内置的直播频道）/ JS-PY 脚本
     public static final String LIVE_MODE_BUILTIN = "builtin";
-    public static final String LIVE_MODE_CONFIG = "config";
     public static final String LIVE_MODE_SCRIPT = "script";
 
     public static final String PLAYER_AUTO = "auto";
@@ -350,39 +349,6 @@ public final class Prefs {
         sp(c).edit().putString("live_script", v == null ? "" : v.trim()).apply();
     }
 
-    public static String liveMode(Context c) {
-        String v = sp(c).getString("live_mode", LIVE_MODE_SCRIPT);
-        if (LIVE_MODE_CONFIG.equals(v) || LIVE_MODE_SCRIPT.equals(v) || LIVE_MODE_BUILTIN.equals(v)) {
-            return v;
-        }
-        return LIVE_MODE_SCRIPT;
-    }
-
-    public static void setLiveMode(Context c, String v) {
-        sp(c).edit().putString("live_mode", v == null ? LIVE_MODE_SCRIPT : v).apply();
-    }
-
-    /** 每种直播分类各自记住选中的接口序号。 */
-    public static int liveSourceIndex(Context c, String mode) {
-        return Math.max(0, sp(c).getInt("live_source_" + mode, 0));
-    }
-
-    public static void setLiveSourceIndex(Context c, String mode, int index) {
-        sp(c).edit().putInt("live_source_" + mode, Math.max(0, index)).apply();
-    }
-
-    /** 只有用户添加的接口才允许跨启动记忆，软件默认接口始终回到脚本源。 */
-    public static boolean isCustomLiveSource(Context c, String mode, String url) {
-        if (url == null || url.trim().isEmpty()) return false;
-        String value = url.trim();
-        if (LIVE_MODE_SCRIPT.equals(mode)) return !BuiltinConfig.liveScriptUrls().contains(value);
-        if (LIVE_MODE_BUILTIN.equals(mode)) return !BuiltinConfig.liveUrls().contains(value);
-        if (LIVE_MODE_CONFIG.equals(mode)) {
-            return value.equals(customVodUrl(c)) || extraVods(c).contains(value);
-        }
-        return false;
-    }
-
     /** 接口自定义名称：URL → 名称；内置接口的名称由远程配置下发，优先于用户名称。 */
     private static final String KEY_SOURCE_NAMES = "source_names";
 
@@ -422,12 +388,6 @@ public final class Prefs {
         } catch (JSONException e) {
             return new JSONObject();
         }
-    }
-
-    public static String liveModeLabel(String mode) {
-        if (LIVE_MODE_CONFIG.equals(mode)) return "配置直播";
-        if (LIVE_MODE_SCRIPT.equals(mode)) return "脚本直播";
-        return "内置直播";
     }
 
     // ---- 当日失效源记忆，避免每次开机都先撞一遍 ----

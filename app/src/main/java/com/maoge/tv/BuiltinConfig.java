@@ -86,10 +86,16 @@ final class BuiltinConfig {
      * 之后开机直接读缓存，不再等待网络。
      */
     static String webviewTvChannels(Context app) throws IOException {
+        // 进程内只读一次盘：快照固定不变，重复进入直播直接用内存副本
+        String mem = channelsMemory;
+        if (mem != null) return mem;
         File f = new File(app.getFilesDir(), CHANNELS_CACHE);
         String cached = readText(f);
         // 缓存必须是完整 JSON 数组，写盘中断的半截内容一律丢弃重下
-        if (cached != null && isJsonArray(cached)) return cached;
+        if (cached != null && isJsonArray(cached)) {
+            channelsMemory = cached;
+            return cached;
+        }
         // gh-proxy 排在队首，其余镜像与直连同时竞速，取最先返回的有效内容
         String text = GhMirrors.fetchRawText(app, WEBVIEW_TV_FULL,
                 GhMirrors.ghProxy(WEBVIEW_TV_FULL));
@@ -97,8 +103,12 @@ final class BuiltinConfig {
             throw new IOException("WebViewTV频道下载失败");
         }
         writeText(f, text);
+        channelsMemory = text;
         return text;
     }
+
+    /** 进程内的快照文本，避免每次进入直播都读文件。 */
+    private static volatile String channelsMemory;
 
     private static boolean isJsonArray(String text) {
         try {

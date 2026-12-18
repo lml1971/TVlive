@@ -23,14 +23,6 @@ public final class LiveRepository {
     private LiveRepository() {
     }
 
-    public static void load(Context context, Callback cb) {
-        load(context, Prefs.liveMode(context), cb);
-    }
-
-    public static void load(Context context, String mode, Callback cb) {
-        load(context, mode, Prefs.liveSourceIndex(context, mode), cb);
-    }
-
     /** 接口数量：每个设置项都是一个独立节目源。 */
     public static int sourceCount(Context context, String mode) {
         return sourceUrls(context.getApplicationContext(), mode).size();
@@ -42,21 +34,12 @@ public final class LiveRepository {
         return Math.min(Math.max(0, index), count - 1);
     }
 
-    public static boolean isCustomSource(Context context, String mode, int index) {
-        return Prefs.isCustomLiveSource(context, mode, urlAt(context, mode, index));
-    }
-
     public static String sourceLabel(String mode, int index) {
         return defaultLabel(mode, index);
     }
 
-    /** 优先展示用户给接口起的名称；未命名则回退到 脚本1/内置1/配置1… */
+    /** 优先展示用户给接口起的名称；未命名则回退到 脚本1/内置1… */
     public static String sourceLabel(Context context, String mode, int index) {
-        // 点播配置里的直播源统一叫“点播配置源”，多份时带序号
-        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) {
-            int count = sourceCount(context, mode);
-            return count > 1 ? "点播配置源 " + (index + 1) : "点播配置源";
-        }
         String url = urlAt(context, mode, index);
         if (url != null && !url.isEmpty()) {
             String name = Prefs.sourceName(context, url);
@@ -74,7 +57,6 @@ public final class LiveRepository {
 
     private static String defaultLabel(String mode, int index) {
         if (Prefs.LIVE_MODE_SCRIPT.equals(mode)) return "脚本" + (index + 1);
-        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) return "配置" + (index + 1);
         return "内置" + (index + 1);
     }
 
@@ -96,8 +78,6 @@ public final class LiveRepository {
             try {
                 if (urls.isEmpty()) {
                     error = "没有可用的直播接口";
-                } else if (Prefs.LIVE_MODE_CONFIG.equals(m)) {
-                    error = loadConfig(app, urls.get(selected), all);
                 } else if (Prefs.LIVE_MODE_SCRIPT.equals(m)) {
                     error = loadOneScript(app, urls.get(selected), all);
                 } else {
@@ -158,18 +138,7 @@ public final class LiveRepository {
 
     private static List<String> sourceUrls(Context app, String mode) {
         if (Prefs.LIVE_MODE_SCRIPT.equals(mode)) return Prefs.liveScripts(app);
-        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) return configUrls(app);
         return Prefs.liveUrls(app);
-    }
-
-    private static List<String> configUrls(Context app) {
-        List<String> urls = new ArrayList<>();
-        String last = Prefs.lastVodLine(app);
-        if (last != null && !last.trim().isEmpty()) urls.add(last.trim());
-        for (String u : Prefs.vodUrls(app)) {
-            if (u != null && !u.trim().isEmpty() && !urls.contains(u.trim())) urls.add(u.trim());
-        }
-        return urls;
     }
 
     /** 内置直播分类中的一个接口；央视直播页会解析成频道墙，其它网页按“网页直播”处理。 */
@@ -258,17 +227,6 @@ public final class LiveRepository {
         c.addUrl(url);
         g.channels.add(c);
         return g;
-    }
-
-    /** 点播配置分类中的一个接口。 */
-    private static String loadConfig(Context app, String url, List<LiveGroup> all) {
-        try {
-            String text = Net.getSmartQuick(url);
-            merge(all, ConfigLives.parse(app, url, text));
-            return all.isEmpty() ? "点播配置里没有可用的直播源" : null;
-        } catch (Exception e) {
-            return "配置直播加载失败：" + rootMessage(e);
-        }
     }
 
     private static String loadOneScript(Context app, String script, List<LiveGroup> all) {

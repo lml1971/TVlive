@@ -180,14 +180,19 @@ public class SettingsActivity extends BaseActivity {
     }
 
     /** 当前实际可用的网页内核：X5 就绪优先展示，否则显示系统 WebView 版本。 */
-    private String webKernelLabel() {
+    /** X5 内核版本；0 表示尚未就绪。 */
+    private int x5Version() {
         try {
-            if (com.tencent.smtt.sdk.QbSdk.canLoadX5(this)) {
-                int v = com.tencent.smtt.sdk.QbSdk.getTbsVersion(this);
-                return v > 0 ? "X5 " + v : "X5";
-            }
-        } catch (Throwable ignored) {
+            return com.tencent.smtt.sdk.QbSdk.canLoadX5(this)
+                    ? Math.max(0, com.tencent.smtt.sdk.QbSdk.getTbsVersion(this)) : 0;
+        } catch (Throwable e) {
+            return 0;
         }
+    }
+
+    private String webKernelLabel() {
+        int v = x5Version();
+        if (v > 0) return "X5 " + v;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 PackageInfo pi = android.webkit.WebView.getCurrentWebViewPackage();
@@ -218,14 +223,8 @@ public class SettingsActivity extends BaseActivity {
 
     /** 主动准备 X5：全程显示进度，失败给出原因，避免点完只闪一下。 */
     private void prepareX5() {
-        boolean ready = false;
-        int version = 0;
-        try {
-            ready = com.tencent.smtt.sdk.QbSdk.canLoadX5(this);
-            version = com.tencent.smtt.sdk.QbSdk.getTbsVersion(this);
-        } catch (Throwable ignored) {
-        }
-        if (ready && version > 0) {
+        int version = x5Version();
+        if (version > 0) {
             refreshWebKernel();
             Util.toast(this, "X5 内核已就绪（版本 " + version + "），重新进入直播生效");
             return;
@@ -308,11 +307,7 @@ public class SettingsActivity extends BaseActivity {
         dismissX5Progress();
         refreshWebKernel();
         if (ok) {
-            int v = 0;
-            try {
-                v = com.tencent.smtt.sdk.QbSdk.getTbsVersion(this);
-            } catch (Throwable ignored) {
-            }
+            int v = x5Version();
             Util.toast(this, "X5 内核已就绪" + (v > 0 ? "（版本 " + v + "）" : "") + "，重新进入直播生效");
             return;
         }
