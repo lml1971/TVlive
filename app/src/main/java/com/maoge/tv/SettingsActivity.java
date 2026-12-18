@@ -226,19 +226,32 @@ public class SettingsActivity extends BaseActivity {
         }
     }
 
-    /** 打开系统 WebView 的应用详情页，由用户在系统界面里升级或启用。 */
+    /** 打开系统 WebView 的应用详情页；电视常阉割该页面，逐级退回系统设置首页。 */
     private void openWebViewSettings() {
-        try {
-            String pkg = "com.android.webview";
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        List<String> pkgs = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
                 PackageInfo pi = android.webkit.WebView.getCurrentWebViewPackage();
-                if (pi != null) pkg = pi.packageName;
+                if (pi != null) pkgs.add(pi.packageName);
+            } catch (Throwable ignored) {
             }
-            Intent intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + pkg));
-            startActivity(intent);
+        }
+        for (String pkg : new String[]{"com.android.webview", "com.google.android.webview",
+                "com.android.chrome"}) {
+            if (!pkgs.contains(pkg)) pkgs.add(pkg);
+        }
+        for (String pkg : pkgs) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + pkg)));
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));
         } catch (Throwable t) {
-            Util.toast(this, "无法打开系统设置：" + t.getMessage());
+            Util.toast(this, "此电视没有可打开的应用详情页，请在电视的应用管理里更新 WebView");
         }
     }
 

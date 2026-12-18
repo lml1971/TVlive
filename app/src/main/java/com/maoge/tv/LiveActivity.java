@@ -285,16 +285,11 @@ public class LiveActivity extends BaseActivity {
     private static String sessionMode = null;
     private static int sessionIndex = -1;
 
-    /** 软件重启后固定加载内置源；脚本源、配置源只保留本次运行内手动选择的结果。 */
+    /** 每次进入直播（含从点播返回）都回到远程内置源；其它源只在本次手动选择后使用。 */
     private void restoreInitialSource() {
-        if (sessionMode != null) {
-            currentMode = sessionMode;
-            currentSourceIndex = LiveRepository.clampSourceIndex(this, sessionMode, sessionIndex);
-            return;
-        }
         currentMode = Prefs.LIVE_MODE_BUILTIN;
         currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
-                Prefs.liveSourceIndex(this, currentMode));
+                LiveRepository.defaultLiveIndex(this));
         sessionMode = currentMode;
         sessionIndex = currentSourceIndex;
     }
@@ -1298,8 +1293,13 @@ public class LiveActivity extends BaseActivity {
 
     private void showModeDialog() {
         if (overlayVisible) hideOverlay();
-        final String[] order = {
-                Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
+        final List<String> order = new ArrayList<>();
+        order.add(Prefs.LIVE_MODE_BUILTIN);
+        // 点播配置里带直播源时才列出，名称显示为“点播配置源”
+        if (LiveRepository.sourceCount(this, Prefs.LIVE_MODE_CONFIG) > 0) {
+            order.add(Prefs.LIVE_MODE_CONFIG);
+        }
+        order.add(Prefs.LIVE_MODE_SCRIPT);
         final List<String> modes = new ArrayList<>();
         final List<Integer> indices = new ArrayList<>();
         final List<String> labels = new ArrayList<>();

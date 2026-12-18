@@ -64,6 +64,11 @@ final class BuiltinConfig {
         return WEBVIEW_TV_FULL;
     }
 
+    /** 远程下发的第一个直播源（茂哥直播）；作为每次进入直播的默认源。 */
+    static String remoteLive() {
+        return first(lives);
+    }
+
     /** 内置直播源顺序：WebViewTV频道、茂哥直播，其后才是用户添加的接口。 */
     static List<String> liveUrls() {
         List<String> out = new ArrayList<>();

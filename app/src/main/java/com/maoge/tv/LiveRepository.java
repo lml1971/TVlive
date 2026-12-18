@@ -48,12 +48,24 @@ public final class LiveRepository {
 
     /** 优先展示用户给接口起的名称；未命名则回退到 脚本1/内置1/配置1… */
     public static String sourceLabel(Context context, String mode, int index) {
+        // 点播配置里的直播源统一叫“点播配置源”，多份时带序号
+        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) {
+            int count = sourceCount(context, mode);
+            return count > 1 ? "点播配置源 " + (index + 1) : "点播配置源";
+        }
         String url = urlAt(context, mode, index);
         if (url != null && !url.isEmpty()) {
             String name = Prefs.sourceName(context, url);
             if (name != null && !name.isEmpty()) return name;
         }
         return defaultLabel(mode, index);
+    }
+
+    /** 每次进入直播的默认源：远程内置（茂哥直播）；没有则退回第一个内置源。 */
+    public static int defaultLiveIndex(Context context) {
+        Context app = context.getApplicationContext();
+        int i = Prefs.liveUrls(app).indexOf(BuiltinConfig.remoteLive());
+        return i < 0 ? 0 : i;
     }
 
     private static String defaultLabel(String mode, int index) {
