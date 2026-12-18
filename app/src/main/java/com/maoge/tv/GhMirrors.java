@@ -244,18 +244,29 @@ public final class GhMirrors {
      * 缓存的最快前缀优先，其余前缀依次，最后直连兜底，并发竞速取第一个有效内容。
      */
     public static String fetchRawText(Context ctx, String rawUrl) {
+        return fetchRawText(ctx, rawUrl, null);
+    }
+
+    /** gh-proxy.com 前缀代理地址，用于固定快照的首选加速线路。 */
+    static String ghProxy(String rawUrl) {
+        return LINES[1].proxy(rawUrl);
+    }
+
+    /** 指定首选加速地址时，把它排在竞速队首，其余线路仍然兜底。 */
+    public static String fetchRawText(Context ctx, String rawUrl, String preferred) {
         List<String> candidates = new ArrayList<>();
+        if (preferred != null && !preferred.isEmpty()) candidates.add(preferred);
         int best = Prefs.bestMirrorPrefix(ctx);
         if (best >= 0 && best < LINES.length && LINES[best].isPrefix()) {
             String u = LINES[best].proxy(rawUrl);
-            if (u != null) candidates.add(u);
+            if (u != null && !candidates.contains(u)) candidates.add(u);
         }
         for (int i = 0; i < LINES.length; i++) {
             if (!LINES[i].isPrefix() || i == best) continue;
             String u = LINES[i].proxy(rawUrl);
-            if (u != null) candidates.add(u);
+            if (u != null && !candidates.contains(u)) candidates.add(u);
         }
-        candidates.add(rawUrl);
+        if (!candidates.contains(rawUrl)) candidates.add(rawUrl);
         return raceText(candidates);
     }
 

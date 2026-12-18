@@ -85,8 +85,9 @@ final class BuiltinConfig {
         String cached = readText(f);
         // 缓存必须是完整 JSON 数组，写盘中断的半截内容一律丢弃重下
         if (cached != null && isJsonArray(cached)) return cached;
-        // 与检查更新一致：多镜像并发竞速，取最先返回的有效内容
-        String text = GhMirrors.fetchRawText(app, WEBVIEW_TV_FULL);
+        // gh-proxy 排在队首，其余镜像与直连同时竞速，取最先返回的有效内容
+        String text = GhMirrors.fetchRawText(app, WEBVIEW_TV_FULL,
+                GhMirrors.ghProxy(WEBVIEW_TV_FULL));
         if (text == null || !isJsonArray(text)) {
             throw new IOException("WebViewTV频道下载失败");
         }

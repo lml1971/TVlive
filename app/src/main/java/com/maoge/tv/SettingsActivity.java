@@ -35,7 +35,7 @@ public class SettingsActivity extends BaseActivity {
 
     /** 设置页第一个二维码指向的软件仓库地址。 */
     private static final String REPO_QR_URL =
-            "https://wj.lmlcyp.ccwu.cc/raw/%E8%BD%AF%E4%BB%B6%E4%BB%93%E5%BA%93/maogetv_v2";
+            "https://wj.lmlcyp.ccwu.cc/raw/%E8%BD%AF%E4%BB%B6%E4%BB%93%E5%BA%93/maogetv_v2.apk";
 
     private EditText etLive;
     private EditText etVod;
