@@ -1,6 +1,7 @@
 package com.maoge.tv;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -31,6 +32,10 @@ public class SettingsActivity extends BaseActivity {
     // 两类接口：具体是普通源还是脚本，由软件按地址判断
     private static final String SOURCE_LIVE = "live";
     private static final String SOURCE_VOD = "vod";
+
+    /** 设置页第一个二维码指向的软件仓库地址。 */
+    private static final String REPO_QR_URL =
+            "https://wj.lmlcyp.ccwu.cc/raw/%E8%BD%AF%E4%BB%B6%E4%BB%93%E5%BA%93/maogetv_v2";
 
     private EditText etLive;
     private EditText etVod;
@@ -303,9 +308,16 @@ public class SettingsActivity extends BaseActivity {
         });
     }
 
-    /** 三个二维码都用 drawable 里的图片，尺寸统一，避免运行时生成大小不一致。 */
+    /** 第一个二维码按仓库链接实时生成，链接变化只改 REPO_QR_URL 即可。 */
     private void showQr(ImageView iv) {
-        loadQr(iv, "github_qr");
+        if (iv == null) return;
+        Bitmap bmp = PhoneInput.qr(REPO_QR_URL, 640);
+        if (bmp != null) {
+            iv.setImageBitmap(bmp);
+        } else {
+            iv.setBackgroundColor(Color.WHITE);
+            iv.setImageDrawable(null);
+        }
     }
 
     /** 二维码图放在 res/drawable/<name>.jpg；缺失时占位，避免编译/运行崩溃。 */

@@ -126,7 +126,8 @@ public final class PhoneInput {
         dialog.show();
     }
 
-    private static Bitmap qr(String content, int size) {
+    /** 生成二维码位图；设置页的仓库码也用它，保证扫码尺寸一致。 */
+    static Bitmap qr(String content, int size) {
         try {
             BitMatrix m = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size);
             int[] pixels = new int[size * size];

@@ -116,8 +116,10 @@ public final class LiveRepository {
 
     /** 内置直播分类中的一个接口；央视直播页会解析成频道墙，其它网页按“网页直播”处理。 */
     private static String loadBuiltin(Context app, String url, List<LiveGroup> all) {
+        final boolean snapshot = BuiltinConfig.isWebViewTvFull(url);
         try {
-            String text = Net.getSmart(url);
+            // 快照源优先读本地缓存，避免开机时等待境外网络
+            String text = snapshot ? BuiltinConfig.webviewTvChannels(app) : Net.getSmart(url);
             if (CctvLive.isLivePage(url)) {
                 List<LiveGroup> groups = CctvLive.parse(text);
                 if (!groups.isEmpty()) {
@@ -130,7 +132,7 @@ public final class LiveRepository {
                 return null;
             }
             List<LiveGroup> parsed = LiveParser.parse(text, url);
-            if (BuiltinConfig.isWebViewTvFull(url)) {
+            if (snapshot) {
                 // 内置频道只保留央视、国家、卫视三个分组。
                 List<LiveGroup> selected = new ArrayList<>();
                 for (int i = 0; i < parsed.size() && i < 3; i++) {
@@ -152,6 +154,8 @@ public final class LiveRepository {
             merge(all, parsed);
             return null;
         } catch (Exception e) {
+            // 快照源不能退化成“网页直播”，否则会把 JSON 地址当成播放页打开
+            if (snapshot) return rootMessage(e);
             // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就交给 WebView 打开
             if (WebPage.looksLikeUrl(url)) {
                 all.add(webGroup(app, url));

@@ -4,6 +4,12 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,6 +32,8 @@ final class BuiltinConfig {
     private static final String RAW = Obf.d(
             "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVkM4LjgiSlweRk5a");
     private static final String SP = "builtin_cfg";
+    /** WebViewTV频道快照的本地缓存文件；换快照版本时改这个文件名即可。 */
+    private static final String CHANNELS_CACHE = "wvt_channels_v1.json";
     // WebViewTV 公开频道快照，固定版本以避免上游变动；地址不以明文写入包内。
     private static final String WEBVIEW_TV_FULL = Obf.d(
             "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiU/PGcaCwUCAR5iSjQuUS9IKDAAIG9bRlcZHWYHWnwDShd8djJuElMECwceawNXfgEaRSsiZzMXBAMHAhhiU1AqVlZCJSY6OEZeQx0FAGNKACNaF0ASKjU/TV5RXFIAORYMJQ==");
@@ -66,6 +74,62 @@ final class BuiltinConfig {
 
     static boolean isWebViewTvFull(String url) {
         return WEBVIEW_TV_FULL.equals(url == null ? "" : url.trim());
+    }
+
+    /**
+     * WebViewTV频道快照：固定版本内容不会变，首次拉取后写入本地缓存，
+     * 之后开机直接读缓存，不再等待网络。
+     */
+    static String webviewTvChannels(Context app) throws IOException {
+        File f = new File(app.getFilesDir(), CHANNELS_CACHE);
+        String cached = readText(f);
+        // 缓存必须是完整 JSON 数组，写盘中断的半截内容一律丢弃重下
+        if (cached != null && isJsonArray(cached)) return cached;
+        // 与检查更新一致：多镜像并发竞速，取最先返回的有效内容
+        String text = GhMirrors.fetchRawText(app, WEBVIEW_TV_FULL);
+        if (text == null || !isJsonArray(text)) {
+            throw new IOException("WebViewTV频道下载失败");
+        }
+        writeText(f, text);
+        return text;
+    }
+
+    private static boolean isJsonArray(String text) {
+        try {
+            new org.json.JSONArray(text.trim());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String readText(File f) {
+        if (!f.exists()) return null;
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] data = new byte[(int) f.length()];
+            int off = 0;
+            while (off < data.length) {
+                int n = in.read(data, off, data.length - off);
+                if (n < 0) break;
+                off += n;
+            }
+            return new String(data, 0, off, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            Log.w(TAG, "read channels cache failed: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static void writeText(File f, String text) {
+        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            Log.w(TAG, "write channels cache failed: " + e.getMessage());
+            tmp.delete();
+            return;
+        }
+        if (!tmp.renameTo(f)) tmp.delete();
     }
 
     /** 兼容旧调用：返回第一个内置点播接口地址，没有则空串。 */
