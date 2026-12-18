@@ -150,6 +150,8 @@ public final class LiveRepository {
                         }
                     }
                 }
+                // 混合频道按用户设置决定默认线路：电视上优先直链可走硬解。
+                orderWebLines(app, parsed);
             }
             merge(all, parsed);
             return null;
@@ -162,6 +164,27 @@ public final class LiveRepository {
                 return null;
             }
             return e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
+    }
+
+    /** 网页与直链并存的频道，按用户偏好重排线路；纯网页或纯直链频道保持不变。 */
+    private static void orderWebLines(Context app, List<LiveGroup> groups) {
+        boolean preferDirect = Prefs.webPreferDirect(app);
+        for (LiveGroup group : groups) {
+            for (Channel channel : group.channels) {
+                if (!channel.web || channel.urls.size() < 2) continue;
+                List<String> media = new ArrayList<>();
+                List<String> web = new ArrayList<>();
+                for (String url : channel.urls) {
+                    if (WebPage.isMediaUrl(url)) media.add(url);
+                    else web.add(url);
+                }
+                if (media.isEmpty() || web.isEmpty()) continue;
+                List<String> ordered = preferDirect ? media : web;
+                ordered.addAll(preferDirect ? web : media);
+                channel.urls.clear();
+                channel.urls.addAll(ordered);
+            }
         }
     }
 

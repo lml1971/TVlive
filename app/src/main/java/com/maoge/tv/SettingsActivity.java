@@ -1,10 +1,12 @@
 package com.maoge.tv;
 
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -47,6 +49,8 @@ public class SettingsActivity extends BaseActivity {
     private View backgroundPreview;
     private TextView tvBackgroundAlpha;
     private TextView tvPlayerEngine;
+    private TextView tvWebLine;
+    private TextView tvWebKernel;
     private final List<TextView> chipViews = new ArrayList<>();
     private final List<TextView> backgroundStyleViews = new ArrayList<>();
     private boolean speedTesting = false;
@@ -64,6 +68,7 @@ public class SettingsActivity extends BaseActivity {
         bindUpdatePanel();
         bindBackgroundPanel();
         bindPlayerPanel();
+        bindWebPanel();
 
         Button save = findViewById(R.id.btnSave);
         Button def = findViewById(R.id.btnDefault);
@@ -131,6 +136,110 @@ public class SettingsActivity extends BaseActivity {
 
     private void refreshPlayerEngine() {
         if (tvPlayerEngine != null) tvPlayerEngine.setText(Prefs.playerEngineLabel(this));
+    }
+
+    /** 网页频道线路优先级与网页内核状态。 */
+    private void bindWebPanel() {
+        tvWebLine = findViewById(R.id.tvWebLine);
+        tvWebKernel = findViewById(R.id.tvWebKernel);
+        refreshWebLine();
+        tvWebLine.setOnClickListener(v -> {
+            boolean next = !Prefs.webPreferDirect(this);
+            Prefs.setWebPreferDirect(this, next);
+            refreshWebLine();
+            Util.toast(this, next
+                    ? "网页频道已改为优先直链，重新进入直播生效"
+                    : "网页频道已改为优先网页，重新进入直播生效");
+        });
+        refreshWebKernel();
+        tvWebKernel.setOnClickListener(v -> showWebKernelDialog());
+        // X5 在后台异步准备，稍后再刷新一次状态
+        tvWebKernel.postDelayed(this::refreshWebKernel, 4000);
+    }
+
+    private void refreshWebLine() {
+        if (tvWebLine != null) {
+            tvWebLine.setText(Prefs.webPreferDirect(this) ? "优先直链" : "优先网页");
+        }
+    }
+
+    /** 当前实际可用的网页内核：X5 就绪优先展示，否则显示系统 WebView 版本。 */
+    private String webKernelLabel() {
+        try {
+            if (com.tencent.smtt.sdk.QbSdk.canLoadX5(this)) {
+                int v = com.tencent.smtt.sdk.QbSdk.getTbsVersion(this);
+                return v > 0 ? "X5 " + v : "X5";
+            }
+        } catch (Throwable ignored) {
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                PackageInfo pi = android.webkit.WebView.getCurrentWebViewPackage();
+                if (pi != null && pi.versionName != null) return "系统 " + pi.versionName;
+            } catch (Throwable ignored) {
+            }
+        }
+        return "系统 WebView";
+    }
+
+    private void refreshWebKernel() {
+        if (tvWebKernel != null) tvWebKernel.setText(webKernelLabel());
+    }
+
+    private void showWebKernelDialog() {
+        String[] items = {"准备 / 更新 X5 内核", "打开系统 WebView 设置", "为什么不能自动升级"};
+        new AlertDialog.Builder(this)
+                .setTitle("网页内核：" + webKernelLabel())
+                .setItems(items, (d, which) -> {
+                    if (which == 0) prepareX5();
+                    else if (which == 1) openWebViewSettings();
+                    else Util.toast(this, "系统 WebView / Chrome 属于系统应用，安装包必须由你在系统弹窗里确认；"
+                            + "应用只能检测版本并带你到设置页，无法静默安装。");
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    /** 主动触发 X5 内核准备（允许蜂窝网络），就绪后刷新状态。 */
+    private void prepareX5() {
+        try {
+            com.tencent.smtt.sdk.QbSdk.setDownloadWithoutWifi(true);
+            com.tencent.smtt.sdk.QbSdk.initX5Environment(getApplicationContext(),
+                    new com.tencent.smtt.sdk.QbSdk.PreInitCallback() {
+                        @Override
+                        public void onCoreInitFinished() {
+                        }
+
+                        @Override
+                        public void onViewInitFinished(boolean isX5) {
+                            runOnUiThread(() -> {
+                                refreshWebKernel();
+                                Util.toast(SettingsActivity.this, isX5
+                                        ? "X5 内核已就绪，重新进入直播生效"
+                                        : "X5 未就绪，网页播放仍使用系统 WebView");
+                            });
+                        }
+                    });
+            Util.toast(this, "正在准备 X5 内核，请保持联网");
+        } catch (Throwable t) {
+            Util.toast(this, "X5 环境不可用：" + t.getMessage());
+        }
+    }
+
+    /** 打开系统 WebView 的应用详情页，由用户在系统界面里升级或启用。 */
+    private void openWebViewSettings() {
+        try {
+            String pkg = "com.android.webview";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PackageInfo pi = android.webkit.WebView.getCurrentWebViewPackage();
+                if (pi != null) pkg = pi.packageName;
+            }
+            Intent intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + pkg));
+            startActivity(intent);
+        } catch (Throwable t) {
+            Util.toast(this, "无法打开系统设置：" + t.getMessage());
+        }
     }
 
     private void bindBackgroundPanel() {

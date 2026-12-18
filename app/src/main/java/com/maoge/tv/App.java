@@ -2,6 +2,8 @@ package com.maoge.tv;
 
 import android.app.Application;
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import com.chaquo.python.Python;
@@ -16,6 +18,10 @@ public class App extends Application {
 
     private static final String TAG = "App";
     private static Context appContext;
+    /** 电视首次联网时内核常下载失败，未就绪就自动重试，最多 3 次。 */
+    private static final int X5_MAX_RETRY = 3;
+    private final Handler x5Handler = new Handler(Looper.getMainLooper());
+    private int x5Retries = 0;
 
     @Override
     public void onCreate() {
@@ -55,12 +61,39 @@ public class App extends Application {
                 @Override
                 public void onViewInitFinished(boolean isX5) {
                     Log.i(TAG, "X5 view init finished, isX5=" + isX5);
+                    if (!isX5) retryX5();
                 }
             });
         } catch (Throwable t) {
             // 网页组件创建时会再次尝试 X5，并回退系统 WebView。
             Log.w(TAG, "X5 environment unavailable: " + t);
+            retryX5();
         }
+    }
+
+    /** 内核未就绪时自动再装，间隔逐次拉长，避免电视端一次失败就永远用软解。 */
+    private void retryX5() {
+        if (x5Retries >= X5_MAX_RETRY) return;
+        x5Retries++;
+        x5Handler.postDelayed(() -> {
+            try {
+                if (QbSdk.canLoadX5(this)) return;
+                QbSdk.setDownloadWithoutWifi(true);
+                QbSdk.initX5Environment(this, new QbSdk.PreInitCallback() {
+                    @Override
+                    public void onCoreInitFinished() {
+                    }
+
+                    @Override
+                    public void onViewInitFinished(boolean isX5) {
+                        Log.i(TAG, "X5 retry " + x5Retries + " finished, isX5=" + isX5);
+                        if (!isX5) retryX5();
+                    }
+                });
+            } catch (Throwable t) {
+                Log.w(TAG, "X5 retry failed: " + t);
+            }
+        }, 30_000L * x5Retries);
     }
 
     public static Context ctx() {
