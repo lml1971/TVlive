@@ -14,6 +14,10 @@ public final class LiveRepository {
 
     public interface Callback {
         void onResult(List<LiveGroup> groups, String error);
+
+        /** 点播接口里内置的直播频道；可能晚于 onResult 到达，失败时不会调用。 */
+        default void onExtra(List<LiveGroup> groups) {
+        }
     }
 
     private LiveRepository() {
@@ -106,9 +110,51 @@ public final class LiveRepository {
                 cb.onResult(all, error == null ? "直播源为空" : error);
             } else {
                 cb.onResult(all, null);
+                // 内置源先出画面；点播接口内置的直播频道在后台补齐后再追加
+                if (Prefs.LIVE_MODE_BUILTIN.equals(m)) {
+                    List<LiveGroup> extra = configLiveGroups(app);
+                    if (!extra.isEmpty()) cb.onExtra(extra);
+                }
             }
         }, "live-loader").start();
     }
+
+    /** 点播接口里内置的直播频道，统一并成一组“点播配置源”。 */
+    private static List<LiveGroup> configLiveGroups(Context app) {
+        List<String> urls = Prefs.vodUrls(app);
+        if (urls.isEmpty()) return new ArrayList<>();
+        String key = urls.toString();
+        if (key.equals(configLiveKey) && configLiveCache != null) return configLiveCache;
+        LiveGroup group = new LiveGroup("点播配置源");
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String url : urls) {
+            if (url == null || url.trim().isEmpty()) continue;
+            try {
+                String text = Net.getSmartQuick(url.trim());
+                List<LiveGroup> parsed = ConfigLives.parse(app, url.trim(), text);
+                for (LiveGroup g : parsed) {
+                    if (g == null || VodFilter.isAdult(g.name)) continue;
+                    for (Channel c : g.channels) {
+                        if (!seen.add(c.key())) continue;
+                        Channel copy = new Channel(c.name, group.name);
+                        copy.urls.addAll(c.urls);
+                        copy.web = c.web;
+                        copy.logo = c.logo;
+                        group.channels.add(copy);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        List<LiveGroup> out = new ArrayList<>();
+        if (!group.channels.isEmpty()) out.add(group);
+        configLiveKey = key;
+        configLiveCache = out;
+        return out;
+    }
+
+    private static String configLiveKey = "";
+    private static List<LiveGroup> configLiveCache;
 
     private static List<String> sourceUrls(Context app, String mode) {
         if (Prefs.LIVE_MODE_SCRIPT.equals(mode)) return Prefs.liveScripts(app);

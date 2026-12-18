@@ -315,7 +315,10 @@ public class LiveActivity extends BaseActivity {
             loadingText.setText("正在加载" + LiveRepository.sourceLabel(this,mode, source) + "…");
         }
         errorBox.setVisibility(View.GONE);
-        LiveRepository.load(this, mode, source, (result, error) -> runOnUiThread(() -> {
+        LiveRepository.load(this, mode, source, new LiveRepository.Callback() {
+            @Override
+            public void onResult(List<LiveGroup> result, String error) {
+                runOnUiThread(() -> {
             if (seq != loadSeq) return;
             if (result == null || result.isEmpty()) {
                 triedModes.add(mode + ":" + source);
@@ -350,7 +353,9 @@ public class LiveActivity extends BaseActivity {
                     int si = Math.min(Math.max(0, sourceIndex),
                             Math.max(0, ch.urls.size() - 1));
                     playAt(want[0], want[1], si, false);
-                    Util.toast(this, "已切换到" + LiveRepository.sourceLabel(this,currentMode, currentSourceIndex) + "同名节目：" + name);
+                    Util.toast(LiveActivity.this, "已切换到"
+                            + LiveRepository.sourceLabel(LiveActivity.this, currentMode, currentSourceIndex)
+                            + "同名节目：" + name);
                     return;
                 }
             }
@@ -389,7 +394,30 @@ public class LiveActivity extends BaseActivity {
             failedChannels.clear();
             failedUrls.clear();
             playAt(gi, ci, si, true);
-        }));
+                });
+            }
+
+            /** 点播接口内置的直播频道稍后到达，追加为“点播配置源”分组。 */
+            @Override
+            public void onExtra(List<LiveGroup> extra) {
+                runOnUiThread(() -> {
+                    if (seq != loadSeq || extra == null || extra.isEmpty()) return;
+                    for (LiveGroup g : extra) {
+                        boolean exists = false;
+                        for (LiveGroup have : groups) {
+                            if (have.name.equals(g.name)) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                        if (!exists) groups.add(g);
+                    }
+                    groupAdapter.notifyDataSetChanged();
+                    if (overlayVisible) channelAdapter.notifyDataSetChanged();
+                    updateGroupTitle();
+                });
+            }
+        });
     }
 
     /** 加载失败时按内置源、脚本源顺序尝试；配置源不参与自动切换。 */
@@ -1293,13 +1321,8 @@ public class LiveActivity extends BaseActivity {
 
     private void showModeDialog() {
         if (overlayVisible) hideOverlay();
-        final List<String> order = new ArrayList<>();
-        order.add(Prefs.LIVE_MODE_BUILTIN);
-        // 点播配置里带直播源时才列出，名称显示为“点播配置源”
-        if (LiveRepository.sourceCount(this, Prefs.LIVE_MODE_CONFIG) > 0) {
-            order.add(Prefs.LIVE_MODE_CONFIG);
-        }
-        order.add(Prefs.LIVE_MODE_SCRIPT);
+        final String[] order = {
+                Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
         final List<String> modes = new ArrayList<>();
         final List<Integer> indices = new ArrayList<>();
         final List<String> labels = new ArrayList<>();

@@ -8,6 +8,8 @@ import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -55,6 +57,13 @@ public class SettingsActivity extends BaseActivity {
     private final List<TextView> backgroundStyleViews = new ArrayList<>();
     private boolean speedTesting = false;
 
+    /** X5 准备的进度框与超时控制，避免点击后没有任何可见反馈。 */
+    private AlertDialog x5Dialog;
+    private boolean x5Running = false;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable x5Timeout = () ->
+            finishX5(false, "准备超时，常见原因是电视访问不了腾讯内核下载地址");
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -93,6 +102,13 @@ public class SettingsActivity extends BaseActivity {
             clearAllCaches();
             Util.toast(this, "缓存已清空，下次进入点播会重新扫描当前线路");
         });
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        dismissX5Progress();
+        super.onDestroy();
     }
 
     private void invalidateSources() {
@@ -200,30 +216,119 @@ public class SettingsActivity extends BaseActivity {
                 .show();
     }
 
-    /** 主动触发 X5 内核准备（允许蜂窝网络），就绪后刷新状态。 */
+    /** 主动准备 X5：全程显示进度，失败给出原因，避免点完只闪一下。 */
     private void prepareX5() {
+        boolean ready = false;
+        int version = 0;
         try {
+            ready = com.tencent.smtt.sdk.QbSdk.canLoadX5(this);
+            version = com.tencent.smtt.sdk.QbSdk.getTbsVersion(this);
+        } catch (Throwable ignored) {
+        }
+        if (ready && version > 0) {
+            refreshWebKernel();
+            Util.toast(this, "X5 内核已就绪（版本 " + version + "），重新进入直播生效");
+            return;
+        }
+        x5Running = true;
+        showX5Progress("正在检测并准备 X5 内核…");
+        try {
+            // 清掉上次失败留下的缓存状态，否则 SDK 可能直接返回旧结果
+            com.tencent.smtt.sdk.QbSdk.reset(this);
+        } catch (Throwable ignored) {
+        }
+        handler.postDelayed(x5Timeout, 90_000L);
+        try {
+            com.tencent.smtt.sdk.QbSdk.setTbsListener(new com.tencent.smtt.sdk.TbsListener() {
+                @Override
+                public void onDownloadFinish(int code) {
+                    updateX5Progress("内核下载结束（" + code + "），正在安装…");
+                }
+
+                @Override
+                public void onInstallFinish(int code) {
+                    updateX5Progress("内核安装结束（" + code + "），正在验证…");
+                }
+
+                @Override
+                public void onDownloadProgress(int percent) {
+                    updateX5Progress("正在下载 X5 内核：" + percent + "%");
+                }
+            });
             com.tencent.smtt.sdk.QbSdk.setDownloadWithoutWifi(true);
             com.tencent.smtt.sdk.QbSdk.initX5Environment(getApplicationContext(),
                     new com.tencent.smtt.sdk.QbSdk.PreInitCallback() {
                         @Override
                         public void onCoreInitFinished() {
+                            updateX5Progress("内核初始化完成，正在验证可用性…");
                         }
 
                         @Override
                         public void onViewInitFinished(boolean isX5) {
-                            runOnUiThread(() -> {
-                                refreshWebKernel();
-                                Util.toast(SettingsActivity.this, isX5
-                                        ? "X5 内核已就绪，重新进入直播生效"
-                                        : "X5 未就绪，网页播放仍使用系统 WebView");
-                            });
+                            finishX5(isX5, null);
                         }
                     });
-            Util.toast(this, "正在准备 X5 内核，请保持联网");
         } catch (Throwable t) {
-            Util.toast(this, "X5 环境不可用：" + t.getMessage());
+            finishX5(false, "X5 环境异常：" + t.getMessage());
         }
+    }
+
+    private void showX5Progress(String msg) {
+        dismissX5Progress();
+        x5Dialog = new AlertDialog.Builder(this)
+                .setTitle("网页内核")
+                .setMessage(msg)
+                .setCancelable(false)
+                .setNegativeButton("取消", (d, w) -> {
+                    x5Running = false;
+                    handler.removeCallbacks(x5Timeout);
+                })
+                .create();
+        x5Dialog.show();
+    }
+
+    private void updateX5Progress(String msg) {
+        if (x5Dialog != null && x5Dialog.isShowing()) x5Dialog.setMessage(msg);
+    }
+
+    private void dismissX5Progress() {
+        if (x5Dialog == null) return;
+        try {
+            x5Dialog.dismiss();
+        } catch (Throwable ignored) {
+        }
+        x5Dialog = null;
+    }
+
+    /** 结束准备：成功提示版本，失败说明原因并提供可执行建议。 */
+    private void finishX5(boolean ok, String detail) {
+        handler.removeCallbacks(x5Timeout);
+        if (!x5Running) return;
+        x5Running = false;
+        dismissX5Progress();
+        refreshWebKernel();
+        if (ok) {
+            int v = 0;
+            try {
+                v = com.tencent.smtt.sdk.QbSdk.getTbsVersion(this);
+            } catch (Throwable ignored) {
+            }
+            Util.toast(this, "X5 内核已就绪" + (v > 0 ? "（版本 " + v + "）" : "") + "，重新进入直播生效");
+            return;
+        }
+        int sdk = 0;
+        try {
+            sdk = com.tencent.smtt.sdk.QbSdk.getTbsSdkVersion();
+        } catch (Throwable ignored) {
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("X5 内核未就绪")
+                .setMessage((detail == null ? "" : detail + "\n\n")
+                        + "电视上另行安装的 X5 内核，版本必须与本软件使用的 TBS SDK（" + sdk
+                        + "）匹配才会被识别；不匹配或系统不允许时，网页播放继续使用系统 WebView。"
+                        + "可重启软件后再打开本页，看内核是否变为 X5。")
+                .setPositiveButton("知道了", null)
+                .show();
     }
 
     /** 打开系统 WebView 的应用详情页；电视常阉割该页面，逐级退回系统设置首页。 */
