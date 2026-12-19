@@ -258,34 +258,64 @@ public class SettingsActivity extends BaseActivity {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setText(getPreferences(MODE_PRIVATE).getString("x5_core_addr", ""));
-        input.setHint("版本号|内核APK地址，如 46000|https://…/tbs.apk");
+        input.setHint("版本号|内核地址，如 45738|https://…/tbs");
         input.setTextColor(ContextCompat.getColor(this, R.color.text));
         input.setHintTextColor(ContextCompat.getColor(this, R.color.text_faint));
         input.setBackgroundResource(R.drawable.bg_input);
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        // 地址输入都配扫码：长地址在电视上不好敲
+        Button scan = new Button(this);
+        scan.setText("扫码");
+        scan.setTextSize(13);
+        scan.setAllCaps(false);
+        scan.setTextColor(ContextCompat.getColor(this, R.color.text));
+        scan.setBackgroundResource(R.drawable.bg_btn);
+        scan.setOnClickListener(v -> PhoneInput.show(this, "扫码填写内核地址",
+                "手机扫码后输入 版本号|内核地址", input.getText().toString().trim(),
+                text -> input.setText(text.trim())));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        LinearLayout.LayoutParams scanLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(48));
+        scanLp.setMarginStart(dp(8));
+        row.addView(scan, scanLp);
+
         LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(8), dp(16), 0);
-        box.addView(input, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        box.addView(row, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         new AlertDialog.Builder(this)
                 .setTitle("从地址安装 X5 内核")
-                .setMessage("格式：版本号|地址。版本号是 5～6 位内核版本，需与本软件 TBS SDK（44286）匹配。")
+                .setMessage("格式：版本号|地址，版本号是 5～6 位内核版本，需与本软件 TBS SDK（44286）匹配；"
+                        + "地址较长时可用“扫码”在手机上粘贴。")
                 .setView(box)
                 .setPositiveButton("下载并安装", (d, w) -> {
                     String val = input.getText().toString().trim();
                     int sep = val.indexOf('|');
-                    if (sep <= 0) {
-                        Util.toast(this, "请按 版本号|地址 填写");
-                        return;
-                    }
+                    String url = sep > 0 ? val.substring(sep + 1).trim() : val;
                     final int version;
-                    try {
-                        version = Integer.parseInt(val.substring(0, sep).trim());
-                    } catch (NumberFormatException e) {
-                        Util.toast(this, "版本号必须是数字");
-                        return;
+                    if (sep > 0) {
+                        try {
+                            version = Integer.parseInt(val.substring(0, sep).trim());
+                        } catch (NumberFormatException e) {
+                            Util.toast(this, "版本号必须是数字");
+                            return;
+                        }
+                    } else {
+                        // 只贴了地址：从文件名里取版本号，如 tbs_core_045738_…tbs
+                        java.util.regex.Matcher m = java.util.regex.Pattern
+                                .compile("(\\d{5,6})").matcher(url);
+                        if (!m.find()) {
+                            Util.toast(this, "请在地址里带上 5～6 位版本号，或按 版本号|地址 填写");
+                            return;
+                        }
+                        version = Integer.parseInt(m.group(1));
                     }
-                    final String url = val.substring(sep + 1).trim();
                     if (!url.startsWith("http")) {
                         Util.toast(this, "地址需以 http/https 开头");
                         return;
