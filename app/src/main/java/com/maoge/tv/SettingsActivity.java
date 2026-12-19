@@ -60,9 +60,13 @@ public class SettingsActivity extends BaseActivity {
     /** X5 准备的进度框与超时控制，避免点击后没有任何可见反馈。 */
     private AlertDialog x5Dialog;
     private boolean x5Running = false;
+    private boolean x5LocalInstalling = false;
+    private boolean x5ResetDone = false;
+    private int x5LastDownloadCode = 0;
+    private int x5LastInstallCode = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable x5Timeout = () ->
-            finishX5(false, "准备超时，常见原因是电视访问不了腾讯内核下载地址");
+            finishX5(false, "等待腾讯下载 / 安装回调超时");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -209,8 +213,8 @@ public class SettingsActivity extends BaseActivity {
 
     private void showWebKernelDialog() {
         String[] items = {"X5 调试页安装（自动匹配系统，推荐）", "准备 / 更新 X5 内核",
-                "从地址安装 X5 内核", "从本地文件安装 X5 内核",
-                "打开系统 WebView 设置", "为什么不能自动升级"};
+                "清除本软件 X5 后重下（需重启）", "从地址安装 X5 内核", "从本地文件安装 X5 内核",
+                "X5 状态诊断", "打开系统 WebView 设置", "为什么不能自动升级"};
         new AlertDialog.Builder(this)
                 .setTitle("网页内核：" + webKernelLabel())
                 .setItems(items, (d, which) -> {
@@ -222,12 +226,18 @@ public class SettingsActivity extends BaseActivity {
                             prepareX5();
                             break;
                         case 2:
-                            installX5FromUrl();
+                            resetX5ForRepair();
                             break;
                         case 3:
-                            installX5FromLocal();
+                            installX5FromUrl();
                             break;
                         case 4:
+                            installX5FromLocal();
+                            break;
+                        case 5:
+                            showX5Diagnostic();
+                            break;
+                        case 6:
                             openWebViewSettings();
                             break;
                         default:
@@ -237,6 +247,38 @@ public class SettingsActivity extends BaseActivity {
                     }
                 })
                 .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    /** 修复“有内核登记但不能加载”：清理与初始化分开，重启后再下载，避免异步安装被中断。 */
+    private void resetX5ForRepair() {
+        if (x5Running) {
+            Util.toast(this, "请先等待当前下载 / 安装结束");
+            return;
+        }
+        if (x5ResetDone) {
+            Util.toast(this, "已清除过，请先彻底退出并重启软件，再准备 X5");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("清除本软件 X5 后重下")
+                .setMessage("用于腾讯提示“无需下载”，但本软件仍不能加载 X5 的情况。\n\n"
+                        + "只清除本软件下载的内核和下载状态，不删除其它软件的内核。"
+                        + "清除后请彻底退出并重启软件，再点“准备 / 更新 X5 内核”。")
+                .setPositiveButton("清除", (d, w) -> {
+                    try {
+                        com.tencent.smtt.sdk.QbSdk.reset(getApplicationContext());
+                        x5ResetDone = true;
+                        new AlertDialog.Builder(this)
+                                .setTitle("清除完成")
+                                .setMessage("请彻底退出并重启软件，然后进入：网页内核 → 准备 / 更新 X5 内核。")
+                                .setPositiveButton("知道了", null)
+                                .show();
+                    } catch (Throwable t) {
+                        Util.toast(this, "清除失败：" + t.getMessage());
+                    }
+                })
+                .setNegativeButton("取消", null)
                 .show();
     }
 
@@ -340,7 +382,7 @@ public class SettingsActivity extends BaseActivity {
                 conn.setInstanceFollowRedirects(true);
                 conn.connect();
                 if (conn.getResponseCode() != 200) throw new java.io.IOException("HTTP " + conn.getResponseCode());
-                java.io.File out = new java.io.File(getFilesDir(), "x5_core.apk");
+                java.io.File out = new java.io.File(getFilesDir(), "x5_core.tbs");
                 long total = conn.getContentLength();
                 long read = 0;
                 try (java.io.InputStream in = conn.getInputStream();
@@ -378,12 +420,13 @@ public class SettingsActivity extends BaseActivity {
             if (fs == null) continue;
             for (java.io.File f : fs) {
                 String n = f.getName().toLowerCase(java.util.Locale.US);
-                if (n.endsWith(".apk") && (n.startsWith("tbs") || n.contains("x5"))
+                if ((n.endsWith(".tbs") || n.endsWith(".apk"))
+                        && (n.startsWith("tbs") || n.contains("x5"))
                         && !found.contains(f)) found.add(f);
             }
         }
         if (found.isEmpty()) {
-            Util.toast(this, "未找到内核包：请把 tbs_版本号_xxx.apk 放到电视的 Download 目录");
+            Util.toast(this, "未找到内核包：请把 tbs_版本号_xxx.tbs 放到电视的 Download 目录");
             return;
         }
         String[] names = new String[found.size()];
@@ -397,38 +440,60 @@ public class SettingsActivity extends BaseActivity {
                     if (m.find()) {
                         installLocalX5(Integer.parseInt(m.group(1)), f.getAbsolutePath());
                     } else {
-                        Util.toast(this, "文件名需包含 5～6 位版本号，例如 tbs_46000_core.apk");
+                        Util.toast(this, "文件名需包含 5～6 位版本号，例如 tbs_core_046000_xxx.tbs");
                     }
                 })
                 .setNegativeButton("取消", null)
                 .show();
     }
 
-    /** 本地安装走 SDK 的 installLocalTbsCore；用反射调用，避免不同 SDK 版本编译差异。 */
+    /** 本地安装是异步过程：必须等 onInstallFinish，不能立即 reset / init。 */
     private void installLocalX5(int version, String path) {
-        updateX5Progress("正在本地安装内核（版本 " + version + "）…");
+        String abiError = x5AbiError(path);
+        if (abiError != null) {
+            localX5Failed(abiError);
+            return;
+        }
+        x5Running = true;
+        x5LocalInstalling = true;
+        x5LastInstallCode = 0;
+        showX5Progress("正在本地安装内核（版本 " + version + "）…");
+        handler.removeCallbacks(x5Timeout);
+        handler.postDelayed(x5Timeout, 90_000L);
+        setX5Listener();
         try {
-            Class<?> qb = Class.forName("com.tencent.smtt.sdk.QbSdk");
-            java.lang.reflect.Method m = qb.getMethod("installLocalTbsCore",
-                    android.content.Context.class, int.class, String.class);
-            m.invoke(null, getApplicationContext(), version, path);
-            Util.toast(this, "本地安装完成，正在验证内核…");
-            prepareX5();
-        } catch (NoSuchMethodException e) {
-            localX5Failed("当前 TBS SDK 不支持本地安装，请改用调试页安装");
+            com.tencent.smtt.sdk.QbSdk.installLocalTbsCore(
+                    getApplicationContext(), version, path);
         } catch (Throwable t) {
             localX5Failed("本地安装失败：" + t.getMessage());
         }
     }
 
+    /** 文件名已标明 ABI 时提前拦截，避免 64 位进程安装 32 位内核后又提示不匹配。 */
+    private String x5AbiError(String path) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || path == null) return null;
+        String name = new java.io.File(path).getName().toLowerCase(java.util.Locale.US);
+        boolean arm64 = name.contains("arm64");
+        boolean arm32 = name.contains("armeabi") || name.contains("arm32");
+        if (arm64 == arm32) return null;
+        if (android.os.Process.is64Bit() && arm32) {
+            return "这是 32 位（armeabi）内核，当前软件运行在 64 位进程；请换用文件名带 arm64-v8a 的内核包";
+        }
+        if (!android.os.Process.is64Bit() && arm64) {
+            return "这是 64 位（arm64-v8a）内核，当前软件运行在 32 位进程；请换用 armeabi 内核包";
+        }
+        return null;
+    }
+
     private void localX5Failed(String msg) {
         handler.removeCallbacks(x5Timeout);
         x5Running = false;
+        x5LocalInstalling = false;
         dismissX5Progress();
         Util.toast(this, msg);
     }
 
-    /** 主动准备 X5：全程显示进度，失败给出原因，避免点完只闪一下。 */
+    /** 主动准备 X5：不要 reset，否则会清掉已下载或正在异步安装的内核。 */
     private void prepareX5() {
         int version = x5Version();
         if (version > 0) {
@@ -436,47 +501,127 @@ public class SettingsActivity extends BaseActivity {
             Util.toast(this, "X5 内核已就绪（版本 " + version + "），重新进入直播生效");
             return;
         }
-        x5Running = true;
-        showX5Progress("正在检测并准备 X5 内核…");
-        try {
-            // 清掉上次失败留下的缓存状态，否则 SDK 可能直接返回旧结果
-            com.tencent.smtt.sdk.QbSdk.reset(this);
-        } catch (Throwable ignored) {
+        if (x5Running) {
+            Util.toast(this, "X5 正在准备中，请稍候");
+            return;
         }
+        x5Running = true;
+        x5LocalInstalling = false;
+        x5LastDownloadCode = 0;
+        x5LastInstallCode = 0;
+        showX5Progress("正在检测并准备 X5 内核…");
+        setX5Listener();
         handler.postDelayed(x5Timeout, 90_000L);
+        startX5Init();
+    }
+
+    private void setX5Listener() {
+        com.tencent.smtt.sdk.QbSdk.setTbsListener(new com.tencent.smtt.sdk.TbsListener() {
+            @Override
+            public void onDownloadFinish(int code) {
+                handler.post(() -> {
+                    x5LastDownloadCode = code;
+                    updateX5Progress(code < 0
+                            ? "腾讯未发起下载（" + code + "），正在检查已有内核…"
+                            : "内核下载回调（" + code + "），等待安装…");
+                });
+            }
+
+            @Override
+            public void onInstallFinish(int code) {
+                handler.post(() -> {
+                    x5LastInstallCode = code;
+                    updateX5Progress("内核安装回调（" + code + "），正在加载验证…");
+                    if (x5LocalInstalling) {
+                        x5LocalInstalling = false;
+                        startX5Init();
+                    }
+                });
+            }
+
+            @Override
+            public void onDownloadProgress(int percent) {
+                handler.post(() -> updateX5Progress("正在下载 X5 内核：" + percent + "%"));
+            }
+        });
+    }
+
+    private void startX5Init() {
         try {
-            com.tencent.smtt.sdk.QbSdk.setTbsListener(new com.tencent.smtt.sdk.TbsListener() {
-                @Override
-                public void onDownloadFinish(int code) {
-                    updateX5Progress("内核下载结束（" + code + "），正在安装…");
-                }
-
-                @Override
-                public void onInstallFinish(int code) {
-                    updateX5Progress("内核安装结束（" + code + "），正在验证…");
-                }
-
-                @Override
-                public void onDownloadProgress(int percent) {
-                    updateX5Progress("正在下载 X5 内核：" + percent + "%");
-                }
-            });
             com.tencent.smtt.sdk.QbSdk.setDownloadWithoutWifi(true);
             com.tencent.smtt.sdk.QbSdk.initX5Environment(getApplicationContext(),
                     new com.tencent.smtt.sdk.QbSdk.PreInitCallback() {
                         @Override
                         public void onCoreInitFinished() {
-                            updateX5Progress("内核初始化完成，正在验证可用性…");
+                            handler.post(() -> updateX5Progress("内核初始化完成，正在验证可用性…"));
                         }
 
                         @Override
                         public void onViewInitFinished(boolean isX5) {
-                            finishX5(isX5, null);
+                            handler.post(() -> finishX5(isX5, null));
                         }
                     });
         } catch (Throwable t) {
             finishX5(false, "X5 环境异常：" + t.getMessage());
         }
+    }
+
+    private void showX5Diagnostic() {
+        new AlertDialog.Builder(this)
+                .setTitle("X5 状态诊断")
+                .setMessage(x5Diagnostic())
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    /** “已下载”与“可加载”是两件事，诊断必须分别展示，不能只看 getTbsVersion。 */
+    private String x5Diagnostic() {
+        android.content.Context c = getApplicationContext();
+        boolean canLoad = false;
+        int installed = 0;
+        int sdk = 0;
+        int downloadCode = 0;
+        int savedCode = 0;
+        String loadHelp = "";
+        try {
+            canLoad = com.tencent.smtt.sdk.QbSdk.canLoadX5(c);
+        } catch (Throwable ignored) {
+        }
+        try {
+            installed = com.tencent.smtt.sdk.QbSdk.getTbsVersion(c);
+            sdk = com.tencent.smtt.sdk.QbSdk.getTbsSdkVersion();
+            loadHelp = com.tencent.smtt.sdk.QbSdk.getX5CoreLoadHelp(c);
+        } catch (Throwable t) {
+            if (loadHelp.isEmpty()) loadHelp = String.valueOf(t.getMessage());
+        }
+        try {
+            com.tencent.smtt.sdk.TbsDownloadConfig config =
+                    com.tencent.smtt.sdk.TbsDownloadConfig.getInstance(c);
+            downloadCode = config.getCurrentDownloadInterruptCode();
+            savedCode = config.getDownloadInterruptCode();
+        } catch (Throwable ignored) {
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("能否加载 X5：").append(canLoad ? "能" : "不能")
+                .append("\n腾讯登记的内核版本：").append(installed > 0 ? installed : "无")
+                .append("\nTBS SDK：").append(sdk)
+                .append("\n当前进程：");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            sb.append(android.os.Process.is64Bit() ? "64 位" : "32 位");
+        } else {
+            sb.append("未识别");
+        }
+        sb.append("\n本次下载 / 安装回调：")
+                .append(x5LastDownloadCode).append(" / ").append(x5LastInstallCode)
+                .append("\n腾讯下载中断码：").append(downloadCode)
+                .append("（记录值 ").append(savedCode).append("）");
+        if (!TextUtils.isEmpty(loadHelp)) sb.append("\n\n腾讯加载诊断：\n").append(loadHelp);
+        if (installed > 0 && !canLoad) {
+            sb.append("\n\n结论：已有内核登记但加载失败。腾讯“无需下载”只表示登记版本不低于下载版本，")
+                    .append("不代表这个内核与当前进程 ABI 匹配或能够正常加载。");
+        }
+        return sb.toString();
     }
 
     private void showX5Progress(String msg) {
@@ -487,6 +632,7 @@ public class SettingsActivity extends BaseActivity {
                 .setCancelable(false)
                 .setNegativeButton("取消", (d, w) -> {
                     x5Running = false;
+                    x5LocalInstalling = false;
                     handler.removeCallbacks(x5Timeout);
                 })
                 .create();
@@ -506,11 +652,12 @@ public class SettingsActivity extends BaseActivity {
         x5Dialog = null;
     }
 
-    /** 结束准备：成功提示版本，失败说明原因并提供可执行建议。 */
+    /** 结束准备：成功提示版本，失败展示腾讯 SDK 的真实加载与下载状态。 */
     private void finishX5(boolean ok, String detail) {
         handler.removeCallbacks(x5Timeout);
         if (!x5Running) return;
         x5Running = false;
+        x5LocalInstalling = false;
         dismissX5Progress();
         refreshWebKernel();
         if (ok) {
@@ -518,17 +665,10 @@ public class SettingsActivity extends BaseActivity {
             Util.toast(this, "X5 内核已就绪" + (v > 0 ? "（版本 " + v + "）" : "") + "，重新进入直播生效");
             return;
         }
-        int sdk = 0;
-        try {
-            sdk = com.tencent.smtt.sdk.QbSdk.getTbsSdkVersion();
-        } catch (Throwable ignored) {
-        }
+        String message = (TextUtils.isEmpty(detail) ? "" : detail + "\n\n") + x5Diagnostic();
         new AlertDialog.Builder(this)
                 .setTitle("X5 内核未就绪")
-                .setMessage((detail == null ? "" : detail + "\n\n")
-                        + "电视上另行安装的 X5 内核，版本必须与本软件使用的 TBS SDK（" + sdk
-                        + "）匹配才会被识别；不匹配或系统不允许时，网页播放继续使用系统 WebView。"
-                        + "可重启软件后再打开本页，看内核是否变为 X5。")
+                .setMessage(message)
                 .setPositiveButton("知道了", null)
                 .show();
     }
