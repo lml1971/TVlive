@@ -71,14 +71,15 @@
             android:textColor="@color/text_faint"
             android:textSize="11sp" />
 
-        <!-- 双列布局：左侧接口，右侧播放与更新，避免每个按钮独占一行 -->
+        <!-- 双列布局：两列等宽，内容按高度均分，底部操作与版本说明整行显示 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:baselineAligned="false"
             android:clipChildren="false"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:weightSum="2">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -223,50 +224,11 @@
                         android:orientation="vertical" />
                 </LinearLayout>
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:clipChildren="false"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnSave"
-                        style="@style/Btn.Compact.Accent"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:text="@string/save" />
-
-                    <Button
-                        android:id="@+id/btnDefault"
-                        style="@style/Btn.Compact"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="8dp"
-                        android:text="@string/restore_builtin" />
-
-                    <Button
-                        android:id="@+id/btnClear"
-                        style="@style/Btn.Compact"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="8dp"
-                        android:text="@string/clear_cache" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="7dp"
-                android:layout_weight="1"
-                android:clipChildren="false"
-                android:orientation="vertical">
-
                 <!-- 播放内核 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
                     android:background="@drawable/bg_section"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
@@ -288,7 +250,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="自动模式按协议选核，失败时切换；固定模式不自动切换"
+                            android:text="自动模式按协议选核，失败时切换"
                             android:textColor="@color/text_dim"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -334,7 +296,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="电视卡顿时改为优先直链，走硬解"
+                            android:text="卡顿时改为优先直链，走硬解"
                             android:textColor="@color/text_dim"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -353,12 +315,20 @@
                         android:textColor="@color/chip_text"
                         android:textSize="12sp" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="7dp"
+                android:layout_weight="1"
+                android:clipChildren="false"
+                android:orientation="vertical">
 
                 <!-- 网页内核 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
                     android:background="@drawable/bg_section"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
@@ -380,7 +350,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="连不上腾讯服务器时，可改用自定义地址或本地安装"
+                            android:text="连不上腾讯服务器时可改自定义地址"
                             android:textColor="@color/text_dim"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -626,18 +596,52 @@
                             android:textColor="@color/chip_text"
                             android:textSize="12sp" />
                     </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvAbout"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:lineSpacingExtra="3dp"
-                        android:text="@string/about_text"
-                        android:textColor="@color/text_dim"
-                        android:textSize="11sp" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
+
+        <!-- 保存操作整行显示，不再挤在某一列里 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:clipChildren="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnSave"
+                style="@style/Btn.Compact.Accent"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:text="@string/save" />
+
+            <Button
+                android:id="@+id/btnDefault"
+                style="@style/Btn.Compact"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:text="@string/restore_builtin" />
+
+            <Button
+                android:id="@+id/btnClear"
+                style="@style/Btn.Compact"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:text="@string/clear_cache" />
+        </LinearLayout>
+
+        <!-- 版本说明整行显示，避免拖长右列造成两列长短不一 -->
+        <TextView
+            android:id="@+id/tvAbout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/about_text"
+            android:textColor="@color/text_dim"
+            android:textSize="11sp" />
     </LinearLayout>
 </ScrollView>

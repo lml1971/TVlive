@@ -27,12 +27,22 @@ public final class SpiderHub {
         }
         if (s.isPy()) {
             if (!PySpider.available()) throw new Exception("Python 运行时不可用");
-            return CmsParser.parseClasses(PySpider.home(s));
+            return classesOrList(PySpider.home(s));
         }
         if (s.isJar() || s.isCsp()) {
-            return CmsParser.parseClasses(JarSpider.home(App.ctx(), s));
+            String home = JarSpider.home(App.ctx(), s);
+            List<VodCategory> out = classesOrList(home);
+            if (!out.isEmpty()) return out;
+            // 部分守卫源 home 只给影片，不给 class；再退到 homeVideo 试一次
+            return classesOrList(JarSpider.homeVideo(App.ctx(), s));
         }
         throw new Exception("该接口类型暂不支持");
+    }
+
+    /** 先按 class 字段解析；没有 class 时从影片条目里的 type 反推分类。 */
+    private static List<VodCategory> classesOrList(String text) {
+        List<VodCategory> out = CmsParser.parseClasses(text);
+        return out.isEmpty() ? CmsParser.classesFromList(text) : out;
     }
 
     /** 首页推荐：站点没有分类时用 home 列表兜底，避免“分类空就什么都没有”。 */

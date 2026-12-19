@@ -445,6 +445,9 @@ public class VodActivity extends BaseActivity {
                 if (error != null) {
                     lastError = "分类读取：" + error;
                     tvStatus.setText("分类读取失败，仍可浏览最新内容（" + error + "）");
+                } else if (result.isEmpty()) {
+                    // 探测完 ac=list/videolist/detail 仍没有分类，说明是接口本身没给
+                    tvStatus.setText("该站点没有返回分类，已显示全部内容");
                 }
                 if (!autoKeyword.isEmpty()) {
                     String word = autoKeyword;
