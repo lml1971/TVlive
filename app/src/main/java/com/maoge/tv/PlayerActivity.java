@@ -633,7 +633,7 @@ public class PlayerActivity extends BaseActivity {
                         if (seq != resolveSeq) return;
                         startWith(resolved, auto);
                     });
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     String message = e.getMessage();
                     final String error = message == null || message.trim().isEmpty()
                             ? e.getClass().getSimpleName() : message;

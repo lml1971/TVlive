@@ -101,7 +101,15 @@ public final class JarSpider {
         String brief = java.util.Arrays.toString(args);
         if (brief.length() > 90) brief = brief.substring(0, 90) + "…";
         LAST_CALL = site.name + " · " + name + brief;
-        final Object spider = obtain(ctx, site);
+        final Object spider;
+        try {
+            spider = obtain(ctx, site);
+        } catch (Exception e) {
+            throw e;
+        } catch (Throwable e) {
+            // DexClassLoader 可能抛 OutOfMemoryError 等，不能让它击穿调用线程
+            throw new IOException("JAR 爬虫加载失败：" + e, e);
+        }
         Future<String> f = EXEC.submit(() -> {
             Method m = findMethod(spider.getClass(), name, args);
             if (m == null) throw new NoSuchMethodException(name);

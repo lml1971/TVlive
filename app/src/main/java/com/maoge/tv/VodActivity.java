@@ -424,7 +424,8 @@ public class VodActivity extends BaseActivity {
             String err = null;
             try {
                 list = VodFilter.categories(SpiderHub.categories(s));
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // 缺类等 Error 也要转成提示，否则后台线程直接崩掉
                 err = e.toString();
             }
             final List<VodCategory> result = list;
@@ -608,7 +609,9 @@ public class VodActivity extends BaseActivity {
                 } else {
                     list = SpiderHub.list(curSite, typeId, p);
                 }
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // JAR 爬虫可能抛 NoClassDefFoundError / StackOverflowError，
+                // 只捕 Exception 会让后台线程崩溃，表现为软件直接退出
                 err = e.toString();
             }
             list = VodFilter.items(list);

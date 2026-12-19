@@ -163,7 +163,8 @@ public class VodDetailActivity extends BaseActivity {
                     if (!found.isEmpty()) id = found.get(0).id;
                 }
                 d = SpiderHub.detail(site, id);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // JAR 爬虫异常可能是 Error（缺类、栈溢出），不能让它击穿线程
                 err = e.toString();
             }
             final VodDetail result = d;
