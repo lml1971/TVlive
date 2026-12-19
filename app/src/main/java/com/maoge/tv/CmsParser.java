@@ -52,6 +52,31 @@ public final class CmsParser {
         return dedupCategories(out);
     }
 
+    /** 从影片列表反推分类：部分接口没有 class 字段，只在每条数据里带类型。 */
+    public static List<VodCategory> classesFromList(String text) {
+        List<VodCategory> out = new ArrayList<>();
+        try {
+            String t = text == null ? "" : text.trim();
+            JSONArray arr = null;
+            if (t.startsWith("{")) {
+                arr = listArray(new JSONObject(JsonUtil.clean(t)));
+            } else if (t.startsWith("[")) {
+                arr = new JSONArray(JsonUtil.clean(t));
+            }
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject j = arr.optJSONObject(i);
+                    if (j == null) continue;
+                    String id = JsonUtil.optString(j, "type_id", "tid");
+                    String name = JsonUtil.optString(j, "type_name", "type");
+                    if (!name.isEmpty()) out.add(new VodCategory(id, name));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return dedupCategories(out);
+    }
+
     private static List<VodCategory> dedupCategories(List<VodCategory> in) {
         LinkedHashMap<String, VodCategory> map = new LinkedHashMap<>();
         for (VodCategory c : in) {

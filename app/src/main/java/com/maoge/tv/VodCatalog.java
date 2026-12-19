@@ -149,6 +149,7 @@ public final class VodCatalog {
         for (String script : Prefs.vodScripts(app)) {
             if (script == null || script.trim().isEmpty()) continue;
             String label = Prefs.sourceName(app, script);
+            if (label.isEmpty()) label = Prefs.customLabel(app, script, false);
             if (label.isEmpty()) label = scriptNo == 1 ? "点播脚本" : "点播脚本" + scriptNo;
             out.add(new Line(label, script.trim()));
             scriptNo++;
@@ -174,7 +175,10 @@ public final class VodCatalog {
                     if (seen.add(source)) out.add(webLine(app, source));
                     continue;
                 }
-                for (Line line : parseConfigText(text, source, BuiltinConfig.vodName(source))) {
+                String displayName = BuiltinConfig.vodName(source);
+                // 自定义接口未命名时统一显示“点播自定义N”
+                if (displayName.isEmpty()) displayName = Prefs.customLabel(app, source, false);
+                for (Line line : parseConfigText(text, source, displayName)) {
                     if (seen.add(line.url)) out.add(line);
                 }
             } catch (Exception e) {

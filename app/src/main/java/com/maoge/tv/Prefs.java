@@ -366,6 +366,27 @@ public final class Prefs {
         }
     }
 
+    /** 自定义接口未命名时的默认显示名：直播自定义N / 点播自定义N（按添加顺序编号）。 */
+    public static String customLabel(Context c, String url, boolean live) {
+        if (url == null) return "";
+        String s = url.trim();
+        if (s.isEmpty()) return "";
+        List<String> urls = new ArrayList<>();
+        String first = live ? customLiveUrl(c) : customVodUrl(c);
+        if (first != null && !first.trim().isEmpty()) urls.add(first.trim());
+        urls.addAll(live ? extraLives(c) : extraVods(c));
+        String script = live ? customLiveScript(c) : customVodScript(c);
+        if (script != null && !script.trim().isEmpty()) urls.add(script.trim());
+        urls.addAll(live ? extraLiveScripts(c) : extraVodScripts(c));
+        int n = 0;
+        for (String u : urls) {
+            if (u == null || u.trim().isEmpty()) continue;
+            n++;
+            if (s.equals(u.trim())) return (live ? "直播自定义" : "点播自定义") + n;
+        }
+        return "";
+    }
+
     public static void setSourceName(Context c, String url, String name) {
         if (url == null) return;
         String s = url.trim();

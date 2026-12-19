@@ -34,18 +34,14 @@ public final class LiveRepository {
         return Math.min(Math.max(0, index), count - 1);
     }
 
-    public static String sourceLabel(String mode, int index) {
-        return defaultLabel(mode, index);
-    }
-
-    /** 优先展示用户给接口起的名称；未命名则回退到 脚本1/内置1… */
+    /** 优先展示用户给接口起的名称；未命名则回退到 直播自定义N/脚本N/内置N。 */
     public static String sourceLabel(Context context, String mode, int index) {
         String url = urlAt(context, mode, index);
         if (url != null && !url.isEmpty()) {
             String name = Prefs.sourceName(context, url);
             if (name != null && !name.isEmpty()) return name;
         }
-        return defaultLabel(mode, index);
+        return defaultLabel(context, mode, index);
     }
 
     /** 每次进入直播的默认源：远程内置（茂哥直播）；没有则退回第一个内置源。 */
@@ -55,7 +51,10 @@ public final class LiveRepository {
         return i < 0 ? 0 : i;
     }
 
-    private static String defaultLabel(String mode, int index) {
+    private static String defaultLabel(Context context, String mode, int index) {
+        // 自定义接口未命名时按“直播自定义N”显示，内置源保持原有命名
+        String custom = Prefs.customLabel(context, urlAt(context, mode, index), true);
+        if (!custom.isEmpty()) return custom;
         if (Prefs.LIVE_MODE_SCRIPT.equals(mode)) return "脚本" + (index + 1);
         return "内置" + (index + 1);
     }

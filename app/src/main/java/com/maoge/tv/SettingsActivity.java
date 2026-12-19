@@ -208,17 +208,194 @@ public class SettingsActivity extends BaseActivity {
     }
 
     private void showWebKernelDialog() {
-        String[] items = {"准备 / 更新 X5 内核", "打开系统 WebView 设置", "为什么不能自动升级"};
+        String[] items = {"X5 调试页安装（自动匹配系统，推荐）", "准备 / 更新 X5 内核",
+                "从地址安装 X5 内核", "从本地文件安装 X5 内核",
+                "打开系统 WebView 设置", "为什么不能自动升级"};
         new AlertDialog.Builder(this)
                 .setTitle("网页内核：" + webKernelLabel())
                 .setItems(items, (d, which) -> {
-                    if (which == 0) prepareX5();
-                    else if (which == 1) openWebViewSettings();
-                    else Util.toast(this, "系统 WebView / Chrome 属于系统应用，安装包必须由你在系统弹窗里确认；"
-                            + "应用只能检测版本并带你到设置页，无法静默安装。");
+                    switch (which) {
+                        case 0:
+                            openX5DebugPage();
+                            break;
+                        case 1:
+                            prepareX5();
+                            break;
+                        case 2:
+                            installX5FromUrl();
+                            break;
+                        case 3:
+                            installX5FromLocal();
+                            break;
+                        case 4:
+                            openWebViewSettings();
+                            break;
+                        default:
+                            Util.toast(this, "系统 WebView / Chrome 属于系统应用，安装包必须由你在系统弹窗里确认；"
+                                    + "应用只能检测版本并带你到设置页，无法静默安装。");
+                            break;
+                    }
                 })
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    /** 腾讯官方调试页会按设备与系统版本自动匹配内核，适合电视连不上默认下载地址的情况。 */
+    private void openX5DebugPage() {
+        try {
+            Intent it = new Intent(this, WebActivity.class);
+            it.putExtra("url", "http://debugtbs.qq.com");
+            it.putExtra("name", "X5 调试页：点“安装线上内核”，装完重启本软件");
+            startActivity(it);
+            Util.toast(this, "在调试页安装线上内核后，重启软件再看网页内核是否变为 X5");
+        } catch (Throwable t) {
+            Util.toast(this, "无法打开调试页：" + t.getMessage());
+        }
+    }
+
+    /** 自定义地址安装：电视访问不了腾讯服务器时，可填自己服务器上的内核包。 */
+    private void installX5FromUrl() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(getPreferences(MODE_PRIVATE).getString("x5_core_addr", ""));
+        input.setHint("版本号|内核APK地址，如 46000|https://…/tbs.apk");
+        input.setTextColor(ContextCompat.getColor(this, R.color.text));
+        input.setHintTextColor(ContextCompat.getColor(this, R.color.text_faint));
+        input.setBackgroundResource(R.drawable.bg_input);
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        box.addView(input, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        new AlertDialog.Builder(this)
+                .setTitle("从地址安装 X5 内核")
+                .setMessage("格式：版本号|地址。版本号是 5～6 位内核版本，需与本软件 TBS SDK（44286）匹配。")
+                .setView(box)
+                .setPositiveButton("下载并安装", (d, w) -> {
+                    String val = input.getText().toString().trim();
+                    int sep = val.indexOf('|');
+                    if (sep <= 0) {
+                        Util.toast(this, "请按 版本号|地址 填写");
+                        return;
+                    }
+                    final int version;
+                    try {
+                        version = Integer.parseInt(val.substring(0, sep).trim());
+                    } catch (NumberFormatException e) {
+                        Util.toast(this, "版本号必须是数字");
+                        return;
+                    }
+                    final String url = val.substring(sep + 1).trim();
+                    if (!url.startsWith("http")) {
+                        Util.toast(this, "地址需以 http/https 开头");
+                        return;
+                    }
+                    getPreferences(MODE_PRIVATE).edit().putString("x5_core_addr", val).apply();
+                    downloadX5(version, url);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void downloadX5(final int version, final String url) {
+        x5Running = true;
+        showX5Progress("正在下载内核…");
+        handler.postDelayed(x5Timeout, 120_000L);
+        new Thread(() -> {
+            try {
+                java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+                        new java.net.URL(url).openConnection();
+                conn.setConnectTimeout(20_000);
+                conn.setReadTimeout(60_000);
+                conn.setInstanceFollowRedirects(true);
+                conn.connect();
+                if (conn.getResponseCode() != 200) throw new java.io.IOException("HTTP " + conn.getResponseCode());
+                java.io.File out = new java.io.File(getFilesDir(), "x5_core.apk");
+                long total = conn.getContentLength();
+                long read = 0;
+                try (java.io.InputStream in = conn.getInputStream();
+                     java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                    byte[] buf = new byte[32 * 1024];
+                    int n;
+                    long last = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        fos.write(buf, 0, n);
+                        read += n;
+                        if (total > 0 && System.currentTimeMillis() - last > 800) {
+                            last = System.currentTimeMillis();
+                            final int pct = (int) (read * 100 / total);
+                            handler.post(() -> updateX5Progress("正在下载内核：" + pct + "%"));
+                        }
+                    }
+                }
+                handler.post(() -> installLocalX5(version, out.getAbsolutePath()));
+            } catch (Throwable t) {
+                handler.post(() -> finishX5(false, "下载失败：" + t.getMessage()));
+            }
+        }, "x5-core-download").start();
+    }
+
+    /** 扫描 Download 等目录下的内核包，从文件名取版本号后本地安装。 */
+    private void installX5FromLocal() {
+        final java.util.List<java.io.File> found = new ArrayList<>();
+        java.io.File[] dirs = new java.io.File[]{
+                android.os.Environment.getExternalStoragePublicDirectory(
+                        android.os.Environment.DIRECTORY_DOWNLOADS),
+                new java.io.File("/sdcard"), getExternalFilesDir(null), getFilesDir()};
+        for (java.io.File dir : dirs) {
+            if (dir == null || !dir.isDirectory()) continue;
+            java.io.File[] fs = dir.listFiles();
+            if (fs == null) continue;
+            for (java.io.File f : fs) {
+                String n = f.getName().toLowerCase(java.util.Locale.US);
+                if (n.endsWith(".apk") && (n.startsWith("tbs") || n.contains("x5"))
+                        && !found.contains(f)) found.add(f);
+            }
+        }
+        if (found.isEmpty()) {
+            Util.toast(this, "未找到内核包：请把 tbs_版本号_xxx.apk 放到电视的 Download 目录");
+            return;
+        }
+        String[] names = new String[found.size()];
+        for (int i = 0; i < found.size(); i++) names[i] = found.get(i).getName();
+        new AlertDialog.Builder(this)
+                .setTitle("选择内核包")
+                .setItems(names, (d, which) -> {
+                    java.io.File f = found.get(which);
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("(\\d{5,6})").matcher(f.getName());
+                    if (m.find()) {
+                        installLocalX5(Integer.parseInt(m.group(1)), f.getAbsolutePath());
+                    } else {
+                        Util.toast(this, "文件名需包含 5～6 位版本号，例如 tbs_46000_core.apk");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 本地安装走 SDK 的 installLocalTbsCore；用反射调用，避免不同 SDK 版本编译差异。 */
+    private void installLocalX5(int version, String path) {
+        updateX5Progress("正在本地安装内核（版本 " + version + "）…");
+        try {
+            Class<?> qb = Class.forName("com.tencent.smtt.sdk.QbSdk");
+            java.lang.reflect.Method m = qb.getMethod("installLocalTbsCore",
+                    android.content.Context.class, int.class, String.class);
+            m.invoke(null, getApplicationContext(), version, path);
+            Util.toast(this, "本地安装完成，正在验证内核…");
+            prepareX5();
+        } catch (NoSuchMethodException e) {
+            localX5Failed("当前 TBS SDK 不支持本地安装，请改用调试页安装");
+        } catch (Throwable t) {
+            localX5Failed("本地安装失败：" + t.getMessage());
+        }
+    }
+
+    private void localX5Failed(String msg) {
+        handler.removeCallbacks(x5Timeout);
+        x5Running = false;
+        dismissX5Progress();
+        Util.toast(this, msg);
     }
 
     /** 主动准备 X5：全程显示进度，失败给出原因，避免点完只闪一下。 */
@@ -529,27 +706,42 @@ public class SettingsActivity extends BaseActivity {
     }
 
     /** 第一个二维码按仓库链接实时生成，链接变化只改 REPO_QR_URL 即可。 */
-    private void showQr(ImageView iv) {
-        if (iv == null) return;
-        Bitmap bmp = PhoneInput.qr(REPO_QR_URL, 640);
-        if (bmp != null) {
-            iv.setImageBitmap(bmp);
-        } else {
-            iv.setBackgroundColor(Color.WHITE);
-            iv.setImageDrawable(null);
-        }
+    /** 设置页只放二维码名称，点击后再弹出大图，节省整页空间。 */
+    private void bindQrButtons() {
+        View repo = findViewById(R.id.btnGithubQr);
+        View author = findViewById(R.id.btnAuthorQr);
+        View tea = findViewById(R.id.btnTeaQr);
+        if (repo != null) repo.setOnClickListener(v ->
+                showQrDialog(getString(R.string.github_qr_label), PhoneInput.qr(REPO_QR_URL, 640), 0));
+        if (author != null) author.setOnClickListener(v ->
+                showQrDialog(getString(R.string.author_qr_label), null, drawableId("author_qr")));
+        if (tea != null) tea.setOnClickListener(v ->
+                showQrDialog(getString(R.string.tea_qr_label), null, drawableId("tea_qr")));
     }
 
-    /** 二维码图放在 res/drawable/<name>.jpg；缺失时占位，避免编译/运行崩溃。 */
-    private void loadQr(ImageView iv, String name) {
-        if (iv == null) return;
-        int id = getResources().getIdentifier(name, "drawable", getPackageName());
-        if (id != 0) {
-            iv.setImageResource(id);
-        } else {
-            iv.setBackgroundColor(Color.WHITE);
-            iv.setImageDrawable(null);
-        }
+    private int drawableId(String name) {
+        return getResources().getIdentifier(name, "drawable", getPackageName());
+    }
+
+    private void showQrDialog(String title, Bitmap bmp, int resId) {
+        ImageView iv = new ImageView(this);
+        int side = Math.min(dp(420),
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.72f));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(side, side));
+        iv.setBackgroundColor(Color.WHITE);
+        iv.setPadding(dp(10), dp(10), dp(10), dp(10));
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (bmp != null) iv.setImageBitmap(bmp);
+        else if (resId != 0) iv.setImageResource(resId);
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+        box.addView(iv);
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(box)
+                .setNegativeButton("关闭", null)
+                .show();
     }
 
     private void fill() {
