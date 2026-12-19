@@ -10,29 +10,27 @@ public final class CmsApi {
     }
 
     public static List<VodCategory> categories(VodSite site) throws Exception {
-        List<VodCategory> classes = new ArrayList<>();
+        // 1) 接口直接返回 class 字段：按 ac=list → videolist → detail 逐级尝试
+        for (String q : new String[]{"ac=list", "ac=videolist&pg=1", "ac=detail&pg=1"}) {
+            List<VodCategory> classes = classesQuietly(site, q, false);
+            if (!classes.isEmpty()) return classes;
+        }
+        // 2) 接口不返回 class，只在影片条目里带 type_id/type_name，从列表反推（JSON / XML 都支持）
+        for (String q : new String[]{"ac=videolist&pg=1", "ac=detail&pg=1"}) {
+            List<VodCategory> classes = classesQuietly(site, q, true);
+            if (!classes.isEmpty()) return classes;
+        }
+        return new ArrayList<>();
+    }
+
+    /** 单次探测失败（网页、超时、空内容）不影响下一级尝试。 */
+    private static List<VodCategory> classesQuietly(VodSite site, String query, boolean fromList) {
         try {
-            classes = CmsParser.parseClasses(fetch(site, "ac=list"));
-        } catch (IOException ignored) {
+            String text = fetch(site, query);
+            return fromList ? CmsParser.classesFromList(text) : CmsParser.parseClasses(text);
+        } catch (Exception e) {
+            return new ArrayList<>();
         }
-        if (classes.isEmpty()) {
-            classes = CmsParser.parseClasses(fetch(site, "ac=videolist&pg=1"));
-        }
-        if (classes.isEmpty()) {
-            // 不少站点只有 ac=detail 才返回 class 分类
-            try {
-                classes = CmsParser.parseClasses(fetch(site, "ac=detail&pg=1"));
-            } catch (IOException ignored) {
-            }
-        }
-        if (classes.isEmpty()) {
-            // 还有的接口不返回 class，只在每条影片里带 type_id/type_name，从列表反推分类
-            try {
-                classes = CmsParser.classesFromList(fetch(site, "ac=videolist&pg=1"));
-            } catch (IOException ignored) {
-            }
-        }
-        return classes;
     }
 
     public static List<VodItem> list(VodSite site, String tid, int page) throws Exception {

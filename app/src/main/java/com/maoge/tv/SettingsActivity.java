@@ -193,6 +193,9 @@ public class SettingsActivity extends BaseActivity {
     private String webKernelLabel() {
         int v = x5Version();
         if (v > 0) return "X5 " + v;
+        // 本机装过 X5 但版本与 SDK 不配套：显式标出来，方便直接清理
+        int local = x5InstalledVersion();
+        if (local > 0) return "X5 " + local + " 不配套";
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 PackageInfo pi = android.webkit.WebView.getCurrentWebViewPackage();
@@ -203,12 +206,22 @@ public class SettingsActivity extends BaseActivity {
         return "系统 WebView";
     }
 
+    /** 本机已安装的 X5 内核版本；0 表示没装或读不到。 */
+    private int x5InstalledVersion() {
+        try {
+            return Math.max(0, com.tencent.smtt.sdk.QbSdk.getTbsVersion(this));
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
     private void refreshWebKernel() {
         if (tvWebKernel != null) tvWebKernel.setText(webKernelLabel());
     }
 
     private void showWebKernelDialog() {
         String[] items = {"X5 调试页安装（自动匹配系统，推荐）", "准备 / 更新 X5 内核",
+                "清理不配套的 X5 内核（重新匹配）",
                 "从地址安装 X5 内核", "从本地文件安装 X5 内核",
                 "打开系统 WebView 设置", "为什么不能自动升级"};
         new AlertDialog.Builder(this)
@@ -222,12 +235,15 @@ public class SettingsActivity extends BaseActivity {
                             prepareX5();
                             break;
                         case 2:
-                            installX5FromUrl();
+                            cleanX5();
                             break;
                         case 3:
-                            installX5FromLocal();
+                            installX5FromUrl();
                             break;
                         case 4:
+                            installX5FromLocal();
+                            break;
+                        case 5:
                             openWebViewSettings();
                             break;
                         default:
@@ -238,6 +254,75 @@ public class SettingsActivity extends BaseActivity {
                 })
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    /** 清理不配套的 X5：停止下载、重置 SDK 状态、删掉应用内旧内核，再重新按系统匹配。 */
+    private void cleanX5() {
+        new AlertDialog.Builder(this)
+                .setTitle("清理不配套的 X5 内核")
+                .setMessage("会停止正在进行的下载，清除本软件缓存的 X5 内核与状态文件，"
+                        + "然后重新按本机系统匹配下载。\n\n"
+                        + "系统 WebView 和其它软件安装的内核不受影响；清理后需要重新联网下载。")
+                .setPositiveButton("开始清理", (d, w) -> doCleanX5())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void doCleanX5() {
+        x5Running = true;
+        showX5Progress("正在清理旧内核…");
+        handler.postDelayed(x5Timeout, 60_000L);
+        new Thread(() -> {
+            try {
+                com.tencent.smtt.sdk.TbsDownloader.stopDownload();
+            } catch (Throwable ignored) {
+            }
+            try {
+                com.tencent.smtt.sdk.QbSdk.reset(getApplicationContext());
+            } catch (Throwable ignored) {
+            }
+            int removed = 0;
+            for (java.io.File dir : x5Dirs()) removed += deleteTree(dir);
+            removed += deleteTree(new java.io.File(getFilesDir(), "x5_core.apk"));
+            final int count = removed;
+            handler.post(() -> {
+                handler.removeCallbacks(x5Timeout);
+                x5Running = false;
+                dismissX5Progress();
+                refreshWebKernel();
+                Util.toast(SettingsActivity.this,
+                        "已清理 " + count + " 个旧内核文件，开始重新匹配下载");
+                prepareX5();
+            });
+        }, "x5-clean").start();
+    }
+
+    /** 本软件可能存放 X5 内核的目录；只动私有目录，不碰系统与其它软件。 */
+    private java.util.List<java.io.File> x5Dirs() {
+        java.util.List<java.io.File> dirs = new ArrayList<>();
+        try {
+            dirs.add(getDir("tbs", MODE_PRIVATE));
+        } catch (Throwable ignored) {
+        }
+        dirs.add(new java.io.File(getFilesDir(), "tbs"));
+        dirs.add(new java.io.File(getFilesDir(), "tbs_core"));
+        dirs.add(new java.io.File(getCacheDir(), "tbs"));
+        dirs.add(new java.io.File(getCacheDir(), "tbs_core"));
+        return dirs;
+    }
+
+    private int deleteTree(java.io.File f) {
+        if (f == null || !f.exists()) return 0;
+        int n = 1;
+        if (f.isDirectory()) {
+            java.io.File[] kids = f.listFiles();
+            if (kids != null) {
+                for (java.io.File kid : kids) n += deleteTree(kid);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+        return n;
     }
 
     /** 腾讯官方调试页会按设备与系统版本自动匹配内核，适合电视连不上默认下载地址的情况。 */
@@ -498,8 +583,9 @@ public class SettingsActivity extends BaseActivity {
                 .setMessage((detail == null ? "" : detail + "\n\n")
                         + "电视上另行安装的 X5 内核，版本必须与本软件使用的 TBS SDK（" + sdk
                         + "）匹配才会被识别；不匹配或系统不允许时，网页播放继续使用系统 WebView。"
-                        + "可重启软件后再打开本页，看内核是否变为 X5。")
-                .setPositiveButton("知道了", null)
+                        + "可先清理旧内核再重新匹配，或重启软件后回到本页查看状态。")
+                .setPositiveButton("清理并重新匹配", (d, w) -> doCleanX5())
+                .setNegativeButton("知道了", null)
                 .show();
     }
 

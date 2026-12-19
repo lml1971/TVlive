@@ -41,7 +41,35 @@ public final class CmsParser {
                             String id = JsonUtil.optString(j, "type_id", "id", "tid");
                             String name = JsonUtil.optString(j, "type_name", "name", "title");
                             if (!name.isEmpty()) out.add(new VodCategory(id, name));
+                        } else if (o != null) {
+                            // 少数接口把分类写成纯名称数组
+                            String name = String.valueOf(o).trim();
+                            if (!name.isEmpty()) out.add(new VodCategory("", name));
                         }
+                    }
+                } else {
+                    // 还有接口把分类写成 {"1":"电影","2":"连续剧"} 这种对象
+                    for (String k : new String[]{"class", "classes", "categories"}) {
+                        JSONObject obj = root.optJSONObject(k);
+                        if (obj == null) continue;
+                        JSONArray keys = obj.names();
+                        if (keys == null) continue;
+                        for (int i = 0; i < keys.length(); i++) {
+                            String key = keys.optString(i);
+                            Object v = obj.opt(key);
+                            String name = "";
+                            String id = key;
+                            if (v instanceof JSONObject) {
+                                JSONObject j = (JSONObject) v;
+                                name = JsonUtil.optString(j, "type_name", "name", "title");
+                                String inner = JsonUtil.optString(j, "type_id", "id", "tid");
+                                if (!inner.isEmpty()) id = inner;
+                            } else if (v != null) {
+                                name = String.valueOf(v).trim();
+                            }
+                            if (!name.isEmpty()) out.add(new VodCategory(id, name));
+                        }
+                        break;
                     }
                 }
             } else if (t.startsWith("<")) {
@@ -62,6 +90,14 @@ public final class CmsParser {
                 arr = listArray(new JSONObject(JsonUtil.clean(t)));
             } else if (t.startsWith("[")) {
                 arr = new JSONArray(JsonUtil.clean(t));
+            } else if (t.startsWith("<")) {
+                // XML 采集同样可能只在 <video> 里给 tid/type，没有 <class>
+                XmlDoc doc = parseXml(t);
+                for (Map<String, String> v : doc.videos) {
+                    String id = val(v, "tid", "type_id");
+                    String name = val(v, "type", "type_name");
+                    if (!name.isEmpty()) out.add(new VodCategory(id, name));
+                }
             }
             if (arr != null) {
                 for (int i = 0; i < arr.length(); i++) {
