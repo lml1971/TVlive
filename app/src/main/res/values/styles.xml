@@ -39,4 +39,19 @@
         <item name="android:textStyle">bold</item>
     </style>
 
+    <!-- 设置页使用的紧凑按钮：更矮、更窄，便于一行放多个 -->
+    <style name="Btn.Compact" parent="Btn">
+        <item name="android:minHeight">0dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:paddingRight">14dp</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="Btn.Compact.Accent" parent="Btn.Compact">
+        <item name="android:background">@drawable/bg_btn_accent</item>
+        <item name="android:textColor">#1B0E05</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
 </resources>

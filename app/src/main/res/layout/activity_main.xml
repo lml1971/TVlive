@@ -21,6 +21,8 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -80,6 +82,7 @@
                     style="@style/Btn"
                     android:layout_width="wrap_content"
                     android:layout_height="48dp"
+                    android:layout_marginEnd="20dp"
                     android:text="@string/settings" />
             </LinearLayout>
         </LinearLayout>

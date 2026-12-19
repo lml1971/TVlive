@@ -442,9 +442,7 @@ public class SettingsActivity extends BaseActivity {
         Button btnSpeed = findViewById(R.id.btnSpeedTest);
         btnSpeed.setOnClickListener(v -> runSpeedTest());
         findViewById(R.id.btnCheckUpdate).setOnClickListener(v -> AppUpdate.check(this, true));
-        showQr((ImageView) findViewById(R.id.ivGithubQr));
-        loadQr((ImageView) findViewById(R.id.ivAuthorQr), "author_qr");
-        loadQr((ImageView) findViewById(R.id.ivTeaQr), "tea_qr");
+        bindQrButtons();
 
         tvAutoUpdate.setOnClickListener(v -> {
             Prefs.setAutoUpdate(this, !Prefs.autoUpdate(this));
