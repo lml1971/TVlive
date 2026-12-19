@@ -7,6 +7,8 @@ public class VodItem {
     public String remarks = "";
     public String year = "";
     public String area = "";
+    public String typeId = "";
+    public String typeName = "";
     public VodSite site;
 
     public String subtitle(boolean withSite) {

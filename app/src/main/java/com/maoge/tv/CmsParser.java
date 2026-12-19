@@ -291,6 +291,8 @@ public final class CmsParser {
         item.remarks = Util.stripHtml(JsonUtil.optString(j, "vod_remarks", "vod_note", "remarks", "note"));
         item.year = JsonUtil.optString(j, "vod_year", "year");
         item.area = JsonUtil.optString(j, "vod_area", "area");
+        item.typeId = JsonUtil.optString(j, "type_id", "tid");
+        item.typeName = Util.stripHtml(JsonUtil.optString(j, "type_name", "type"));
         item.site = site;
         item.pic = Util.abs(site == null ? "" : site.api, item.pic);
         return item;
@@ -305,6 +307,8 @@ public final class CmsParser {
         item.remarks = val(v, "remarks", "note", "vod_remarks");
         item.year = val(v, "year", "vod_year");
         item.area = val(v, "area", "vod_area");
+        item.typeId = val(v, "tid", "type_id");
+        item.typeName = val(v, "type", "type_name");
         item.site = site;
         item.pic = Util.abs(site == null ? "" : site.api, item.pic);
         return item;

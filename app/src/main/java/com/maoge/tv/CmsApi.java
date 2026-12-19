@@ -9,28 +9,56 @@ public final class CmsApi {
     private CmsApi() {
     }
 
-    public static List<VodCategory> categories(VodSite site) throws Exception {
-        // 1) 接口直接返回 class 字段：按 ac=list → videolist → detail 逐级尝试
-        for (String q : new String[]{"ac=list", "ac=videolist&pg=1", "ac=detail&pg=1"}) {
-            List<VodCategory> classes = classesQuietly(site, q, false);
-            if (!classes.isEmpty()) return classes;
+    /** 分类探测的每一步结果，供源诊断页展示，用来区分“站点没给分类”和“请求失败”。 */
+    public static volatile String lastTrace = "";
+
+    public static List<VodCategory> categories(VodSite site) {
+        final String[] queries = {"ac=list", "ac=videolist&pg=1", "ac=detail&pg=1",
+                "ac=videolist&pg=1", "ac=detail&pg=1"};
+        final boolean[] fromList = {false, false, false, true, true};
+        final List<List<VodCategory>> found = new ArrayList<>();
+        final String[] trace = new String[queries.length];
+        for (int i = 0; i < queries.length; i++) found.add(new ArrayList<>());
+
+        // 并发探测：任一接口不通也不会把整页卡在“正在读取分类…”，单步最长 13 秒
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(queries.length);
+        for (int i = 0; i < queries.length; i++) {
+            final int idx = i;
+            pool.execute(() -> {
+                String q = queries[idx];
+                try {
+                    String text = Net.getQuick(buildUrl(site, q));
+                    List<VodCategory> list = fromList[idx]
+                            ? CmsParser.classesFromList(text)
+                            : CmsParser.parseClasses(text);
+                    trace[idx] = q + " → " + (list.isEmpty() ? "无 class" : list.size() + " 个分类");
+                    found.get(idx).addAll(list);
+                } catch (Exception e) {
+                    String msg = e.getMessage();
+                    if (msg == null || msg.isEmpty()) msg = e.getClass().getSimpleName();
+                    trace[idx] = q + " → " + msg;
+                }
+            });
         }
-        // 2) 接口不返回 class，只在影片条目里带 type_id/type_name，从列表反推（JSON / XML 都支持）
-        for (String q : new String[]{"ac=videolist&pg=1", "ac=detail&pg=1"}) {
-            List<VodCategory> classes = classesQuietly(site, q, true);
-            if (!classes.isEmpty()) return classes;
+        pool.shutdown();
+        try {
+            pool.awaitTermination(14, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < queries.length; i++) {
+            if (trace[i] == null) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(trace[i]);
+        }
+        lastTrace = sb.toString();
+
+        // 优先 class 字段，其次从影片条目反推
+        for (int i = 0; i < queries.length; i++) {
+            if (!found.get(i).isEmpty()) return new ArrayList<>(found.get(i));
         }
         return new ArrayList<>();
-    }
-
-    /** 单次探测失败（网页、超时、空内容）不影响下一级尝试。 */
-    private static List<VodCategory> classesQuietly(VodSite site, String query, boolean fromList) {
-        try {
-            String text = fetch(site, query);
-            return fromList ? CmsParser.classesFromList(text) : CmsParser.parseClasses(text);
-        } catch (Exception e) {
-            return new ArrayList<>();
-        }
     }
 
     public static List<VodItem> list(VodSite site, String tid, int page) throws Exception {

@@ -447,7 +447,7 @@ public class VodActivity extends BaseActivity {
                     tvStatus.setText("分类读取失败，仍可浏览最新内容（" + error + "）");
                 } else if (result.isEmpty()) {
                     // 探测完 ac=list/videolist/detail 仍没有分类，说明是接口本身没给
-                    tvStatus.setText("该站点没有返回分类，已显示全部内容");
+                    tvStatus.setText("该站点没有返回分类（点此看诊断），已显示全部内容");
                 }
                 if (!autoKeyword.isEmpty()) {
                     String word = autoKeyword;
@@ -627,6 +627,18 @@ public class VodActivity extends BaseActivity {
                 page = p;
                 hasMore = result.size() >= 12;
                 adapter.notifyDataSetChanged();
+                // 接口没给分类时，用影片条目自带的类型补一份，保证分类栏能出来
+                if (!searchMode && p == 1 && categories.isEmpty() && !result.isEmpty()) {
+                    java.util.LinkedHashMap<String, VodCategory> map = new java.util.LinkedHashMap<>();
+                    for (VodItem it : result) {
+                        if (it.typeName == null || it.typeName.isEmpty()) continue;
+                        map.put(it.typeId + "|" + it.typeName, new VodCategory(it.typeId, it.typeName));
+                    }
+                    if (!map.isEmpty()) {
+                        categories.addAll(VodFilter.categories(new ArrayList<>(map.values())));
+                        buildCategoryChips(-1);
+                    }
+                }
                 if (error != null) {
                     lastError = error;
                     if (!searchMode && p == 1 && autoNextSite(error)) return;
@@ -689,6 +701,9 @@ public class VodActivity extends BaseActivity {
         }
         sb.append("\n最近错误（完整）：\n")
                 .append(lastError == null || lastError.isEmpty() ? "无" : lastError);
+        if (site != null && site.isCms() && CmsApi.lastTrace != null && !CmsApi.lastTrace.isEmpty()) {
+            sb.append("\n\n分类探测（判断源没给分类还是请求失败）：\n").append(CmsApi.lastTrace);
+        }
         if (site != null && (site.isCsp() || site.isJar())) {
             String call = JarSpider.lastCall();
             if (!call.isEmpty()) sb.append("\n\n最近接口调用：").append(call);

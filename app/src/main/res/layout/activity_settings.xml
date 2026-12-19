@@ -71,7 +71,7 @@
             android:textColor="@color/text_faint"
             android:textSize="11sp" />
 
-        <!-- 双列布局：两列等宽，内容按高度均分，底部操作与版本说明整行显示 -->
+        <!-- 双列：左右按卡片高度均分，避免一列过长留下大片空白 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -224,11 +224,92 @@
                         android:orientation="vertical" />
                 </LinearLayout>
 
-                <!-- 播放内核 -->
+                <!-- 启动页背景 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_section"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        style="@style/TextSection"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="启动页背景" />
+
+                    <FrameLayout
+                        android:id="@+id/homeBackgroundPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="56dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_gradient" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:padding="4dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/backgroundStyleChips"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:clipChildren="false"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="不透明度"
+                            android:textColor="@color/text_dim"
+                            android:textSize="11sp" />
+
+                        <SeekBar
+                            android:id="@+id/backgroundAlpha"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:contentDescription="启动页背景不透明度"
+                            android:max="100" />
+
+                        <TextView
+                            android:id="@+id/tvBackgroundAlpha"
+                            android:layout_width="44dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:gravity="end"
+                            android:textColor="@color/text"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="7dp"
+                android:layout_weight="1"
+                android:clipChildren="false"
+                android:orientation="vertical">
+
+                <!-- 播放内核 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:background="@drawable/bg_section"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
@@ -315,20 +396,12 @@
                         android:textColor="@color/chip_text"
                         android:textSize="12sp" />
                 </LinearLayout>
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="7dp"
-                android:layout_weight="1"
-                android:clipChildren="false"
-                android:orientation="vertical">
 
                 <!-- 网页内核 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
                     android:background="@drawable/bg_section"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
@@ -368,79 +441,6 @@
                         android:paddingRight="14dp"
                         android:textColor="@color/chip_text"
                         android:textSize="12sp" />
-                </LinearLayout>
-
-                <!-- 启动页背景 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_section"
-                    android:orientation="vertical"
-                    android:padding="12dp">
-
-                    <TextView
-                        style="@style/TextSection"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="启动页背景" />
-
-                    <FrameLayout
-                        android:id="@+id/homeBackgroundPreview"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_gradient" />
-
-                    <HorizontalScrollView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:clipChildren="false"
-                        android:clipToPadding="false"
-                        android:padding="4dp"
-                        android:scrollbars="none">
-
-                        <LinearLayout
-                            android:id="@+id/backgroundStyleChips"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:clipChildren="false"
-                            android:orientation="horizontal" />
-                    </HorizontalScrollView>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="不透明度"
-                            android:textColor="@color/text_dim"
-                            android:textSize="11sp" />
-
-                        <SeekBar
-                            android:id="@+id/backgroundAlpha"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:layout_weight="1"
-                            android:contentDescription="启动页背景不透明度"
-                            android:max="100" />
-
-                        <TextView
-                            android:id="@+id/tvBackgroundAlpha"
-                            android:layout_width="44dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
-                            android:gravity="end"
-                            android:textColor="@color/text"
-                            android:textSize="12sp" />
-                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- 镜像与更新 -->
@@ -600,7 +600,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 保存操作整行显示，不再挤在某一列里 -->
+        <!-- 保存操作整行显示 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -633,13 +633,12 @@
                 android:text="@string/clear_cache" />
         </LinearLayout>
 
-        <!-- 版本说明整行显示，避免拖长右列造成两列长短不一 -->
+        <!-- 版本说明只留一行，与上方左对齐 -->
         <TextView
             android:id="@+id/tvAbout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:lineSpacingExtra="3dp"
             android:text="@string/about_text"
             android:textColor="@color/text_dim"
             android:textSize="11sp" />
