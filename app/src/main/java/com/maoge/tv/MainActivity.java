@@ -12,6 +12,8 @@ import android.widget.TextView;
 public class MainActivity extends BaseActivity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean bannerReady = false;
+    private final Runnable bannerReplay = this::startBanner;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,6 +39,7 @@ public class MainActivity extends BaseActivity {
             if (!ok || isDestroyed() || Notice.bannerText().isEmpty()) return;
             TextView bannerText = findViewById(R.id.bannerText);
             bannerText.setText(Notice.bannerText());
+            bannerReady = true;
             startBanner();
         }));
 
@@ -62,6 +65,13 @@ public class MainActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         HomeBackground.apply(this, findViewById(R.id.homeRoot));
+        if (bannerReady) startBanner();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopBanner();
     }
 
     /** 大屏保持原始比例，小屏整体等比缩小，避免横屏手机启动页拥挤或裁切。 */
@@ -88,14 +98,20 @@ public class MainActivity extends BaseActivity {
     protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
+        stopBanner();
+    }
+
+    private void stopBanner() {
+        handler.removeCallbacks(bannerReplay);
         View banner = findViewById(R.id.banner);
         TextView text = findViewById(R.id.bannerText);
         if (text != null) text.animate().cancel();
         if (banner != null) banner.animate().cancel();
     }
 
-    /** 条幅文字从右往左飘过（约 110dp/s），漂完自动隐藏。 */
+    /** 条幅文字从右往左循环飘过（约 110dp/s），每轮结束停留 2.5 秒再播。 */
     private void startBanner() {
+        if (isDestroyed() || isFinishing()) return;
         final View banner = findViewById(R.id.banner);
         final TextView text = findViewById(R.id.bannerText);
         if (banner == null || text == null) return;
@@ -105,6 +121,7 @@ public class MainActivity extends BaseActivity {
         android.view.ViewGroup.LayoutParams lp = text.getLayoutParams();
         lp.width = Math.max(1, fullWidth);
         text.setLayoutParams(lp);
+        handler.removeCallbacks(bannerReplay);
         banner.setVisibility(View.VISIBLE);
         banner.post(() -> {
             int parentWidth = banner.getWidth();
@@ -120,7 +137,10 @@ public class MainActivity extends BaseActivity {
                     .translationX(-textWidth)
                     .setDuration(Math.max(2500L, duration))
                     .setInterpolator(new LinearInterpolator())
-                    .withEndAction(() -> banner.setVisibility(View.GONE))
+                    .withEndAction(() -> {
+                        banner.setVisibility(View.GONE);
+                        handler.postDelayed(bannerReplay, 2500L);
+                    })
                     .start();
         });
     }
