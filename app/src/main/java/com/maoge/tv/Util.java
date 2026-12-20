@@ -36,17 +36,25 @@ public final class Util {
                 || pm.hasSystemFeature("android.hardware.type.television");
     }
 
-    /** 豆瓣图床校验 Referer，缺失会返回 418，需要带请求头加载。 */
+    /** 解析 TVBox 图片地址携带的 @Referer，并为豆瓣图床补齐请求头。 */
     public static Object imageUrl(String url) {
-        if (url == null || url.isEmpty()) return "";
-        String low = url.toLowerCase(Locale.US);
-        if (low.contains("doubanio.com") || low.contains("douban.com")) {
-            return new GlideUrl(url, new LazyHeaders.Builder()
-                    .addHeader("Referer", "https://movie.douban.com/")
+        if (url == null || url.trim().isEmpty()) return "";
+        String value = url.trim();
+        String referer = "";
+        int marker = value.toLowerCase(Locale.US).lastIndexOf("@referer=");
+        if (marker > 0) {
+            referer = value.substring(marker + "@referer=".length()).trim();
+            value = value.substring(0, marker).trim();
+        }
+        if (value.startsWith("//")) value = "https:" + value;
+        String low = value.toLowerCase(Locale.US);
+        if (!referer.isEmpty() || low.contains("doubanio.com") || low.contains("douban.com")) {
+            return new GlideUrl(value, new LazyHeaders.Builder()
+                    .addHeader("Referer", referer.isEmpty() ? "https://movie.douban.com/" : referer)
                     .addHeader("User-Agent", Net.UA)
                     .build());
         }
-        return url;
+        return value;
     }
 
     public static String md5(String s) {
