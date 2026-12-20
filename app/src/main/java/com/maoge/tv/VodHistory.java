@@ -41,12 +41,7 @@ public final class VodHistory {
             List<Entry> list = GSON.fromJson(json, new TypeToken<List<Entry>>() {
             }.getType());
             if (list == null) return new ArrayList<>();
-            // 旧历史里可能残留成人条目，读取时一并过滤
-            List<Entry> out = new ArrayList<>();
-            for (Entry e : list) {
-                if (e != null && !VodFilter.isAdult(e.title)) out.add(e);
-            }
-            return out;
+            return list;
         } catch (Exception e) {
             return new ArrayList<>();
         }
@@ -60,7 +55,6 @@ public final class VodHistory {
             title = VodSession.item.name.trim();
         }
         if (title.isEmpty()) return;
-        if (VodFilter.isAdult(title)) return; // 成人内容不写入播放历史
         VodSite realSite = detail.site != null ? detail.site : site;
 
         Entry e = new Entry();

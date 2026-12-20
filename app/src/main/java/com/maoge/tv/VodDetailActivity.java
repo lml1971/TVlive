@@ -62,12 +62,6 @@ public class VodDetailActivity extends BaseActivity {
             finish();
             return;
         }
-        if (VodFilter.isAdult(item.name, item.remarks)) {
-            Util.toast(this, "该内容已被过滤，已为你屏蔽");
-            finish();
-            return;
-        }
-
         imgPoster = findViewById(R.id.imgPoster);
         tvTitle = findViewById(R.id.tvTitle);
         tvMeta = findViewById(R.id.tvMeta);
@@ -275,11 +269,6 @@ public class VodDetailActivity extends BaseActivity {
     }
 
     private void bindDetail() {
-        if (VodFilter.isAdult(detail.name, detail.remarks)) {
-            Util.toast(this, "该内容已被过滤，已为你屏蔽");
-            finish();
-            return;
-        }
         VodSession.detail = detail;
         String name = detail.name.isEmpty() ? item.name : detail.name;
         tvTitle.setText(name);

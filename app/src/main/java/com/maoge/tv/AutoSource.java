@@ -186,10 +186,9 @@ final class AutoSource {
 
     private static Found trySite(Context app, VodSite site, String title, String episodeName,
                                  int episodeIndex, int episodeCount) throws Exception {
-        if (VodFilter.isAdult(site.name)) return null;
         VodItem best = null;
         for (String query : titleVariants(title)) {
-            List<VodItem> hits = VodFilter.items(SpiderHub.search(site, query, 1));
+            List<VodItem> hits = SpiderHub.search(site, query, 1);
             best = pickItem(hits, query);
             if (best == null && !query.equals(title)) best = pickItem(hits, title);
             if (best != null) break;

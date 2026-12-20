@@ -91,7 +91,7 @@ final class DoubanApi {
                 item.remarks = rate.isEmpty() || "0.0".equals(rate) ? "" : "豆瓣 " + rate + " 分";
                 item.area = "豆瓣";
                 item.site = site;
-                if (!VodFilter.isAdult(item)) out.add(item);
+                out.add(item);
             }
         } catch (Exception ignored) {
         }

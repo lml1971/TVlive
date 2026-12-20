@@ -70,6 +70,7 @@ public class VodActivity extends BaseActivity {
 
     private VideoAdapter adapter;
     private final ExecutorService executor = Executors.newFixedThreadPool(6);
+    private final ExecutorService categoryProbeExecutor = Executors.newSingleThreadExecutor();
     private Hud hud;
     private final android.os.Handler hudHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
@@ -163,9 +164,9 @@ public class VodActivity extends BaseActivity {
         lines.clear();
         lines.addAll(result);
         if (line == null) {
-            String last = Prefs.lastVodLine(this);
+            // 每次重新进入点播都使用大师兄脚本；其它线路只在本次手动切换后使用。
             for (VodCatalog.Line l : lines) {
-                if (last != null && last.equals(l.url)) {
+                if (l.name != null && l.name.contains("大师兄")) {
                     line = l;
                     break;
                 }
@@ -423,7 +424,7 @@ public class VodActivity extends BaseActivity {
             List<VodCategory> list = new ArrayList<>();
             String err = null;
             try {
-                list = VodFilter.categories(SpiderHub.categories(s));
+                list = SpiderHub.categories(s);
             } catch (Throwable e) {
                 // 缺类等 Error 也要转成提示，否则后台线程直接崩掉
                 err = e.toString();
@@ -443,6 +444,7 @@ public class VodActivity extends BaseActivity {
                     tid = "";
                 }
                 buildCategoryChips(-1);
+                prune360EmptyCategories(s, result, seq);
                 if (error != null) {
                     lastError = "分类读取：" + error;
                     tvStatus.setText("分类读取失败，仍可浏览最新内容（" + error + "）");
@@ -463,6 +465,49 @@ public class VodActivity extends BaseActivity {
                 loadItems(false);
             });
         });
+    }
+
+    /** 360 的分类逐个试取第一页，确认空列表后隐藏；请求失败不误删分类。 */
+    private void prune360EmptyCategories(VodSite target, List<VodCategory> source, int seq) {
+        String identity = (target.name == null ? "" : target.name) + " "
+                + (target.api == null ? "" : target.api);
+        if (!identity.contains("360")) return;
+        for (VodCategory category : source) {
+            if (category == null || category.id == null || category.id.isEmpty()) continue;
+            categoryProbeExecutor.execute(() -> {
+                final List<VodItem> probe;
+                try {
+                    probe = SpiderHub.list(target, category.id, 1);
+                } catch (Throwable ignored) {
+                    return;
+                }
+                if (probe == null || !probe.isEmpty()) return;
+                runOnUiThread(() -> {
+                    if (seq != catSeq || site != target) return;
+                    String key = catKey(category);
+                    if (emptyCats.contains(key)) return;
+                    boolean selected = catId(category).equals(tid);
+                    emptyCats.add(key);
+                    if (selected) {
+                        selectedCat = 0;
+                        tid = "";
+                    } else if (!tid.isEmpty()) {
+                        int visibleIndex = 1;
+                        selectedCat = 0;
+                        for (VodCategory c : categories) {
+                            if (emptyCats.contains(catKey(c))) continue;
+                            if (catId(c).equals(tid)) {
+                                selectedCat = visibleIndex;
+                                break;
+                            }
+                            visibleIndex++;
+                        }
+                    }
+                    buildCategoryChips(-1);
+                    if (selected) loadItems(false);
+                });
+            });
+        }
     }
 
     /** 部分 CSP 的 class 只有名称没有 type_id，非 CMS 源用名称当 tid 试一次。 */
@@ -614,7 +659,6 @@ public class VodActivity extends BaseActivity {
                 // 只捕 Exception 会让后台线程崩溃，表现为软件直接退出
                 err = e.toString();
             }
-            list = VodFilter.items(list);
             final List<VodItem> result = list;
             final boolean showDouban = doubanLoaded || (doubanHome && p > 1);
             final String error = err;
@@ -638,7 +682,7 @@ public class VodActivity extends BaseActivity {
                         map.put(it.typeId + "|" + it.typeName, new VodCategory(it.typeId, it.typeName));
                     }
                     if (!map.isEmpty()) {
-                        categories.addAll(VodFilter.categories(new ArrayList<>(map.values())));
+                        categories.addAll(new ArrayList<>(map.values()));
                         buildCategoryChips(-1);
                     }
                 }
@@ -945,10 +989,6 @@ public class VodActivity extends BaseActivity {
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
                     .into(holder.poster);
             holder.itemView.setOnClickListener(v -> {
-                if (VodFilter.isAdult(item.name, item.remarks)) {
-                    Util.toast(VodActivity.this, "该内容已被过滤，已为你屏蔽");
-                    return;
-                }
                 VodSession.site = item.site != null ? item.site : site;
                 VodSession.item = item;
                 VodSession.detail = null;
@@ -987,6 +1027,8 @@ public class VodActivity extends BaseActivity {
         if (hud != null) hud.stop();
         requestSeq++;
         lineSeq++;
+        catSeq++;
         executor.shutdownNow();
+        categoryProbeExecutor.shutdownNow();
     }
 }

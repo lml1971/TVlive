@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -432,16 +431,8 @@ public final class VodCatalog {
             if (s.isCsp() || s.isJar()) key += "|" + s.spiderJar + "|" + s.jar;
             if (!dedup.containsKey(key)) dedup.put(key, s);
         }
-        List<VodSite> out = new ArrayList<>(dedup.values());
-        Collections.sort(out, new Comparator<VodSite>() {
-            @Override
-            public int compare(VodSite a, VodSite b) {
-                int ka = kindOrder(a), kb = kindOrder(b);
-                if (ka != kb) return ka - kb;
-                return a.name.compareToIgnoreCase(b.name);
-            }
-        });
-        return out;
+        // 保留接口自身的站点顺序，只去重，不再按类型或名称重排。
+        return new ArrayList<>(dedup.values());
     }
 
     private static boolean isPythonScript(String url) {
@@ -456,16 +447,6 @@ public final class VodCatalog {
                 .matcher(html);
         while (m.find() && urls.size() < 3) urls.add(m.group());
         return new ArrayList<>(urls);
-    }
-
-    private static int kindOrder(VodSite s) {
-        if (s.isCms()) return 0;
-        if (s.isDrpy()) return 1;
-        if (s.isJs()) return 2;
-        if (s.isPy()) return 3;
-        if (s.isJar()) return 4;
-        if (s.isCsp()) return 5;
-        return 6;
     }
 
     private static List<VodSite> parseConfig(String text, Line line) {
@@ -711,7 +692,6 @@ public final class VodCatalog {
         VodSite site = new VodSite();
         site.name = VodSite.cleanName(name.isEmpty() ? key : name);
         if (site.name.isEmpty()) site.name = line.name;
-        if (VodFilter.isAdult(site.name)) return null;
         site.key = Util.md5(kind + "|" + api + "|" + ext);
         site.type = String.valueOf(type);
         site.api = api;
@@ -837,7 +817,7 @@ public final class VodCatalog {
                 s.configUrl = o.optString("configUrl");
                 s.kind = o.optString("kind", "cms");
                 s.searchable = o.optBoolean("searchable", true);
-                if (!s.api.isEmpty() && !VodFilter.isAdult(s.name)) out.add(s);
+                if (!s.api.isEmpty()) out.add(s);
             }
             if (timeOut != null) timeOut[0] = root.optLong("time", 0);
             return out;
