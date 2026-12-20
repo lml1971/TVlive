@@ -208,17 +208,20 @@ public final class LiveRepository {
     }
 
     /**
-     * 解析后的通用整理：频道里出现网页地址时标记为网页直播（起播交给 WebView），
-     * 混合频道再按用户偏好决定先直链还是先网页；纯直链频道保持不变。
+     * 解析后的通用整理：仅 JSON 频道表（如 WebViewTV频道）里出现网页地址时标记为网页直播，
+     * 起播交给 WebView；m3u / txt 源里大量无扩展名的直链（RTP、/raw/mp4/xxx 等）
+     * 仍按直链播放，不能被误判成网页。
      */
-    private static List<LiveGroup> prepareParsed(Context app, List<LiveGroup> parsed) {
+    private static List<LiveGroup> prepareParsed(Context app, List<LiveGroup> parsed, boolean jsonDoc) {
         boolean preferDirect = Prefs.webPreferDirect(app);
         for (LiveGroup group : parsed) {
             for (Channel channel : group.channels) {
-                for (String url : channel.urls) {
-                    if (!WebPage.isMediaUrl(url)) {
-                        channel.web = true;
-                        break;
+                if (jsonDoc) {
+                    for (String url : channel.urls) {
+                        if (!WebPage.isMediaUrl(url)) {
+                            channel.web = true;
+                            break;
+                        }
                     }
                 }
                 if (!channel.web || channel.urls.size() < 2) continue;
@@ -238,6 +241,13 @@ public final class LiveRepository {
         return parsed;
     }
 
+    /** 频道表是否是 JSON 文档。 */
+    private static boolean isJsonDoc(String text) {
+        if (text == null) return false;
+        String s = text.trim();
+        return s.startsWith("[") || s.startsWith("{");
+    }
+
     /** 内置直播分类中的一个接口；央视直播页会解析成频道墙，其它网页按“网页直播”处理。 */
     private static String loadBuiltin(Context app, String url, List<LiveGroup> all) {
         try {
@@ -253,7 +263,7 @@ public final class LiveRepository {
                 all.add(webGroup(app, url));
                 return null;
             }
-            merge(all, prepareParsed(app, LiveParser.parse(text, url)));
+            merge(all, prepareParsed(app, LiveParser.parse(text, url), isJsonDoc(text)));
             return null;
         } catch (Exception e) {
             // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就交给 WebView 打开
