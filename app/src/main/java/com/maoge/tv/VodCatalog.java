@@ -55,7 +55,7 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
-    private static final int SCHEMA = 6;
+    private static final int SCHEMA = 7;
     private static final String LINES_FILE = "vod_lines.json";
     private static final String SITES_PREFIX = "vod_sites_v2_";
 
@@ -141,33 +141,65 @@ public final class VodCatalog {
         }, "vod-lines").start();
     }
 
+    /** 点播线路顺序：大师兄等内置脚本 → 茂哥聚合等内置接口 → 自定义脚本 → 自定义接口。 */
     private static List<Line> fetchLines(Context app) throws Exception {
         List<Line> out = new ArrayList<>();
-        // 用户添加的 Python 点播脚本逐条成为独立线路，内置脚本始终排在最后。
-        int scriptNo = 1;
-        for (String script : Prefs.vodScripts(app)) {
-            if (script == null || script.trim().isEmpty()) continue;
-            String label = Prefs.sourceName(app, script);
-            if (label.isEmpty()) label = Prefs.customLabel(app, script, false);
-            if (label.isEmpty()) label = scriptNo == 1 ? "点播脚本" : "点播脚本" + scriptNo;
-            out.add(new Line(label, script.trim()));
-            scriptNo++;
+        Set<String> seen = new HashSet<>();
+        Exception lastError = null;
+
+        // 1. 内置点播脚本（大师兄）
+        for (String script : BuiltinConfig.vodScriptUrls()) {
+            addScriptLine(app, out, seen, script);
         }
+        // 2. 内置点播聚合（茂哥聚合）
         try {
-            out.addAll(fetchConfigLines(app));
+            out.addAll(fetchConfigLines(app, BuiltinConfig.vodUrls(), seen));
         } catch (Exception e) {
-            // 聚合加载失败时仍保留脚本线路，保证“只填了脚本”的用户能直接用。
-            if (out.isEmpty()) throw e;
+            lastError = e;
         }
+        // 3. 自定义脚本
+        List<String> customScripts = new ArrayList<>();
+        addSource(customScripts, Prefs.customVodScript(app));
+        customScripts.addAll(Prefs.extraVodScripts(app));
+        for (String script : customScripts) {
+            addScriptLine(app, out, seen, script);
+        }
+        // 4. 自定义接口
+        List<String> customSources = new ArrayList<>();
+        addSource(customSources, Prefs.customVodUrl(app));
+        customSources.addAll(Prefs.extraVods(app));
+        try {
+            out.addAll(fetchConfigLines(app, customSources, seen));
+        } catch (Exception e) {
+            lastError = e;
+        }
+        if (out.isEmpty() && lastError != null) throw lastError;
         return out;
     }
 
-    private static List<Line> fetchConfigLines(Context app) throws Exception {
+    private static void addSource(List<String> list, String url) {
+        if (url == null) return;
+        String s = url.trim();
+        if (!s.isEmpty() && !list.contains(s)) list.add(s);
+    }
+
+    /** 脚本逐条成为独立线路；名称优先用远程配置里的名称。 */
+    private static void addScriptLine(Context app, List<Line> out, Set<String> seen, String script) {
+        String s = script == null ? "" : script.trim();
+        if (s.isEmpty() || !seen.add(s)) return;
+        String label = Prefs.sourceName(app, s);
+        if (label.isEmpty()) label = Prefs.customLabel(app, s, false);
+        if (label.isEmpty()) label = "点播脚本";
+        out.add(new Line(label, s));
+    }
+
+    private static List<Line> fetchConfigLines(Context app, List<String> sources, Set<String> seen)
+            throws Exception {
         List<Line> out = new ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>();
         Exception lastError = null;
         // 内置接口（可多条，可命名）+ 用户添加的接口全部加载，互不覆盖。
-        for (String source : Prefs.vodUrls(app)) {
+        for (String source : sources) {
+            if (source == null || source.trim().isEmpty()) continue;
             try {
                 String text = Net.getSmart(source);
                 if (WebPage.isPage(text)) {
