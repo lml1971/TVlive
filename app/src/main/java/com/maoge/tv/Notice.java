@@ -12,12 +12,10 @@ import java.util.List;
 final class Notice {
 
     private static final String[] RAW_MARQUEE = {
-            Obf.d("JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVk8iMz01RhxESkI="),
-            Obf.d("JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdYng/DBUuHAtEKzR7PkZTVEEZQzIMDWRdFlUkJDF4V0pE")
+            Obf.d("JTMgJlAIHx1BRH0JDidQAFFjJDchVhxTURlcMhJMbnZPBHRycRQTF3UEExYXQCIOFjwUaAUVcxoBH1xZWjoGBmVHAVU=")
     };
     private static final String[] RAW_BANNER = {
-            Obf.d("JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVkMsKTozURxESkI="),
-            Obf.d("JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdYng/DBUuHAtEKzR7PkZTVEEZQzIMDWRRGE8jIiZ4V0pE")
+            Obf.d("JTMgJlAIHx1BRH0JDidQAFFjJDchVhxTURlcMhJMbnZPBHRycRQTF3UEExYXQCIOFjwUaAUVcxoBH1BXQD0AEWVHAVU=")
     };
     interface Callback {
         void onDone(boolean ok);

@@ -44,11 +44,78 @@ public final class LiveRepository {
         return defaultLabel(context, mode, index);
     }
 
-    /** 每次进入直播的默认源：远程内置（茂哥直播）；没有则退回第一个内置源。 */
+    /** 每次进入直播的默认源：茂哥直播；没有则退回第一个内置源。 */
     public static int defaultLiveIndex(Context context) {
         Context app = context.getApplicationContext();
-        int i = Prefs.liveUrls(app).indexOf(BuiltinConfig.remoteLive());
+        List<String> urls = Prefs.liveUrls(app);
+        for (int i = 0; i < urls.size(); i++) {
+            String name = Prefs.sourceName(app, urls.get(i));
+            if (name != null && name.contains("茂哥直播")) return i;
+        }
+        int i = urls.indexOf(BuiltinConfig.remoteLive());
         return i < 0 ? 0 : i;
+    }
+
+    /** 直播源顺序里的一个条目：模式（内置 / 脚本）与对应列表下标。 */
+    static final class SourceRef {
+        final String mode;
+        final int index;
+
+        SourceRef(String mode, int index) {
+            this.mode = mode;
+            this.index = index;
+        }
+    }
+
+    /**
+     * 直播源显示顺序：茂哥直播等内置源 → 脚本源（名称以远程配置为准）→
+     * WebViewTV频道 → 自定义源。脚本与 WebViewTV 都来自远程配置。
+     */
+    static List<SourceRef> orderedSources(Context context) {
+        Context app = context.getApplicationContext();
+        List<String> lives = Prefs.liveUrls(app);
+        List<String> scripts = Prefs.liveScripts(app);
+        java.util.Set<String> builtinLives = new java.util.HashSet<>(BuiltinConfig.liveUrls());
+        java.util.Set<String> builtinScripts =
+                new java.util.HashSet<>(BuiltinConfig.liveScriptUrls());
+        List<SourceRef> out = new ArrayList<>();
+        // 1. 内置直播源（WebViewTV频道留到脚本源之后）
+        for (int i = 0; i < lives.size(); i++) {
+            String url = lives.get(i);
+            if (builtinLives.contains(url) && !isWebViewTv(app, url)) {
+                out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
+            }
+        }
+        // 2. 内置脚本源
+        for (int i = 0; i < scripts.size(); i++) {
+            if (builtinScripts.contains(scripts.get(i))) {
+                out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
+            }
+        }
+        // 3. WebViewTV频道
+        for (int i = 0; i < lives.size(); i++) {
+            String url = lives.get(i);
+            if (builtinLives.contains(url) && isWebViewTv(app, url)) {
+                out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
+            }
+        }
+        // 4. 自定义直播源与自定义脚本
+        for (int i = 0; i < lives.size(); i++) {
+            if (!builtinLives.contains(lives.get(i))) {
+                out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
+            }
+        }
+        for (int i = 0; i < scripts.size(); i++) {
+            if (!builtinScripts.contains(scripts.get(i))) {
+                out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
+            }
+        }
+        return out;
+    }
+
+    private static boolean isWebViewTv(Context app, String url) {
+        String name = Prefs.sourceName(app, url);
+        return name != null && name.toLowerCase(java.util.Locale.US).contains("webviewtv");
     }
 
     private static String defaultLabel(Context context, String mode, int index) {
@@ -140,64 +207,20 @@ public final class LiveRepository {
         return Prefs.liveUrls(app);
     }
 
-    /** 内置直播分类中的一个接口；央视直播页会解析成频道墙，其它网页按“网页直播”处理。 */
-    private static String loadBuiltin(Context app, String url, List<LiveGroup> all) {
-        final boolean snapshot = BuiltinConfig.isWebViewTvFull(url);
-        try {
-            // 快照源优先读本地缓存，避免开机时等待境外网络
-            String text = snapshot ? BuiltinConfig.webviewTvChannels(app) : Net.getSmart(url);
-            if (CctvLive.isLivePage(url)) {
-                List<LiveGroup> groups = CctvLive.parse(text);
-                if (!groups.isEmpty()) {
-                    merge(all, groups);
-                    return null;
-                }
-            }
-            if (WebPage.isPage(text)) {
-                all.add(webGroup(app, url));
-                return null;
-            }
-            List<LiveGroup> parsed = LiveParser.parse(text, url);
-            if (snapshot) {
-                // 内置频道只保留央视、国家、卫视三个分组。
-                List<LiveGroup> selected = new ArrayList<>();
-                for (int i = 0; i < parsed.size() && i < 3; i++) {
-                    selected.add(parsed.get(i));
-                }
-                parsed = selected;
-                // 该源以官方网页为主，但保留少数 M3U8/FLV 等原生直链线路。
-                for (LiveGroup group : parsed) {
-                    for (Channel channel : group.channels) {
-                        for (String source : channel.urls) {
-                            if (!WebPage.isMediaUrl(source)) {
-                                channel.web = true;
-                                break;
-                            }
-                        }
+    /**
+     * 解析后的通用整理：频道里出现网页地址时标记为网页直播（起播交给 WebView），
+     * 混合频道再按用户偏好决定先直链还是先网页；纯直链频道保持不变。
+     */
+    private static List<LiveGroup> prepareParsed(Context app, List<LiveGroup> parsed) {
+        boolean preferDirect = Prefs.webPreferDirect(app);
+        for (LiveGroup group : parsed) {
+            for (Channel channel : group.channels) {
+                for (String url : channel.urls) {
+                    if (!WebPage.isMediaUrl(url)) {
+                        channel.web = true;
+                        break;
                     }
                 }
-                // 混合频道按用户设置决定默认线路：电视上优先直链可走硬解。
-                orderWebLines(app, parsed);
-            }
-            merge(all, parsed);
-            return null;
-        } catch (Exception e) {
-            // 快照源不能退化成“网页直播”，否则会把 JSON 地址当成播放页打开
-            if (snapshot) return rootMessage(e);
-            // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就交给 WebView 打开
-            if (WebPage.looksLikeUrl(url)) {
-                all.add(webGroup(app, url));
-                return null;
-            }
-            return e.getClass().getSimpleName() + ": " + e.getMessage();
-        }
-    }
-
-    /** 网页与直链并存的频道，按用户偏好重排线路；纯网页或纯直链频道保持不变。 */
-    private static void orderWebLines(Context app, List<LiveGroup> groups) {
-        boolean preferDirect = Prefs.webPreferDirect(app);
-        for (LiveGroup group : groups) {
-            for (Channel channel : group.channels) {
                 if (!channel.web || channel.urls.size() < 2) continue;
                 List<String> media = new ArrayList<>();
                 List<String> web = new ArrayList<>();
@@ -211,6 +234,34 @@ public final class LiveRepository {
                 channel.urls.clear();
                 channel.urls.addAll(ordered);
             }
+        }
+        return parsed;
+    }
+
+    /** 内置直播分类中的一个接口；央视直播页会解析成频道墙，其它网页按“网页直播”处理。 */
+    private static String loadBuiltin(Context app, String url, List<LiveGroup> all) {
+        try {
+            String text = Net.getSmart(url);
+            if (CctvLive.isLivePage(url)) {
+                List<LiveGroup> groups = CctvLive.parse(text);
+                if (!groups.isEmpty()) {
+                    merge(all, groups);
+                    return null;
+                }
+            }
+            if (WebPage.isPage(text)) {
+                all.add(webGroup(app, url));
+                return null;
+            }
+            merge(all, prepareParsed(app, LiveParser.parse(text, url)));
+            return null;
+        } catch (Exception e) {
+            // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就交给 WebView 打开
+            if (WebPage.looksLikeUrl(url)) {
+                all.add(webGroup(app, url));
+                return null;
+            }
+            return e.getClass().getSimpleName() + ": " + e.getMessage();
         }
     }
 

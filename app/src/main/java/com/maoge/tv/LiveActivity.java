@@ -409,34 +409,26 @@ public class LiveActivity extends BaseActivity {
         });
     }
 
-    /** 加载失败时按内置源、脚本源顺序尝试；配置源不参与自动切换。 */
+    /** 加载失败时按显示顺序尝试其它接口；配置源不参与自动切换。 */
     private boolean loadNextSource(boolean keep) {
-        final String[] order = {
-                Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
-        final List<String> modes = new ArrayList<>();
-        final List<Integer> indices = new ArrayList<>();
+        List<LiveRepository.SourceRef> refs = LiveRepository.orderedSources(this);
         int current = -1;
-        for (String mode : order) {
-            int count = LiveRepository.sourceCount(this, mode);
-            for (int i = 0; i < count; i++) {
-                if (mode.equals(currentMode) && i == currentSourceIndex) {
-                    current = modes.size();
-                }
-                modes.add(mode);
-                indices.add(i);
+        for (int i = 0; i < refs.size(); i++) {
+            LiveRepository.SourceRef r = refs.get(i);
+            if (r.mode.equals(currentMode) && r.index == currentSourceIndex) {
+                current = i;
+                break;
             }
         }
-        int size = modes.size();
+        int size = refs.size();
         for (int k = 1; k <= size; k++) {
-            int next = (current + k + size) % size;
-            String mode = modes.get(next);
-            int index = indices.get(next);
-            String key = mode + ":" + index;
+            LiveRepository.SourceRef r = refs.get((current + k + size) % size);
+            String key = r.mode + ":" + r.index;
             if (triedModes.contains(key)) continue;
             triedModes.add(key);
             Util.toast(this, "当前接口不可用，尝试"
-                    + LiveRepository.sourceLabel(this,mode, index) + "…");
-            loadSource(keep, mode, index);
+                    + LiveRepository.sourceLabel(this, r.mode, r.index) + "…");
+            loadSource(keep, r.mode, r.index);
             return true;
         }
         return false;
@@ -930,32 +922,28 @@ public class LiveActivity extends BaseActivity {
         return false;
     }
 
-    /** 当前接口不可用时，逐个尝试其他独立接口并继续找同名节目；自动换源不碰配置源。 */
+    /** 当前接口不可用时，按显示顺序逐个尝试其他接口并继续找同名节目；自动换源不碰配置源。 */
     private boolean tryModeFallback() {
         if (current == null) return false;
         long now = System.currentTimeMillis();
         if (now - lastModeFallbackAt < 120_000) return false;
-        String[] order = {Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
-        for (String mode : order) {
-            int count = LiveRepository.sourceCount(this, mode);
-            for (int i = 0; i < count; i++) {
-                if (mode.equals(currentMode) && i == currentSourceIndex) continue;
-                String key = mode + ":" + i;
-                if (triedModes.contains(key)) continue;
-                triedModes.add(key);
-                lastModeFallbackAt = now;
-                pendingChannelName = current.name;
-                pendingChannelGroup = current.group;
-                failedChannels.clear();
-                failedUrls.clear();
-                sameSourceRetries = 0;
-                scriptRefreshes = 0;
-                handler.removeCallbacks(scriptRefreshRunnable);
-                Util.toast(this, "当前源无同节目，自动切换"
-                        + LiveRepository.sourceLabel(this,mode, i) + "…");
-                loadSource(false, mode, i);
-                return true;
-            }
+        for (LiveRepository.SourceRef r : LiveRepository.orderedSources(this)) {
+            if (r.mode.equals(currentMode) && r.index == currentSourceIndex) continue;
+            String key = r.mode + ":" + r.index;
+            if (triedModes.contains(key)) continue;
+            triedModes.add(key);
+            lastModeFallbackAt = now;
+            pendingChannelName = current.name;
+            pendingChannelGroup = current.group;
+            failedChannels.clear();
+            failedUrls.clear();
+            sameSourceRetries = 0;
+            scriptRefreshes = 0;
+            handler.removeCallbacks(scriptRefreshRunnable);
+            Util.toast(this, "当前源无同节目，自动切换"
+                    + LiveRepository.sourceLabel(this, r.mode, r.index) + "…");
+            loadSource(false, r.mode, r.index);
+            return true;
         }
         return false;
     }
@@ -1310,34 +1298,24 @@ public class LiveActivity extends BaseActivity {
 
     private void showModeDialog() {
         if (overlayVisible) hideOverlay();
-        final String[] order = {
-                Prefs.LIVE_MODE_BUILTIN, Prefs.LIVE_MODE_SCRIPT};
-        final List<String> modes = new ArrayList<>();
-        final List<Integer> indices = new ArrayList<>();
+        final List<LiveRepository.SourceRef> refs = LiveRepository.orderedSources(this);
         final List<String> labels = new ArrayList<>();
         int checked = 0;
-        for (String mode : order) {
-            int count = LiveRepository.sourceCount(this, mode);
-            for (int i = 0; i < count; i++) {
-                if (mode.equals(currentMode) && i == currentSourceIndex) {
-                    checked = labels.size();
-                }
-                modes.add(mode);
-                indices.add(i);
-                labels.add(LiveRepository.sourceLabel(this,mode, i));
-            }
+        for (int i = 0; i < refs.size(); i++) {
+            LiveRepository.SourceRef r = refs.get(i);
+            if (r.mode.equals(currentMode) && r.index == currentSourceIndex) checked = i;
+            labels.add(LiveRepository.sourceLabel(this, r.mode, r.index));
         }
         new AlertDialog.Builder(this)
                 .setTitle("选择直播源")
                 .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
                     d.dismiss();
-                    String mode = modes.get(which);
-                    int index = indices.get(which);
-                    if (mode.equals(currentMode) && index == currentSourceIndex) return;
+                    LiveRepository.SourceRef r = refs.get(which);
+                    if (r.mode.equals(currentMode) && r.index == currentSourceIndex) return;
                     failedChannels.clear();
                     failedUrls.clear();
                     triedModes.clear();
-                    loadSource(false, mode, index);
+                    loadSource(false, r.mode, r.index);
                 })
                 .setNegativeButton("取消", null)
                 .show();
