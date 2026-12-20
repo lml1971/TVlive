@@ -51,7 +51,6 @@ public class SettingsActivity extends BaseActivity {
     private View backgroundPreview;
     private TextView tvBackgroundAlpha;
     private TextView tvPlayerEngine;
-    private TextView tvWebLine;
     private TextView tvWebKernel;
     private final List<TextView> chipViews = new ArrayList<>();
     private final List<TextView> backgroundStyleViews = new ArrayList<>();
@@ -158,29 +157,13 @@ public class SettingsActivity extends BaseActivity {
         if (tvPlayerEngine != null) tvPlayerEngine.setText(Prefs.playerEngineLabel(this));
     }
 
-    /** 网页频道线路优先级与网页内核状态。 */
+    /** 网页内核状态。 */
     private void bindWebPanel() {
-        tvWebLine = findViewById(R.id.tvWebLine);
         tvWebKernel = findViewById(R.id.tvWebKernel);
-        refreshWebLine();
-        tvWebLine.setOnClickListener(v -> {
-            boolean next = !Prefs.webPreferDirect(this);
-            Prefs.setWebPreferDirect(this, next);
-            refreshWebLine();
-            Util.toast(this, next
-                    ? "网页频道已改为优先直链，重新进入直播生效"
-                    : "网页频道已改为优先网页，重新进入直播生效");
-        });
         refreshWebKernel();
         tvWebKernel.setOnClickListener(v -> showWebKernelDialog());
         // X5 在后台异步准备，稍后再刷新一次状态
         tvWebKernel.postDelayed(this::refreshWebKernel, 4000);
-    }
-
-    private void refreshWebLine() {
-        if (tvWebLine != null) {
-            tvWebLine.setText(Prefs.webPreferDirect(this) ? "优先直链" : "优先网页");
-        }
     }
 
     /** 当前实际可用的网页内核：X5 就绪优先展示，否则显示系统 WebView 版本。 */

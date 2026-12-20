@@ -485,15 +485,6 @@ public final class Prefs {
         sp(c).edit().putFloat("play_speed", speed).apply();
     }
 
-    /** 网页频道同时有网页与直链时，默认先用网页；开启后先用直链（电视走硬解更流畅）。 */
-    public static boolean webPreferDirect(Context c) {
-        return sp(c).getBoolean("web_prefer_direct", false);
-    }
-
-    public static void setWebPreferDirect(Context c, boolean v) {
-        sp(c).edit().putBoolean("web_prefer_direct", v).apply();
-    }
-
     /** 默认不在开机时提示更新；用户可在设置的检查更新区域主动开启。 */
     public static boolean autoUpdate(Context c) {
         return sp(c).getBoolean("auto_update", false);

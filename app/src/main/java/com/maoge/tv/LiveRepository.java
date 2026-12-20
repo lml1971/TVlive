@@ -208,11 +208,12 @@ public final class LiveRepository {
     }
 
     /**
-     * 解析后的通用整理：频道里出现网页地址时标记为网页直播（起播交给 WebView），
-     * 混合频道再按用户偏好决定先直链还是先网页；纯直链频道保持不变。
+     * 解析后的通用整理：仅 JSON 频道表（如 WebViewTV频道）里出现网页地址时标记为网页直播，
+     * 起播交给 WebView。m3u / txt 源的线路顺序保持源文件原样（测速软件已提前排好），
+     * 不做任何重排，也不把无扩展名直链误判成网页。
      */
-    private static List<LiveGroup> prepareParsed(Context app, List<LiveGroup> parsed) {
-        boolean preferDirect = Prefs.webPreferDirect(app);
+    private static List<LiveGroup> prepareParsed(List<LiveGroup> parsed, boolean jsonDoc) {
+        if (!jsonDoc) return parsed;
         for (LiveGroup group : parsed) {
             for (Channel channel : group.channels) {
                 for (String url : channel.urls) {
@@ -221,21 +222,16 @@ public final class LiveRepository {
                         break;
                     }
                 }
-                if (!channel.web || channel.urls.size() < 2) continue;
-                List<String> media = new ArrayList<>();
-                List<String> web = new ArrayList<>();
-                for (String url : channel.urls) {
-                    if (WebPage.isMediaUrl(url)) media.add(url);
-                    else web.add(url);
-                }
-                if (media.isEmpty() || web.isEmpty()) continue;
-                List<String> ordered = preferDirect ? media : web;
-                ordered.addAll(preferDirect ? web : media);
-                channel.urls.clear();
-                channel.urls.addAll(ordered);
             }
         }
         return parsed;
+    }
+
+    /** 频道表是否是 JSON 文档。 */
+    private static boolean isJsonDoc(String text) {
+        if (text == null) return false;
+        String s = text.trim();
+        return s.startsWith("[") || s.startsWith("{");
     }
 
     /** 内置直播分类中的一个接口；央视直播页会解析成频道墙，其它网页按“网页直播”处理。 */
@@ -253,7 +249,7 @@ public final class LiveRepository {
                 all.add(webGroup(app, url));
                 return null;
             }
-            merge(all, prepareParsed(app, LiveParser.parse(text, url)));
+            merge(all, prepareParsed(LiveParser.parse(text, url), isJsonDoc(text)));
             return null;
         } catch (Exception e) {
             // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就交给 WebView 打开
