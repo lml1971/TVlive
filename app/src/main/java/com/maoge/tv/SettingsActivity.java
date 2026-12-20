@@ -37,9 +37,9 @@ public class SettingsActivity extends BaseActivity {
     private static final String SOURCE_LIVE = "live";
     private static final String SOURCE_VOD = "vod";
 
-    /** 设置页第一个二维码指向的软件仓库地址。 */
+    /** 设置页二维码指向的软件下载页。 */
     private static final String REPO_QR_URL =
-            "https://wj.lmlcyp.ccwu.cc/raw/%E8%BD%AF%E4%BB%B6%E4%BB%93%E5%BA%93/maogetv_v2.apk";
+            "https://wj.lmlcyp.ccwu.cc/?p=%E8%8C%82%E5%93%A5%E5%BD%B1%E8%A7%86%2F";
 
     private EditText etLive;
     private EditText etVod;
@@ -875,25 +875,14 @@ public class SettingsActivity extends BaseActivity {
         });
     }
 
-    /** 第一个二维码按仓库链接实时生成，链接变化只改 REPO_QR_URL 即可。 */
-    /** 设置页只放二维码名称，点击后再弹出大图，节省整页空间。 */
+    /** 设置页只放软件下载二维码名称，点击后再弹出大图，节省整页空间。 */
     private void bindQrButtons() {
         View repo = findViewById(R.id.btnGithubQr);
-        View author = findViewById(R.id.btnAuthorQr);
-        View tea = findViewById(R.id.btnTeaQr);
         if (repo != null) repo.setOnClickListener(v ->
-                showQrDialog(getString(R.string.github_qr_label), PhoneInput.qr(REPO_QR_URL, 640), 0));
-        if (author != null) author.setOnClickListener(v ->
-                showQrDialog(getString(R.string.author_qr_label), null, drawableId("author_qr")));
-        if (tea != null) tea.setOnClickListener(v ->
-                showQrDialog(getString(R.string.tea_qr_label), null, drawableId("tea_qr")));
+                showQrDialog(getString(R.string.github_qr_label), PhoneInput.qr(REPO_QR_URL, 640)));
     }
 
-    private int drawableId(String name) {
-        return getResources().getIdentifier(name, "drawable", getPackageName());
-    }
-
-    private void showQrDialog(String title, Bitmap bmp, int resId) {
+    private void showQrDialog(String title, Bitmap bmp) {
         ImageView iv = new ImageView(this);
         int side = Math.min(dp(420),
                 (int) (getResources().getDisplayMetrics().heightPixels * 0.72f));
@@ -902,7 +891,6 @@ public class SettingsActivity extends BaseActivity {
         iv.setPadding(dp(10), dp(10), dp(10), dp(10));
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         if (bmp != null) iv.setImageBitmap(bmp);
-        else if (resId != 0) iv.setImageResource(resId);
         LinearLayout box = new LinearLayout(this);
         box.setGravity(Gravity.CENTER);
         box.setPadding(dp(16), dp(8), dp(16), dp(8));

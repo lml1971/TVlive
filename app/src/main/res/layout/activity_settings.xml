@@ -567,34 +567,6 @@
                             android:text="@string/github_qr_label"
                             android:textColor="@color/chip_text"
                             android:textSize="12sp" />
-
-                        <TextView
-                            android:id="@+id/btnAuthorQr"
-                            android:layout_width="0dp"
-                            android:layout_height="36dp"
-                            android:layout_marginStart="8dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:text="@string/author_qr_label"
-                            android:textColor="@color/chip_text"
-                            android:textSize="12sp" />
-
-                        <TextView
-                            android:id="@+id/btnTeaQr"
-                            android:layout_width="0dp"
-                            android:layout_height="36dp"
-                            android:layout_marginStart="8dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_chip"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:text="@string/tea_qr_label"
-                            android:textColor="@color/chip_text"
-                            android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>

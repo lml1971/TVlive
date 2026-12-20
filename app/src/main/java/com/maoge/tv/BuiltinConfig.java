@@ -59,22 +59,19 @@ final class BuiltinConfig {
     private BuiltinConfig() {
     }
 
-    /** 默认直播固定使用 WebViewTV频道。 */
+    /** 默认直播源使用茂哥直播。 */
     static String live() {
-        return WEBVIEW_TV_FULL;
+        return remoteLive();
     }
 
-    /** 远程下发的第一个直播源（茂哥直播）；作为每次进入直播的默认源。 */
+    /** 远程下发的直播源（茂哥直播）；作为每次进入直播的默认源。 */
     static String remoteLive() {
         return first(lives);
     }
 
-    /** 内置直播源顺序：WebViewTV频道、茂哥直播，其后才是用户添加的接口。 */
+    /** 内置直播源只有茂哥直播。 */
     static List<String> liveUrls() {
-        List<String> out = new ArrayList<>();
-        out.add(WEBVIEW_TV_FULL);
-        for (String url : urls(lives)) if (!out.contains(url)) out.add(url);
-        return out;
+        return urls(lives);
     }
 
     static boolean isWebViewTvFull(String url) {
@@ -200,10 +197,12 @@ final class BuiltinConfig {
         final Context app = context.getApplicationContext();
         SharedPreferences sp = app.getSharedPreferences(SP, Context.MODE_PRIVATE);
         // 远程配置是明文，本地缓存一律按密文保存，读出来再解封
-        lives = parseLives(Obf.unseal(sp.getString("live", "")));
-        vods = parseLives(Obf.unseal(sp.getString("vod", "")));
-        liveScripts = parseLives(Obf.unseal(sp.getString("live_script", "")));
-        vodScripts = parseLives(Obf.unseal(sp.getString("vod_script", "")));
+        // 固定两路源：直播只留茂哥直播、点播只留大师兄脚本。旧缓存读出来也一并过滤，
+        // 软件退出再进入不会把已移除的源带回来。
+        lives = keepMaogeLive(parseLives(Obf.unseal(sp.getString("live", ""))));
+        vods = new ArrayList<>();
+        liveScripts = new ArrayList<>();
+        vodScripts = keepDashixiong(parseLives(Obf.unseal(sp.getString("vod_script", ""))));
         synchronized (BuiltinConfig.class) {
             if (loading) return;
             loading = true;
@@ -292,10 +291,11 @@ final class BuiltinConfig {
             }
         }
         if (!any) return false;
-        if (hasLives) lives = newLives;
-        if (hasVods) vods = newVods;
-        if (hasLiveScripts) liveScripts = newLiveScripts;
-        if (hasVodScripts) vodScripts = newVodScripts;
+        // 持久化前同样只留茂哥直播与大师兄脚本，缓存里不再出现其它源
+        if (hasLives) lives = keepMaogeLive(newLives);
+        if (hasVods) vods = new ArrayList<>();
+        if (hasLiveScripts) liveScripts = new ArrayList<>();
+        if (hasVodScripts) vodScripts = keepDashixiong(newVodScripts);
         app.getSharedPreferences(SP, Context.MODE_PRIVATE).edit()
                 .putString("live", Obf.seal(joinSources(lives)))
                 .putString("vod", Obf.seal(joinSources(vods)))
@@ -303,6 +303,36 @@ final class BuiltinConfig {
                 .putString("vod_script", Obf.seal(joinSources(vodScripts)))
                 .apply();
         return true;
+    }
+
+    /** 直播源只保留“茂哥直播”；远程改名时退回第一条，避免完全没有直播源。 */
+    private static List<LiveSource> keepMaogeLive(List<LiveSource> src) {
+        List<LiveSource> out = new ArrayList<>();
+        LiveSource pick = null;
+        for (LiveSource s : src) {
+            if (s.name.contains("茂哥直播")) {
+                pick = s;
+                break;
+            }
+        }
+        if (pick == null && !src.isEmpty()) pick = src.get(0);
+        if (pick != null) out.add(pick);
+        return out;
+    }
+
+    /** 点播源只保留“大师兄”脚本；远程改名时退回第一条。 */
+    private static List<LiveSource> keepDashixiong(List<LiveSource> src) {
+        List<LiveSource> out = new ArrayList<>();
+        LiveSource pick = null;
+        for (LiveSource s : src) {
+            if (s.name.contains("大师兄")) {
+                pick = s;
+                break;
+            }
+        }
+        if (pick == null && !src.isEmpty()) pick = src.get(0);
+        if (pick != null) out.add(pick);
+        return out;
     }
 
     /** 解析一行接口：支持 名称|地址、名称｜地址、纯地址。 */
