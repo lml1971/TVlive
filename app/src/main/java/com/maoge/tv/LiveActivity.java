@@ -438,8 +438,7 @@ public class LiveActivity extends BaseActivity {
             String key = r.mode + ":" + r.index;
             if (triedModes.contains(key)) continue;
             triedModes.add(key);
-            Util.toast(this, "当前接口不可用，尝试"
-                    + LiveRepository.sourceLabel(this, r.mode, r.index) + "…");
+            Log.i(TAG, "接口不可用，尝试" + LiveRepository.sourceLabel(this, r.mode, r.index));
             loadSource(keep, r.mode, r.index);
             return true;
         }
@@ -706,7 +705,7 @@ public class LiveActivity extends BaseActivity {
         if (readySince > 0 && !NanoHost.isNanoUrl(playingRaw) && canRetrySameSource()) {
             sameSourceRetries++;
             int attempt = sameSourceRetryCount();
-            Util.toast(this, "直播中断，正在重连（" + attempt + "/" + sameSourceRetryLimit() + "）…");
+            Log.i(TAG, "直播中断，重连 " + attempt + "/" + sameSourceRetryLimit());
             final String key = current.key();
             final int retrySource = sourceIndex;
             final int retryToken = playToken;
@@ -729,7 +728,7 @@ public class LiveActivity extends BaseActivity {
                     NanoHost.mediaActivity(this, sid, "reopenRequired");
                     NanoHost.invalidate(this, sid);
                 }
-                Util.toast(this, "直播源中断，正在重新寻源…");
+                Log.i(TAG, "直播源中断，重新寻源");
                 playNano();
                 return;
             }
@@ -751,7 +750,7 @@ public class LiveActivity extends BaseActivity {
         if (Prefs.LIVE_MODE_SCRIPT.equals(currentMode) && scriptRefreshes < 3
                 && now - lastScriptRefreshAt > 15000) {
             scriptRefreshes++;
-            Util.toast(this, "直播地址失效，正在后台刷新源…");
+            Log.i(TAG, "直播地址失效，后台刷新源");
             refreshCurrentChannel(true);
             return;
         }
@@ -787,8 +786,6 @@ public class LiveActivity extends BaseActivity {
         final int retrySeq = loadSeq;
         final int retryToken = playToken;
         Log.w(TAG, "self-heal " + attempt + "/" + limit + ": " + reason);
-        Util.toast(this, "直播源异常（" + reason + "），正在自动重连（"
-                + attempt + "/" + limit + "）…");
         long delay = Prefs.LIVE_MODE_SCRIPT.equals(currentMode)
                 ? 250L + attempt * 250L : 1000L;
         handler.postDelayed(() -> {
@@ -883,7 +880,7 @@ public class LiveActivity extends BaseActivity {
             showError("没有可用频道");
             return;
         }
-        Util.toast(this, "无可用线路，切换：" + groups.get(next[0]).channels.get(next[1]).name);
+        Log.i(TAG, "无可用线路，切换：" + groups.get(next[0]).channels.get(next[1]).name);
         playAt(next[0], next[1], 0, false);
     }
 
@@ -927,7 +924,7 @@ public class LiveActivity extends BaseActivity {
                 if (!want.equals(Epg.canon(c.name))) continue;
                 int si = firstUntriedUrl(c);
                 if (si < 0) continue;
-                Util.toast(this, "同节目换源：" + c.name + " · " + g.name);
+                Log.i(TAG, "同节目换源：" + c.name + " · " + g.name);
                 playAt(gi, ci, si, false);
                 return true;
             }
@@ -953,8 +950,8 @@ public class LiveActivity extends BaseActivity {
             sameSourceRetries = 0;
             scriptRefreshes = 0;
             handler.removeCallbacks(scriptRefreshRunnable);
-            Util.toast(this, "当前源无同节目，自动切换"
-                    + LiveRepository.sourceLabel(this, r.mode, r.index) + "…");
+            Log.i(TAG, "当前源无同节目，自动切换"
+                    + LiveRepository.sourceLabel(this, r.mode, r.index));
             loadSource(false, r.mode, r.index);
             return true;
         }
