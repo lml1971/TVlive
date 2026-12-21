@@ -1205,14 +1205,11 @@ public class LiveActivity extends BaseActivity {
         if (ci < 0) ci += g.channels.size();
         scriptRefreshes = 0;
         playAt(groupIndex, ci, 0, true);
-        Util.toast(this, g.channels.get(ci).name);    }
+    }
 
     private void switchSource(int delta) {
         if (current == null) return;
-        if (current.urls.size() <= 1) {
-            Util.toast(this, "当前频道只有一个源");
-            return;
-        }
+        if (current.urls.size() <= 1) return;
         failedUrls.clear();
         sameSourceRetries = 0;
         hijackRetries = 0;
@@ -1227,7 +1224,6 @@ public class LiveActivity extends BaseActivity {
         updateOsd();
         playCurrent();
         showOsd();
-        Util.toast(this, "线路 " + (sourceIndex + 1) + "/" + current.urls.size());
     }
 
     private void jumpToNumber(int number) {
@@ -1242,7 +1238,6 @@ public class LiveActivity extends BaseActivity {
         }
         int[] pos = flat.get(number - 1);
         playAt(pos[0], pos[1], 0, true);
-        Util.toast(this, groups.get(pos[0]).channels.get(pos[1]).name);
     }
 
     private void checkStall() {

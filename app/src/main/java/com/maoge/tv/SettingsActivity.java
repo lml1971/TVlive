@@ -1,13 +1,17 @@
 package com.maoge.tv;
 
+import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -25,7 +29,9 @@ import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
 
+import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class SettingsActivity extends BaseActivity {
@@ -33,6 +39,9 @@ public class SettingsActivity extends BaseActivity {
     private static final int REQ_LOCAL_LIVE = 1001;
     private static final int REQ_LOCAL_VOD = 1003;
     private static final int REQ_LOCAL_BG = 1004;
+    /** 电视端自带文件浏览需要的存储读取权限。 */
+    private static final int REQ_PICK_PERM = 1005;
+    private int pendingPickReq = REQ_LOCAL_BG;
 
     // 两类接口：具体是普通源还是脚本，由软件按地址判断
     private static final String SOURCE_LIVE = "live";
@@ -1377,21 +1386,145 @@ public class SettingsActivity extends BaseActivity {
 
     /** 选择本地接口文件：导入到私有目录后，把 file:// 地址填进对应输入框。 */
     private void pickLocal(int req) {
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("*/*");
-        try {
-            startActivityForResult(i, req);
-        } catch (Exception e) {
+        // 电视盒子普遍没有系统文件选择器（点了只弹“无文件管理器”），改用自带浏览界面
+        if (!isTvDevice()) {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
             try {
-                Intent g = new Intent(Intent.ACTION_GET_CONTENT);
-                g.addCategory(Intent.CATEGORY_OPENABLE);
-                g.setType("*/*");
-                startActivityForResult(g, req);
-            } catch (Exception ex) {
-                Util.toast(this, "当前设备没有文件选择器，可用扫码或手动输入");
+                startActivityForResult(i, req);
+                return;
+            } catch (Exception e) {
+                try {
+                    Intent g = new Intent(Intent.ACTION_GET_CONTENT);
+                    g.addCategory(Intent.CATEGORY_OPENABLE);
+                    g.setType("*/*");
+                    startActivityForResult(g, req);
+                    return;
+                } catch (Exception ignored) {
+                }
             }
         }
+        showLocalPicker(req);
+    }
+
+    private boolean isTvDevice() {
+        return getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                || (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
+                == Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    /** 自带文件浏览：先取存储读取权限，再让用户在电视遥控器上逐个目录点进去选文件。 */
+    private void showLocalPicker(int req) {
+        pendingPickReq = req;
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.READ_MEDIA_IMAGES,
+                        Manifest.permission.READ_MEDIA_VIDEO}, REQ_PICK_PERM);
+                return;
+            }
+        } else if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, REQ_PICK_PERM);
+            return;
+        }
+        List<File> roots = storageRoots();
+        if (roots.size() == 1) {
+            browseDir(roots.get(0), req);
+            return;
+        }
+        String[] names = new String[roots.size()];
+        for (int i = 0; i < roots.size(); i++) names[i] = roots.get(i).getAbsolutePath();
+        new AlertDialog.Builder(this)
+                .setTitle("选择存储位置")
+                .setItems(names, (d, which) -> browseDir(roots.get(which), req))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private List<File> storageRoots() {
+        List<File> roots = new ArrayList<>();
+        File inner = Environment.getExternalStorageDirectory();
+        if (inner != null && inner.isDirectory()) roots.add(inner);
+        File[] vols = new File("/storage").listFiles();
+        if (vols != null) {
+            for (File v : vols) {
+                String name = v.getName();
+                if ("emulated".equals(name) || "self".equals(name)) continue;
+                if (v.isDirectory() && !roots.contains(v)) roots.add(v);
+            }
+        }
+        return roots;
+    }
+
+    /** 目录浏览弹窗：目录继续进入，文件交给 onActivityResult 里原有的导入流程。 */
+    private void browseDir(File dir, int req) {
+        File[] raw = dir.listFiles();
+        List<File> dirs = new ArrayList<>();
+        List<File> files = new ArrayList<>();
+        if (raw != null) {
+            for (File f : raw) {
+                if (f.isHidden()) continue;
+                if (f.isDirectory()) dirs.add(f);
+                else if (f.isFile() && f.canRead() && f.length() > 0) files.add(f);
+            }
+        }
+        Collections.sort(dirs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        Collections.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+
+        final List<File> targets = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
+        File parent = dir.getParentFile();
+        if (parent != null) {
+            targets.add(parent);
+            labels.add("⬆ 上级目录");
+        }
+        for (File d : dirs) {
+            targets.add(d);
+            labels.add("[文件夹] " + d.getName());
+        }
+        for (File f : files) {
+            targets.add(f);
+            labels.add(f.getName() + "   " + (f.length() / 1024 + "KB"));
+        }
+
+        String title = dir.getAbsolutePath();
+        if (title.length() > 40) title = "…" + title.substring(title.length() - 39);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setNegativeButton("取消", null);
+        if (targets.isEmpty()) {
+            b.setMessage("这个目录里没有可读取的文件");
+        } else {
+            b.setItems(labels.toArray(new CharSequence[0]), (d, which) -> {
+                File f = targets.get(which);
+                if (f.isDirectory()) {
+                    browseDir(f, req);
+                } else {
+                    Intent data = new Intent();
+                    data.setData(Uri.fromFile(f));
+                    onActivityResult(req, RESULT_OK, data);
+                }
+            });
+        }
+        b.show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode != REQ_PICK_PERM) return;
+        boolean granted = results.length > 0;
+        for (int r : results) {
+            if (r != PackageManager.PERMISSION_GRANTED) granted = false;
+        }
+        if (!granted) {
+            Util.toast(this, "未授予存储权限，可在系统设置里开启后重试");
+            return;
+        }
+        showLocalPicker(pendingPickReq);
     }
 
     @Override

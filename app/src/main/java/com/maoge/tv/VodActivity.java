@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -32,6 +33,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class VodActivity extends BaseActivity {
+
+    private static final String TAG = "VodActivity";
 
     private final List<VodSite> allSites = new ArrayList<>();
     private final List<VodCategory> categories = new ArrayList<>();
@@ -370,13 +373,12 @@ public class VodActivity extends BaseActivity {
         if (pick >= 0) {
             String why = reason == null ? "" : reason.trim();
             if (why.length() > 60) why = why.substring(0, 60) + "…";
-            Util.toast(this, "源「" + site.name + "」失败" + (why.isEmpty() ? "" : "：" + why)
-                    + "，已切下一个源");
+            Log.i(TAG, "源「" + site.name + "」失败" + (why.isEmpty() ? "" : "：" + why) + "，切下一个源");
             selectSite(allSites.get(pick));
             return true;
         }
         if (autoNextLine(reason)) {
-            Util.toast(this, "本线路源不可用，已自动切换线路");
+            Log.i(TAG, "本线路源不可用，自动切换线路");
             return true;
         }
         return false;
@@ -716,7 +718,6 @@ public class VodActivity extends BaseActivity {
                             selectedCat = 0;
                             tid = "";
                             buildCategoryChips(0);
-                            Util.toast(VodActivity.this, "「" + empty.name + "」暂无内容，已隐藏");
                             loadItems(false);
                             return;
                         }

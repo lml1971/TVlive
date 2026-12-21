@@ -123,7 +123,6 @@ public class PlayerActivity extends BaseActivity {
                     outroHandled = true;
                     VodDetail.VodSource src = detail.source(sourceIndex);
                     if (src != null && episodeIndex + 1 < src.episodes.size()) {
-                        Util.toast(PlayerActivity.this, "已跳过片尾，自动播放下一集");
                         step(1);
                     } else {
                         player.seekTo(duration);
@@ -204,7 +203,6 @@ public class PlayerActivity extends BaseActivity {
         // 从历史记录进入时恢复上次播放进度；否则主动到历史里找本剧当前集的进度
         resumePos = getIntent().getLongExtra("position", 0);
         if (resumePos <= 0) resumePos = historyPosition();
-        if (resumePos > 0) Util.toast(this, "已续播到上次进度");
         findViewById(R.id.btnPlayPause).requestFocus();
         showControls();
     }
@@ -702,20 +700,15 @@ public class PlayerActivity extends BaseActivity {
                         autoHops = 0;
                         badKeys.clear();
                         triedSources.clear();
-                        Util.toast(PlayerActivity.this, "自动换源成功，已恢复播放");
                     }
                 }
 
                 @Override
                 public void onEnded() {
                     if (token != playToken) return;
-                    if (outroHandled) {
-                        Util.toast(PlayerActivity.this, "已跳过片尾，播放结束");
-                        return;
-                    }
+                    if (outroHandled) return;
                     VodDetail.VodSource src = detail.source(sourceIndex);
                     if (src != null && episodeIndex + 1 < src.episodes.size()) step(1);
-                    else Util.toast(PlayerActivity.this, "播放结束");
                 }
 
                 @Override
@@ -802,7 +795,7 @@ public class PlayerActivity extends BaseActivity {
             sourceIndex = i;
             if (episodeIndex >= s.episodes.size()) episodeIndex = s.episodes.size() - 1;
             if (episodeIndex < 0) episodeIndex = 0;
-            Util.toast(this, "当前清晰度线路不可用，自动切换");
+            Log.i(TAG, "线路不可用，自动切换 " + i);
             playCurrent(true);
             return true;
         }
@@ -838,7 +831,6 @@ public class PlayerActivity extends BaseActivity {
         progress.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.VISIBLE);
         errorText.setText("播放失败，正在自动换源…");
-        Util.toast(this, "播放失败，正在自动寻找其它源…");
 
         autoExecutor.execute(() -> AutoSource.search(this, title, epName, epIndex, epCount, cur,
                 new HashSet<>(badKeys), new AutoSource.Callback() {
@@ -903,7 +895,7 @@ public class PlayerActivity extends BaseActivity {
         if (src != null && episodeIndex < src.episodes.size()) {
             tvEpisode.setText(src.name + " · " + src.episodes.get(episodeIndex).name);
         }
-        Util.toast(this, "已找到可用源：" + site.name);
+        Log.i(TAG, "自动换源成功：" + (site == null ? "" : site.name));
         playCurrent(true);
     }
 
