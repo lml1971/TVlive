@@ -764,7 +764,7 @@ public class SettingsActivity extends BaseActivity {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setText(Prefs.homeBackgroundCustomUrl(this));
-        input.setHint("图片地址（http/https），或点「本地」导入");
+        input.setHint("图片 / 视频地址（http/https），或点「本地」导入");
         input.setTextColor(ContextCompat.getColor(this, R.color.text));
         input.setHintTextColor(ContextCompat.getColor(this, R.color.text_faint));
         input.setBackgroundResource(R.drawable.bg_input);
@@ -777,8 +777,8 @@ public class SettingsActivity extends BaseActivity {
         scan.setAllCaps(false);
         scan.setTextColor(ContextCompat.getColor(this, R.color.text));
         scan.setBackgroundResource(R.drawable.bg_btn);
-        scan.setOnClickListener(v -> PhoneInput.show(this, "扫码填写背景图片",
-                "手机扫码后粘贴图片地址", input.getText().toString().trim(),
+        scan.setOnClickListener(v -> PhoneInput.show(this, "扫码填写背景地址",
+                "手机扫码后粘贴图片 / 视频地址", input.getText().toString().trim(),
                 text -> input.setText(text.trim())));
 
         Button local = new Button(this);
@@ -809,8 +809,8 @@ public class SettingsActivity extends BaseActivity {
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("自定义启动页背景")
-                .setMessage("远程：填图片网址，可用「扫码」在手机上粘贴；"
-                        + "本地：从手机 / U 盘选一张图片，导入后可长期使用。")
+                .setMessage("远程：填图片或视频网址，可用「扫码」在手机上粘贴；"
+                        + "本地：从手机 / U 盘选图片或视频，导入后可长期使用。")
                 .setView(box)
                 .setPositiveButton("保存", (d, w) -> saveCustomBackground(input.getText().toString()))
                 .setNegativeButton("取消", null)
@@ -826,11 +826,11 @@ public class SettingsActivity extends BaseActivity {
     private void saveCustomBackground(String raw) {
         String url = raw == null ? "" : raw.trim();
         if (url.isEmpty()) {
-            Util.toast(this, "请填写图片地址，或点「本地」导入");
+            Util.toast(this, "请填写图片 / 视频地址，或点「本地」导入");
             return;
         }
         if (!url.startsWith("http") && !LocalConfig.isLocal(url)) {
-            Util.toast(this, "图片地址需以 http/https 开头");
+            Util.toast(this, "背景地址需以 http/https 开头");
             return;
         }
         Prefs.setHomeBackgroundCustomUrl(this, url);
@@ -1398,18 +1398,21 @@ public class SettingsActivity extends BaseActivity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        // 启动页背景：本地图片导入后直接应用
+        // 启动页背景：本地图片 / 视频导入后直接应用
         if (requestCode == REQ_LOCAL_BG) {
             final Uri bgUri = data.getData();
+            final boolean isVideo = HomeBackground.isVideoName(LocalConfig.displayName(this, bgUri));
             new Thread(() -> {
                 try {
-                    String url = LocalConfig.importFrom(this, bgUri, "home");
+                    long max = isVideo ? LocalConfig.MAX_MEDIA : 8L * 1024 * 1024;
+                    String url = LocalConfig.importFrom(this, bgUri, "home", max);
                     runOnUiThread(() -> {
                         Prefs.setHomeBackgroundCustomUrl(this, url);
                         Prefs.setHomeBackgroundStyle(this, HomeBackground.STYLE_CUSTOM);
                         refreshBackgroundStyles();
                         HomeBackground.apply(this, backgroundPreview);
-                        Util.toast(this, "已导入本地背景，返回首页生效");
+                        Util.toast(this, isVideo ? "已导入本地视频背景，返回首页生效"
+                                : "已导入本地图片背景，返回首页生效");
                     });
                 } catch (Exception e) {
                     String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();

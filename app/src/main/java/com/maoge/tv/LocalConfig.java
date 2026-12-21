@@ -22,6 +22,8 @@ public final class LocalConfig {
 
     public static final String SCHEME = "file://";
     private static final long MAX = 8L * 1024 * 1024;
+    /** 视频背景等媒体文件允许更大体积。 */
+    public static final long MAX_MEDIA = 512L * 1024 * 1024;
 
     private LocalConfig() {
     }
@@ -38,6 +40,11 @@ public final class LocalConfig {
 
     /** 复制所选文件到私有目录并返回 file:// 地址；slot 为固定槽位名，避免路径注入。 */
     public static String importFrom(Context c, Uri uri, String slot) throws IOException {
+        return importFrom(c, uri, slot, MAX);
+    }
+
+    /** 同上，maxBytes 用于背景视频这类大文件。 */
+    public static String importFrom(Context c, Uri uri, String slot, long maxBytes) throws IOException {
         if (uri == null) throw new IOException("没有选择文件");
         File dst = new File(dir(c), slot + ext(c, uri));
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
@@ -48,7 +55,9 @@ public final class LocalConfig {
                 int n;
                 while ((n = in.read(buf)) != -1) {
                     total += n;
-                    if (total > MAX) throw new IOException("文件超过 8MB");
+                    if (total > maxBytes) {
+                        throw new IOException("文件超过 " + (maxBytes / (1024 * 1024)) + "MB");
+                    }
                     out.write(buf, 0, n);
                 }
             }
