@@ -578,12 +578,23 @@ public final class Prefs {
                 .apply();
     }
 
+    /** 启动页背景样式：0~3 内置渐变，4 为自定义图片。 */
     public static int homeBackgroundStyle(Context c) {
-        return Math.max(0, Math.min(3, sp(c).getInt("home_background_style", 0)));
+        return Math.max(0, Math.min(4, sp(c).getInt("home_background_style", 0)));
     }
 
     public static void setHomeBackgroundStyle(Context c, int style) {
-        sp(c).edit().putInt("home_background_style", Math.max(0, Math.min(3, style))).apply();
+        sp(c).edit().putInt("home_background_style", Math.max(0, Math.min(4, style))).apply();
+    }
+
+    /** 自定义启动页背景：远程图片地址或本地导入的 file:// 地址。 */
+    public static String homeBackgroundCustomUrl(Context c) {
+        String v = sp(c).getString("home_background_custom", "");
+        return v == null ? "" : v.trim();
+    }
+
+    public static void setHomeBackgroundCustomUrl(Context c, String url) {
+        sp(c).edit().putString("home_background_custom", url == null ? "" : url.trim()).apply();
     }
 
     /** 启动页渐变不透明度：0 完全透明，100 完全不透明。 */

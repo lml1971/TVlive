@@ -32,6 +32,7 @@ public class SettingsActivity extends BaseActivity {
 
     private static final int REQ_LOCAL_LIVE = 1001;
     private static final int REQ_LOCAL_VOD = 1003;
+    private static final int REQ_LOCAL_BG = 1004;
 
     // 两类接口：具体是普通源还是脚本，由软件按地址判断
     private static final String SOURCE_LIVE = "live";
@@ -709,6 +710,8 @@ public class SettingsActivity extends BaseActivity {
                 Prefs.setHomeBackgroundStyle(this, style);
                 refreshBackgroundStyles();
                 HomeBackground.apply(this, backgroundPreview);
+                // 选中自定义时打开远程 / 本地设置，再次点击可继续修改
+                if (style == HomeBackground.STYLE_CUSTOM) showCustomBackgroundDialog();
             });
             backgroundStyleChips.addView(chip);
             backgroundStyleViews.add(chip);
@@ -754,6 +757,95 @@ public class SettingsActivity extends BaseActivity {
 
     private void updateBackgroundAlpha(int alpha) {
         if (tvBackgroundAlpha != null) tvBackgroundAlpha.setText(alpha + "%");
+    }
+
+    /** 自定义启动页背景：远程图片地址（可扫码粘贴）或本地图片导入。 */
+    private void showCustomBackgroundDialog() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(Prefs.homeBackgroundCustomUrl(this));
+        input.setHint("图片地址（http/https），或点「本地」导入");
+        input.setTextColor(ContextCompat.getColor(this, R.color.text));
+        input.setHintTextColor(ContextCompat.getColor(this, R.color.text_faint));
+        input.setBackgroundResource(R.drawable.bg_input);
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        // 电视上长地址不好敲，保留扫码回填
+        Button scan = new Button(this);
+        scan.setText("扫码");
+        scan.setTextSize(13);
+        scan.setAllCaps(false);
+        scan.setTextColor(ContextCompat.getColor(this, R.color.text));
+        scan.setBackgroundResource(R.drawable.bg_btn);
+        scan.setOnClickListener(v -> PhoneInput.show(this, "扫码填写背景图片",
+                "手机扫码后粘贴图片地址", input.getText().toString().trim(),
+                text -> input.setText(text.trim())));
+
+        Button local = new Button(this);
+        local.setText("本地");
+        local.setTextSize(13);
+        local.setAllCaps(false);
+        local.setTextColor(ContextCompat.getColor(this, R.color.text));
+        local.setBackgroundResource(R.drawable.bg_btn);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        LinearLayout.LayoutParams scanLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(48));
+        scanLp.setMarginStart(dp(8));
+        row.addView(scan, scanLp);
+        LinearLayout.LayoutParams localLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(48));
+        localLp.setMarginStart(dp(8));
+        row.addView(local, localLp);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        box.addView(row, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("自定义启动页背景")
+                .setMessage("远程：填图片网址，可用「扫码」在手机上粘贴；"
+                        + "本地：从手机 / U 盘选一张图片，导入后可长期使用。")
+                .setView(box)
+                .setPositiveButton("保存", (d, w) -> saveCustomBackground(input.getText().toString()))
+                .setNegativeButton("取消", null)
+                .setNeutralButton("清除自定义", (d, w) -> clearCustomBackground())
+                .create();
+        local.setOnClickListener(v -> {
+            dialog.dismiss();
+            pickLocal(REQ_LOCAL_BG);
+        });
+        dialog.show();
+    }
+
+    private void saveCustomBackground(String raw) {
+        String url = raw == null ? "" : raw.trim();
+        if (url.isEmpty()) {
+            Util.toast(this, "请填写图片地址，或点「本地」导入");
+            return;
+        }
+        if (!url.startsWith("http") && !LocalConfig.isLocal(url)) {
+            Util.toast(this, "图片地址需以 http/https 开头");
+            return;
+        }
+        Prefs.setHomeBackgroundCustomUrl(this, url);
+        Prefs.setHomeBackgroundStyle(this, HomeBackground.STYLE_CUSTOM);
+        refreshBackgroundStyles();
+        HomeBackground.apply(this, backgroundPreview);
+        Util.toast(this, "已应用自定义背景，返回首页生效");
+    }
+
+    private void clearCustomBackground() {
+        Prefs.setHomeBackgroundCustomUrl(this, "");
+        Prefs.setHomeBackgroundStyle(this, 0);
+        refreshBackgroundStyles();
+        HomeBackground.apply(this, backgroundPreview);
+        Util.toast(this, "已清除自定义背景，恢复深空蓝");
     }
 
     /** GitHub 镜像源面板：测速、手动检查更新、主页、二维码、自动更新开关。 */
@@ -1306,6 +1398,26 @@ public class SettingsActivity extends BaseActivity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        // 启动页背景：本地图片导入后直接应用
+        if (requestCode == REQ_LOCAL_BG) {
+            final Uri bgUri = data.getData();
+            new Thread(() -> {
+                try {
+                    String url = LocalConfig.importFrom(this, bgUri, "home");
+                    runOnUiThread(() -> {
+                        Prefs.setHomeBackgroundCustomUrl(this, url);
+                        Prefs.setHomeBackgroundStyle(this, HomeBackground.STYLE_CUSTOM);
+                        refreshBackgroundStyles();
+                        HomeBackground.apply(this, backgroundPreview);
+                        Util.toast(this, "已导入本地背景，返回首页生效");
+                    });
+                } catch (Exception e) {
+                    String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                    runOnUiThread(() -> Util.toast(this, "导入失败：" + msg));
+                }
+            }, "local-bg").start();
+            return;
+        }
         final EditText target;
         final String slot;
         final boolean live;
