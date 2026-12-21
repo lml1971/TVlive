@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.util.Log;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -28,6 +29,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class PlayerActivity extends BaseActivity {
+
+    private static final String TAG = "PlayerActivity";
 
     private VodDetail detail;
     private int sourceIndex = 0;
@@ -765,8 +768,9 @@ public class PlayerActivity extends BaseActivity {
         currentEngine = next;
         attemptMode = 0;
         Players.ParsedUrl parsed = Players.parse(playingRaw);
-        Util.toast(this, "当前内核播放失败，切换"
-                + (next == PlayerEngine.EXO ? " Media3 EXO" : "系统 MediaPlayer"));
+        // 自动切换内核不打扰观看，只记录日志
+        Log.i(TAG, "engine failed, switch to "
+                + (next == PlayerEngine.EXO ? "EXO" : "SYSTEM"));
         startPlayer(parsed, Players.modes(parsed.url)[0]);
         return true;
     }

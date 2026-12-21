@@ -683,8 +683,9 @@ public class LiveActivity extends BaseActivity {
         readySince = 0;
         Players.ParsedUrl p = Players.parse(playingRaw);
         if (hijackRetries > 0) applyAntiHijackHeaders(p);
-        Util.toast(this, "当前内核播放失败，切换"
-                + (next == PlayerEngine.EXO ? " Media3 EXO" : "系统 MediaPlayer"));
+        // 自动切换内核不打扰观看，只记录日志
+        Log.i(TAG, "engine failed, switch to "
+                + (next == PlayerEngine.EXO ? "EXO" : "SYSTEM"));
         startPlayer(p, Players.modes(p.url)[0]);
         return true;
     }

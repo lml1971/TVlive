@@ -633,24 +633,32 @@
                 android:layout_height="40dp"
                 android:layout_marginStart="8dp"
                 android:text="@string/restore_builtin" />
+        </LinearLayout>
+
+        <!-- 版本说明与清空缓存同一行 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvAbout"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1"
+                android:text="@string/about_text"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnClear"
                 style="@style/Btn.Compact"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:layout_marginStart="8dp"
                 android:text="@string/clear_cache" />
         </LinearLayout>
-
-        <!-- 版本说明只留一行，与上方左对齐 -->
-        <TextView
-            android:id="@+id/tvAbout"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/about_text"
-            android:textColor="@color/text_dim"
-            android:textSize="11sp" />
     </LinearLayout>
 </ScrollView>
