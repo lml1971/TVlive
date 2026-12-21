@@ -1,17 +1,12 @@
 package com.maoge.tv;
 
 import android.content.Context;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.ViewGroup;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import android.widget.ImageView;
 
 import com.bumptech.glide.Glide;
-import com.bumptech.glide.request.target.CustomTarget;
-import com.bumptech.glide.request.transition.Transition;
 
 import java.util.Locale;
 
@@ -42,9 +37,7 @@ final class HomeBackground {
         return LABELS[Math.max(0, Math.min(LABELS.length - 1, style))];
     }
 
-    /** 按扩展名判断是不是视频背景；地址带参数也能识别。 */
     static boolean isVideoUrl(String url) {
-        if (url == null) return false;
         return isVideoName(url);
     }
 
@@ -62,7 +55,10 @@ final class HomeBackground {
         return false;
     }
 
-    /** 应用启动页背景：图片走 Glide，视频加一层循环播放的静音视频层。 */
+    /**
+     * 应用启动页背景：自定义图片 / 视频作为铺满全屏的底层，内容与模块透明叠在上面；
+     * 未设置或加载失败时露出内置渐变。
+     */
     static void apply(Context context, View view) {
         if (view == null) return;
         int style = Math.max(0, Math.min(LABELS.length - 1, Prefs.homeBackgroundStyle(context)));
@@ -70,60 +66,58 @@ final class HomeBackground {
         String custom = style == STYLE_CUSTOM ? Prefs.homeBackgroundCustomUrl(context) : "";
         boolean video = !custom.isEmpty() && isVideoUrl(custom);
 
-        // 先铺渐变兜底：视频加载失败或图片未就绪时仍能正常显示
         view.setBackground(gradient(style == STYLE_CUSTOM ? 0 : style, alpha));
-
         if (!(view instanceof ViewGroup)) return;
         ViewGroup group = (ViewGroup) view;
-        VideoBackgroundView old = findVideo(group);
 
-        if (!video) {
-            if (old != null) group.removeView(old);
-            if (custom.isEmpty()) return;
-            loadImage(context, group, custom, alpha);
+        VideoBackgroundView oldVideo = find(group, VideoBackgroundView.class);
+        ImageView oldImage = find(group, ImageView.class);
+
+        if (custom.isEmpty()) {
+            if (oldVideo != null) group.removeView(oldVideo);
+            if (oldImage != null) group.removeView(oldImage);
             return;
         }
 
-        // 同一个视频只更新透明度，避免每次 onResume 都重新解码
-        if (old != null && custom.equals(old.getUrl())) {
-            old.setAlpha(Prefs.homeBackgroundAlpha(context) / 100f);
-            old.setVisibility(View.VISIBLE);
+        if (video) {
+            if (oldImage != null) group.removeView(oldImage);
+            if (oldVideo != null && custom.equals(oldVideo.getUrl())) {
+                oldVideo.setAlpha(Prefs.homeBackgroundAlpha(context) / 100f);
+                oldVideo.setVisibility(View.VISIBLE);
+                return;
+            }
+            if (oldVideo != null) group.removeView(oldVideo);
+            VideoBackgroundView videoView = new VideoBackgroundView(context, custom);
+            videoView.setAlpha(Prefs.homeBackgroundAlpha(context) / 100f);
+            group.addView(videoView, 0, matchParent());
             return;
         }
-        if (old != null) group.removeView(old);
-        VideoBackgroundView videoView = new VideoBackgroundView(context, custom);
-        videoView.setAlpha(Prefs.homeBackgroundAlpha(context) / 100f);
-        group.addView(videoView, 0, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (oldVideo != null) group.removeView(oldVideo);
+        if (oldImage != null && custom.equals(oldImage.getTag())) {
+            oldImage.setAlpha(Prefs.homeBackgroundAlpha(context) / 100f);
+            oldImage.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (oldImage != null) group.removeView(oldImage);
+        ImageView image = new ImageView(context);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setAlpha(Prefs.homeBackgroundAlpha(context) / 100f);
+        image.setContentDescription("");
+        image.setTag(custom);
+        group.addView(image, 0, matchParent());
+        Glide.with(image).load(custom).dontAnimate().into(image);
     }
 
-    private static void loadImage(Context context, ViewGroup group, String url, int alpha) {
-        final String targetUrl = url;
-        final int imageAlpha = alpha;
-        Glide.with(group).asDrawable().load(url).into(new CustomTarget<Drawable>() {
-            @Override
-            public void onResourceReady(@NonNull Drawable resource,
-                                        @Nullable Transition<? super Drawable> transition) {
-                // 加载期间用户可能又改了样式，过期结果直接丢弃
-                if (Prefs.homeBackgroundStyle(context) != STYLE_CUSTOM
-                        || !targetUrl.equals(Prefs.homeBackgroundCustomUrl(context))
-                        || isVideoUrl(Prefs.homeBackgroundCustomUrl(context))) {
-                    return;
-                }
-                resource.setAlpha(imageAlpha);
-                group.setBackground(resource);
-            }
-
-            @Override
-            public void onLoadCleared(@Nullable Drawable placeholder) {
-            }
-        });
+    private static ViewGroup.LayoutParams matchParent() {
+        return new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
-    private static VideoBackgroundView findVideo(ViewGroup group) {
+    private static <T extends View> T find(ViewGroup group, Class<T> type) {
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
-            if (child instanceof VideoBackgroundView) return (VideoBackgroundView) child;
+            if (type.isInstance(child)) return type.cast(child);
         }
         return null;
     }
