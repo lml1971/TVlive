@@ -20,7 +20,7 @@
     <string name="restore_builtin">恢复内置源</string>
     <string name="clear_cache">清空缓存</string>
     <string name="custom_list_title">已添加接口（可单独改名 / 删除，内置源不在列表）</string>
-    <string name="about_text">茂哥影视 %1$s · 无广告、不收费，仅供家庭自用；内容版权归原网站所有。</string>
+    <string name="about_text">茂哥影视 %1$s · 仅供家庭自用，版权归原网站</string>
     <string name="mirror_title">GitHub 镜像源</string>
     <string name="mirror_subtitle">检查更新与下载时并发测速所有线路，选最快可达者</string>
     <string name="auto_speed_test">自动测速</string>

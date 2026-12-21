@@ -610,7 +610,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 保存操作整行显示 -->
+        <!-- 保存操作与版本说明同一行：按钮靠左，版本说明跟在后面单行显示 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -633,32 +633,26 @@
                 android:layout_height="40dp"
                 android:layout_marginStart="8dp"
                 android:text="@string/restore_builtin" />
-        </LinearLayout>
-
-        <!-- 版本说明与清空缓存同一行 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tvAbout"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="12dp"
-                android:layout_weight="1"
-                android:text="@string/about_text"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnClear"
                 style="@style/Btn.Compact"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
+                android:layout_marginStart="8dp"
                 android:text="@string/clear_cache" />
+
+            <TextView
+                android:id="@+id/tvAbout"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/about_text"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
