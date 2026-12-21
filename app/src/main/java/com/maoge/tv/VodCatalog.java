@@ -183,11 +183,11 @@ public final class VodCatalog {
         if (!s.isEmpty() && !list.contains(s)) list.add(s);
     }
 
-    /** 脚本逐条成为独立线路；名称优先用远程配置里的名称。 */
+    /** 脚本逐条成为独立线路；名称优先用用户自定义名称，其次远程配置名称。 */
     private static void addScriptLine(Context app, List<Line> out, Set<String> seen, String script) {
         String s = script == null ? "" : script.trim();
         if (s.isEmpty() || !seen.add(s)) return;
-        String label = Prefs.sourceName(app, s);
+        String label = Prefs.sourceName(app, Prefs.SLOT_VOD_SCRIPT, s);
         if (label.isEmpty()) label = Prefs.customLabel(app, s, false);
         if (label.isEmpty()) label = "点播脚本";
         out.add(new Line(label, s));
@@ -200,14 +200,26 @@ public final class VodCatalog {
         // 内置接口（可多条，可命名）+ 用户添加的接口全部加载，互不覆盖。
         for (String source : sources) {
             if (source == null || source.trim().isEmpty()) continue;
+            String src = source.trim();
+            // .js 规则文件按脚本线路处理；兼容旧版本里按普通接口保存的 js 地址
+            if (isJsScript(src)) {
+                if (seen.add(src)) {
+                    String label = Prefs.sourceName(app, Prefs.SLOT_VOD_SCRIPT, src);
+                    if (label.isEmpty()) label = Prefs.sourceName(app, Prefs.SLOT_VOD, src);
+                    if (label.isEmpty()) label = Prefs.customLabel(app, src, false);
+                    if (label.isEmpty()) label = "JS 脚本";
+                    out.add(new Line(label, src));
+                }
+                continue;
+            }
             try {
                 String text = Net.getSmart(source);
                 if (WebPage.isPage(text)) {
                     if (seen.add(source)) out.add(webLine(app, source));
                     continue;
                 }
-                String displayName = BuiltinConfig.vodName(source);
-                // 自定义接口未命名时统一显示“点播自定义N”
+                // 线路名优先用户自定义名称；未命名时统一显示“点播自定义N”
+                String displayName = Prefs.sourceName(app, Prefs.SLOT_VOD, source);
                 if (displayName.isEmpty()) displayName = Prefs.customLabel(app, source, false);
                 for (Line line : parseConfigText(text, source, displayName)) {
                     if (seen.add(line.url)) out.add(line);
@@ -227,7 +239,7 @@ public final class VodCatalog {
 
     /** 点播接口地址本身就是网页：生成一条网页线路，名称沿用接口名。 */
     private static Line webLine(Context app, String url) {
-        return new Line(WebPage.name(app, url, "网页点播"), url, true);
+        return new Line(WebPage.name(app, Prefs.SLOT_VOD, url, "网页点播"), url, true);
     }
 
     private static List<Line> parseConfigText(String text, String sourceUrl, String displayName) throws Exception {
@@ -419,7 +431,7 @@ public final class VodCatalog {
         if (isPythonScript(line.url)) {
             // 单个 .py 脚本直接生成一个 PY 站点，省去先下载再解析配置的步骤。
             VodSite site = new VodSite();
-            String label = Prefs.sourceName(app, line.url);
+            String label = Prefs.sourceName(app, Prefs.SLOT_VOD_SCRIPT, line.url);
             if (label.isEmpty()) {
                 label = BuiltinConfig.vodScriptUrls().contains(line.url)
                         ? "内置点播脚本" : "Python 脚本";
@@ -432,6 +444,27 @@ public final class VodCatalog {
             site.configName = line.name;
             site.configUrl = line.url;
             site.kind = VodSite.KIND_PY;
+            site.searchable = true;
+            List<VodSite> out = new ArrayList<>();
+            out.add(site);
+            return out;
+        }
+        if (isJsScript(line.url)) {
+            // 单个 .js 规则同样直接成为一个 JS 站点；JS 站点按片名搜索。
+            VodSite site = new VodSite();
+            String label = Prefs.sourceName(app, Prefs.SLOT_VOD_SCRIPT, line.url);
+            if (label.isEmpty()) {
+                label = BuiltinConfig.vodScriptUrls().contains(line.url)
+                        ? "内置点播脚本" : "JS 脚本";
+            }
+            site.name = label;
+            site.key = Util.md5(VodSite.KIND_JS + "|" + line.url + "|");
+            site.type = "3";
+            site.api = line.url;
+            site.ext = line.url;
+            site.configName = line.name;
+            site.configUrl = line.url;
+            site.kind = VodSite.KIND_JS;
             site.searchable = true;
             List<VodSite> out = new ArrayList<>();
             out.add(site);
@@ -469,6 +502,11 @@ public final class VodCatalog {
 
     private static boolean isPythonScript(String url) {
         return url != null && url.toLowerCase(Locale.US).matches(".*\\.py([?#].*)?");
+    }
+
+    /** 单条 .js 规则文件：当作 JS 站点处理，不再按配置文本解析。 */
+    private static boolean isJsScript(String url) {
+        return url != null && url.toLowerCase(Locale.US).matches(".*\\.js([?#].*)?");
     }
 
     /** 从网页中提取 JSON 配置地址（用于返回 HTML 的线路）。 */

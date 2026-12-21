@@ -164,11 +164,22 @@ public class VodActivity extends BaseActivity {
         lines.clear();
         lines.addAll(result);
         if (line == null) {
-            // 每次重新进入点播都使用大师兄脚本；其它线路只在本次手动切换后使用。
-            for (VodCatalog.Line l : lines) {
-                if (l.name != null && l.name.contains("大师兄")) {
-                    line = l;
-                    break;
+            // 优先使用设置里选定的默认线路；未设置时沿用大师兄脚本，最后才用第一条。
+            String want = Prefs.defaultVodLine(this);
+            if (!want.isEmpty()) {
+                for (VodCatalog.Line l : lines) {
+                    if (l.url.equals(want)) {
+                        line = l;
+                        break;
+                    }
+                }
+            }
+            if (line == null) {
+                for (VodCatalog.Line l : lines) {
+                    if (l.name != null && l.name.contains("大师兄")) {
+                        line = l;
+                        break;
+                    }
                 }
             }
             if (line == null) line = lines.get(0);

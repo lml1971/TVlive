@@ -397,6 +397,90 @@
                         android:textSize="12sp" />
                 </LinearLayout>
 
+                <!-- 启动默认接口：进入直播 / 点播时默认打开哪个接口，可随时改回自动 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_section"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        style="@style/TextSection"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="启动默认接口" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="进入直播 / 点播时默认打开的接口，可随时改回自动"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:clipChildren="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="直播"
+                            android:textColor="@color/text_dim"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/tvDefaultLive"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="10dp"
+                            android:background="@drawable/bg_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingLeft="14dp"
+                            android:paddingRight="14dp"
+                            android:textColor="@color/chip_text"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:clipChildren="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="点播"
+                            android:textColor="@color/text_dim"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/tvDefaultVod"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="10dp"
+                            android:background="@drawable/bg_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingLeft="14dp"
+                            android:paddingRight="14dp"
+                            android:textColor="@color/chip_text"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
                 <!-- 镜像与更新 -->
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -500,7 +584,7 @@
                         style="@style/TextSection"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="二维码（点名称弹出）" />
+                        android:text="推荐手机浏览器扫码下载" />
 
                     <LinearLayout
                         android:layout_width="match_parent"

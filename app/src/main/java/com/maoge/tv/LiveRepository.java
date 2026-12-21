@@ -38,10 +38,20 @@ public final class LiveRepository {
     public static String sourceLabel(Context context, String mode, int index) {
         String url = urlAt(context, mode, index);
         if (url != null && !url.isEmpty()) {
-            String name = Prefs.sourceName(context, url);
+            String name = Prefs.sourceName(context, slotOf(mode), url);
             if (name != null && !name.isEmpty()) return name;
         }
         return defaultLabel(context, mode, index);
+    }
+
+    /** 直播源 / 脚本类型对应的接口类型，名称按类型分开保存。 */
+    private static String slotOf(String mode) {
+        return Prefs.LIVE_MODE_SCRIPT.equals(mode) ? Prefs.SLOT_LIVE_SCRIPT : Prefs.SLOT_LIVE;
+    }
+
+    /** 某个位置上的接口地址；设置页选择默认接口时用。 */
+    public static String sourceUrl(Context context, String mode, int index) {
+        return urlAt(context.getApplicationContext(), mode, index);
     }
 
     /** 每次进入直播的默认源：茂哥直播；没有则退回第一个内置源。 */
@@ -49,7 +59,7 @@ public final class LiveRepository {
         Context app = context.getApplicationContext();
         List<String> urls = Prefs.liveUrls(app);
         for (int i = 0; i < urls.size(); i++) {
-            String name = Prefs.sourceName(app, urls.get(i));
+            String name = Prefs.sourceName(app, Prefs.SLOT_LIVE, urls.get(i));
             if (name != null && name.contains("茂哥直播")) return i;
         }
         int i = urls.indexOf(BuiltinConfig.remoteLive());
@@ -114,7 +124,7 @@ public final class LiveRepository {
     }
 
     private static boolean isWebViewTv(Context app, String url) {
-        String name = Prefs.sourceName(app, url);
+        String name = Prefs.sourceName(app, Prefs.SLOT_LIVE, url);
         return name != null && name.toLowerCase(java.util.Locale.US).contains("webviewtv");
     }
 
@@ -266,7 +276,7 @@ public final class LiveRepository {
      * 而是生成一个可直接全屏打开的网页频道，名称沿用接口名。
      */
     private static LiveGroup webGroup(Context app, String url) {
-        String name = WebPage.name(app, url, "网页直播");
+        String name = WebPage.name(app, Prefs.SLOT_LIVE, url, "网页直播");
         LiveGroup g = new LiveGroup("网页直播");
         Channel c = new Channel(name, "网页直播");
         c.web = true;

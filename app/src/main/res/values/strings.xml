@@ -15,11 +15,11 @@
     <string name="live_source">直播接口</string>
     <string name="vod_source">点播接口</string>
     <string name="live_hint">粘贴直播地址（m3u/txt/json/js/py/网页），可写 名称|地址</string>
-    <string name="vod_hint">粘贴点播地址（json/txt/py/网页），可写 名称|地址</string>
+    <string name="vod_hint">粘贴点播地址（json/txt/js/py/网页），可写 名称|地址</string>
     <string name="save">保存</string>
     <string name="restore_builtin">恢复内置源</string>
     <string name="clear_cache">清空缓存</string>
-    <string name="custom_list_title">已添加接口（可单独删除，内置源不在列表）</string>
+    <string name="custom_list_title">已添加接口（可单独改名 / 删除，内置源不在列表）</string>
     <string name="about_text">茂哥影视 %1$s · 无广告、不收费，仅供家庭自用；内容版权归原网站所有。</string>
     <string name="mirror_title">GitHub 镜像源</string>
     <string name="mirror_subtitle">检查更新与下载时并发测速所有线路，选最快可达者</string>

@@ -52,6 +52,8 @@ public class SettingsActivity extends BaseActivity {
     private TextView tvBackgroundAlpha;
     private TextView tvPlayerEngine;
     private TextView tvWebKernel;
+    private TextView tvDefaultLive;
+    private TextView tvDefaultVod;
     private final List<TextView> chipViews = new ArrayList<>();
     private final List<TextView> backgroundStyleViews = new ArrayList<>();
     private boolean speedTesting = false;
@@ -81,6 +83,7 @@ public class SettingsActivity extends BaseActivity {
         bindBackgroundPanel();
         bindPlayerPanel();
         bindWebPanel();
+        bindDefaultPanel();
 
         Button save = findViewById(R.id.btnSave);
         Button def = findViewById(R.id.btnDefault);
@@ -90,7 +93,7 @@ public class SettingsActivity extends BaseActivity {
         findViewById(R.id.btnQrLive).setOnClickListener(v ->
                 scanSource(SOURCE_LIVE, "手机添加直播接口", "m3u / txt / json / js / py 地址均可"));
         findViewById(R.id.btnQrVod).setOnClickListener(v ->
-                scanSource(SOURCE_VOD, "手机添加点播接口", "json / txt / py 地址均可"));
+                scanSource(SOURCE_VOD, "手机添加点播接口", "json / txt / js / py 地址均可"));
         findViewById(R.id.btnLocalLive).setOnClickListener(v -> pickLocal(REQ_LOCAL_LIVE));
         findViewById(R.id.btnLocalVod).setOnClickListener(v -> pickLocal(REQ_LOCAL_VOD));
         def.setOnClickListener(v -> {
@@ -885,6 +888,149 @@ public class SettingsActivity extends BaseActivity {
                 .show();
     }
 
+    /** 启动默认接口：进入直播 / 点播时默认打开哪一个，未设置时沿用内置默认。 */
+    private void bindDefaultPanel() {
+        tvDefaultLive = findViewById(R.id.tvDefaultLive);
+        tvDefaultVod = findViewById(R.id.tvDefaultVod);
+        refreshDefaultLive();
+        refreshDefaultVod();
+        if (tvDefaultLive != null) tvDefaultLive.setOnClickListener(v -> chooseDefaultLive());
+        if (tvDefaultVod != null) tvDefaultVod.setOnClickListener(v -> chooseDefaultVod());
+    }
+
+    private void refreshDefaultLive() {
+        if (tvDefaultLive == null) return;
+        String url = Prefs.defaultLiveSource(this);
+        if (url.isEmpty()) {
+            tvDefaultLive.setText("自动（茂哥直播）");
+            return;
+        }
+        String mode = Prefs.defaultLiveMode(this);
+        List<String> list = Prefs.LIVE_MODE_SCRIPT.equals(mode)
+                ? Prefs.liveScripts(this) : Prefs.liveUrls(this);
+        int i = list.indexOf(url);
+        if (i < 0) {
+            tvDefaultLive.setText("自动（茂哥直播）");
+            return;
+        }
+        tvDefaultLive.setText(LiveRepository.sourceLabel(this, mode, i));
+    }
+
+    private void refreshDefaultVod() {
+        if (tvDefaultVod == null) return;
+        final String url = Prefs.defaultVodLine(this);
+        if (url.isEmpty()) {
+            tvDefaultVod.setText("自动（大师兄）");
+            return;
+        }
+        String name = lineName(VodCatalog.peekLines(this), url);
+        tvDefaultVod.setText(name == null ? "自定义线路" : name);
+        if (name == null) {
+            // 线路还没读出来：后台读一次，拿到名称后再刷新
+            VodCatalog.loadLines(this, false, (result, error) -> runOnUiThread(() -> {
+                String n = lineName(result, url);
+                if (tvDefaultVod != null && n != null) tvDefaultVod.setText(n);
+            }));
+        }
+    }
+
+    private static String lineName(List<VodCatalog.Line> lines, String url) {
+        if (lines == null || url == null) return null;
+        for (VodCatalog.Line l : lines) {
+            if (url.equals(l.url)) return l.name;
+        }
+        return null;
+    }
+
+    private void chooseDefaultLive() {
+        final List<LiveRepository.SourceRef> refs = LiveRepository.orderedSources(this);
+        final List<String> names = new ArrayList<>();
+        final List<String> urls = new ArrayList<>();
+        final List<String> modes = new ArrayList<>();
+        names.add("自动（茂哥直播）");
+        urls.add("");
+        modes.add("");
+        String current = Prefs.defaultLiveSource(this);
+        String currentMode = Prefs.defaultLiveMode(this);
+        int checked = 0;
+        for (LiveRepository.SourceRef r : refs) {
+            String u = LiveRepository.sourceUrl(this, r.mode, r.index);
+            if (u == null || u.isEmpty()) continue;
+            names.add(LiveRepository.sourceLabel(this, r.mode, r.index));
+            urls.add(u);
+            modes.add(r.mode);
+            if (!current.isEmpty() && u.equals(current) && r.mode.equals(currentMode)) {
+                checked = names.size() - 1;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("启动默认直播接口")
+                .setSingleChoiceItems(names.toArray(new String[0]), checked, (d, which) -> {
+                    d.dismiss();
+                    if (which == 0) {
+                        Prefs.setDefaultLiveSource(this, "", "");
+                        refreshDefaultLive();
+                        Util.toast(this, "进入直播时使用内置默认（茂哥直播）");
+                        return;
+                    }
+                    Prefs.setDefaultLiveSource(this, modes.get(which), urls.get(which));
+                    refreshDefaultLive();
+                    Util.toast(this, "进入直播时默认打开：" + names.get(which));
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void chooseDefaultVod() {
+        List<VodCatalog.Line> cached = VodCatalog.peekLines(this);
+        if (cached != null && !cached.isEmpty()) {
+            showDefaultVodDialog(cached);
+            return;
+        }
+        Util.toast(this, "正在读取点播线路，请稍候…");
+        VodCatalog.loadLines(this, false, (result, error) -> runOnUiThread(() -> {
+            if (result == null || result.isEmpty()) {
+                Util.toast(this, error == null ? "没有可用的点播线路" : error);
+                return;
+            }
+            showDefaultVodDialog(result);
+        }));
+    }
+
+    private void showDefaultVodDialog(List<VodCatalog.Line> lines) {
+        final List<VodCatalog.Line> list = lines;
+        final List<String> names = new ArrayList<>();
+        names.add("自动（大师兄）");
+        for (VodCatalog.Line l : list) names.add(l.name + (l.web ? "（网页）" : ""));
+        String current = Prefs.defaultVodLine(this);
+        int checked = 0;
+        if (!current.isEmpty()) {
+            for (int i = 0; i < list.size(); i++) {
+                if (current.equals(list.get(i).url)) {
+                    checked = i + 1;
+                    break;
+                }
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("启动默认点播接口")
+                .setSingleChoiceItems(names.toArray(new String[0]), checked, (d, which) -> {
+                    d.dismiss();
+                    if (which == 0) {
+                        Prefs.setDefaultVodLine(this, "");
+                        refreshDefaultVod();
+                        Util.toast(this, "进入点播时使用内置默认（大师兄）");
+                        return;
+                    }
+                    VodCatalog.Line l = list.get(which - 1);
+                    Prefs.setDefaultVodLine(this, l.url);
+                    refreshDefaultVod();
+                    Util.toast(this, "进入点播时默认打开：" + l.name);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void fill() {
         // 输入框只用于“新增”，已有接口在下面的列表里单独删除
         etLive.setText("");
@@ -899,42 +1045,54 @@ public class SettingsActivity extends BaseActivity {
         int count = 0;
         String live = Prefs.customLiveUrl(this);
         if (!live.isEmpty()) {
-            addRow("直播接口", Prefs.sourceName(this, live), live, () -> Prefs.removeLiveUrl(this, live));
+            addRow("直播接口", Prefs.SLOT_LIVE, Prefs.sourceName(this, Prefs.SLOT_LIVE, live), live,
+                    () -> Prefs.removeLiveUrl(this, live));
             count++;
         }
         for (String v : Prefs.extraLives(this)) {
             final String item = v;
-            addRow("直播接口", Prefs.sourceName(this, item), item, () -> Prefs.removeLiveUrl(this, item));
+            addRow("直播接口", Prefs.SLOT_LIVE, Prefs.sourceName(this, Prefs.SLOT_LIVE, item), item,
+                    () -> Prefs.removeLiveUrl(this, item));
             count++;
         }
         String liveScript = Prefs.customLiveScript(this);
         if (!liveScript.isEmpty()) {
-            addRow("直播脚本", Prefs.sourceName(this, liveScript), liveScript, () -> Prefs.removeLiveScript(this, liveScript));
+            addRow("直播脚本", Prefs.SLOT_LIVE_SCRIPT,
+                    Prefs.sourceName(this, Prefs.SLOT_LIVE_SCRIPT, liveScript), liveScript,
+                    () -> Prefs.removeLiveScript(this, liveScript));
             count++;
         }
         for (String v : Prefs.extraLiveScripts(this)) {
             final String item = v;
-            addRow("直播脚本", Prefs.sourceName(this, item), item, () -> Prefs.removeLiveScript(this, item));
+            addRow("直播脚本", Prefs.SLOT_LIVE_SCRIPT,
+                    Prefs.sourceName(this, Prefs.SLOT_LIVE_SCRIPT, item), item,
+                    () -> Prefs.removeLiveScript(this, item));
             count++;
         }
         String vod = Prefs.customVodUrl(this);
         if (!vod.isEmpty()) {
-            addRow("点播接口", Prefs.sourceName(this, vod), vod, () -> Prefs.removeVodUrl(this, vod));
+            addRow("点播接口", Prefs.SLOT_VOD, Prefs.sourceName(this, Prefs.SLOT_VOD, vod), vod,
+                    () -> Prefs.removeVodUrl(this, vod));
             count++;
         }
         for (String v : Prefs.extraVods(this)) {
             final String item = v;
-            addRow("点播接口", Prefs.sourceName(this, item), item, () -> Prefs.removeVodUrl(this, item));
+            addRow("点播接口", Prefs.SLOT_VOD, Prefs.sourceName(this, Prefs.SLOT_VOD, item), item,
+                    () -> Prefs.removeVodUrl(this, item));
             count++;
         }
         String vodScript = Prefs.customVodScript(this);
         if (!vodScript.isEmpty()) {
-            addRow("点播脚本", Prefs.sourceName(this, vodScript), vodScript, () -> Prefs.removeVodScript(this, vodScript));
+            addRow("点播脚本", Prefs.SLOT_VOD_SCRIPT,
+                    Prefs.sourceName(this, Prefs.SLOT_VOD_SCRIPT, vodScript), vodScript,
+                    () -> Prefs.removeVodScript(this, vodScript));
             count++;
         }
         for (String v : Prefs.extraVodScripts(this)) {
             final String item = v;
-            addRow("点播脚本", Prefs.sourceName(this, item), item, () -> Prefs.removeVodScript(this, item));
+            addRow("点播脚本", Prefs.SLOT_VOD_SCRIPT,
+                    Prefs.sourceName(this, Prefs.SLOT_VOD_SCRIPT, item), item,
+                    () -> Prefs.removeVodScript(this, item));
             count++;
         }
         if (count == 0) {
@@ -947,7 +1105,7 @@ public class SettingsActivity extends BaseActivity {
         }
     }
 
-    private void addRow(String type, String name, String url, Runnable deleteAction) {
+    private void addRow(String type, String slot, String name, String url, Runnable deleteAction) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -977,7 +1135,7 @@ public class SettingsActivity extends BaseActivity {
         rename.setBackgroundResource(R.drawable.bg_chip);
         rename.setClickable(true);
         rename.setFocusable(true);
-        rename.setOnClickListener(v -> showRenameDialog(type, name, url));
+        rename.setOnClickListener(v -> showRenameDialog(type, slot, name, url));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1010,7 +1168,7 @@ public class SettingsActivity extends BaseActivity {
         listCustom.addView(row);
     }
 
-    private void showRenameDialog(String type, String name, String url) {
+    private void showRenameDialog(String type, String slot, String name, String url) {
         final EditText input = new EditText(this);
         input.setText(name == null ? "" : name);
         input.setHint("接口名称，留空恢复默认");
@@ -1020,7 +1178,7 @@ public class SettingsActivity extends BaseActivity {
                 .setTitle("重命名 · " + type)
                 .setView(input)
                 .setPositiveButton("保存", (d, w) -> {
-                    Prefs.setSourceName(this, url, input.getText().toString());
+                    Prefs.setSourceName(this, slot, url, input.getText().toString());
                     buildCustomList();
                     invalidateSources();
                     Util.toast(this, "名称已保存，返回直播/点播后生效");
@@ -1088,14 +1246,15 @@ public class SettingsActivity extends BaseActivity {
 
     /**
      * 按地址判断是普通接口还是脚本，再分别落到对应列表：
-     * .py 一律按脚本；直播 .js 也按脚本；其余按普通接口。
+     * .py / .js 一律按脚本；其余按普通接口。
      */
     private static String slotOf(boolean live, String url) {
         String low = Players.parse(url).url.toLowerCase();
         int cut = low.indexOf('?');
         if (cut > 0) low = low.substring(0, cut);
-        if (low.endsWith(".py")) return live ? "live_script" : "vod_script";
-        if (live && low.endsWith(".js")) return "live_script";
+        if (low.endsWith(".py") || low.endsWith(".js")) {
+            return live ? "live_script" : "vod_script";
+        }
         return live ? "live" : "vod";
     }
 
@@ -1106,7 +1265,8 @@ public class SettingsActivity extends BaseActivity {
     }
 
     private void addByType(boolean live, String url, String name) {
-        switch (slotOf(live, url)) {
+        String slot = slotOf(live, url);
+        switch (slot) {
             case "live_script":
                 Prefs.addLiveScript(this, url);
                 break;
@@ -1120,7 +1280,7 @@ public class SettingsActivity extends BaseActivity {
                 Prefs.addLiveUrl(this, url);
                 break;
         }
-        if (name != null && !name.isEmpty()) Prefs.setSourceName(this, url, name);
+        if (name != null && !name.isEmpty()) Prefs.setSourceName(this, slot, url, name);
     }
 
     /** 选择本地接口文件：导入到私有目录后，把 file:// 地址填进对应输入框。 */
@@ -1174,11 +1334,11 @@ public class SettingsActivity extends BaseActivity {
                     || unknownName;
         } else {
             ok = name.endsWith(".json") || name.endsWith(".txt") || name.endsWith(".py")
-                    || unknownName;
+                    || name.endsWith(".js") || unknownName;
         }
         if (!ok) {
             Util.toast(this, live ? "直播接口支持 m3u/txt/json/js/py 文件"
-                    : "点播接口支持 json/txt/py 文件");
+                    : "点播接口支持 json/txt/js/py 文件");
             return;
         }
         new Thread(() -> {

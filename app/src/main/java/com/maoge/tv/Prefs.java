@@ -24,6 +24,12 @@ public final class Prefs {
     public static final String LIVE_MODE_BUILTIN = "builtin";
     public static final String LIVE_MODE_SCRIPT = "script";
 
+    // 接口类型：同一地址可以同时作为直播、点播或脚本，名称必须按类型分开存
+    public static final String SLOT_LIVE = "live";
+    public static final String SLOT_LIVE_SCRIPT = "live_script";
+    public static final String SLOT_VOD = "vod";
+    public static final String SLOT_VOD_SCRIPT = "vod_script";
+
     public static final String PLAYER_AUTO = "auto";
     public static final String PLAYER_EXO = "exo";
     public static final String PLAYER_SYSTEM = "system";
@@ -122,7 +128,7 @@ public final class Prefs {
 
     public static void removeLiveUrl(Context c, String v) {
         if (v == null) return;
-        setSourceName(c, v, "");
+        setSourceName(c, SLOT_LIVE, v, "");
         if (v.equals(customLiveUrl(c))) {
             sp(c).edit().remove("live_url").apply();
             return;
@@ -133,7 +139,7 @@ public final class Prefs {
 
     public static void removeVodUrl(Context c, String v) {
         if (v == null) return;
-        setSourceName(c, v, "");
+        setSourceName(c, SLOT_VOD, v, "");
         if (v.equals(customVodUrl(c))) {
             sp(c).edit().remove("vod_url").apply();
             return;
@@ -258,7 +264,7 @@ public final class Prefs {
 
     public static void removeLiveScript(Context c, String v) {
         if (v == null) return;
-        setSourceName(c, v, "");
+        setSourceName(c, SLOT_LIVE_SCRIPT, v, "");
         if (v.equals(customLiveScript(c))) {
             sp(c).edit().remove("live_script").apply();
             return;
@@ -269,7 +275,7 @@ public final class Prefs {
 
     public static void removeVodScript(Context c, String v) {
         if (v == null) return;
-        setSourceName(c, v, "");
+        setSourceName(c, SLOT_VOD_SCRIPT, v, "");
         if (v.equals(customVodScript(c))) {
             sp(c).edit().remove("vod_script").apply();
             return;
@@ -293,6 +299,9 @@ public final class Prefs {
                 .remove("live_source_config")
                 .remove("live_source_script")
                 .remove("source_names")
+                .remove("default_live_mode")
+                .remove("default_live_source")
+                .remove("default_vod_line")
                 .remove("last_vod_line")
                 .remove("last_vod_site")
                 .apply();
@@ -334,6 +343,46 @@ public final class Prefs {
         sp(c).edit().putString("last_vod_line", url == null ? "" : url).apply();
     }
 
+    /** 进入直播时默认加载的接口；未设置时沿用内置默认（茂哥直播）。 */
+    public static String defaultLiveMode(Context c) {
+        String v = sp(c).getString("default_live_mode", "");
+        return LIVE_MODE_SCRIPT.equals(v) ? LIVE_MODE_SCRIPT : LIVE_MODE_BUILTIN;
+    }
+
+    public static String defaultLiveSource(Context c) {
+        String v = sp(c).getString("default_live_source", "");
+        return v == null ? "" : v.trim();
+    }
+
+    /** 传空地址表示取消设置，回到内置默认。 */
+    public static void setDefaultLiveSource(Context c, String mode, String url) {
+        String u = url == null ? "" : url.trim();
+        if (u.isEmpty()) {
+            sp(c).edit().remove("default_live_mode").remove("default_live_source").apply();
+            return;
+        }
+        sp(c).edit()
+                .putString("default_live_mode",
+                        LIVE_MODE_SCRIPT.equals(mode) ? LIVE_MODE_SCRIPT : LIVE_MODE_BUILTIN)
+                .putString("default_live_source", u)
+                .apply();
+    }
+
+    /** 进入点播时默认加载的线路地址；未设置时沿用内置默认（大师兄）。 */
+    public static String defaultVodLine(Context c) {
+        String v = sp(c).getString("default_vod_line", "");
+        return v == null ? "" : v.trim();
+    }
+
+    public static void setDefaultVodLine(Context c, String url) {
+        String u = url == null ? "" : url.trim();
+        if (u.isEmpty()) {
+            sp(c).edit().remove("default_vod_line").apply();
+            return;
+        }
+        sp(c).edit().putString("default_vod_line", u).apply();
+    }
+
     public static String liveScript(Context c) {
         String v = sp(c).getString("live_script", "");
         return v == null || v.trim().isEmpty() ? builtinLiveScript() : v.trim();
@@ -349,10 +398,18 @@ public final class Prefs {
         sp(c).edit().putString("live_script", v == null ? "" : v.trim()).apply();
     }
 
-    /** 接口自定义名称：URL → 名称；内置接口的名称由远程配置下发，优先于用户名称。 */
+    /** 接口自定义名称：类型 + 地址 → 名称；同一地址在直播/点播里可分别命名。 */
     private static final String KEY_SOURCE_NAMES = "source_names";
 
     public static String sourceName(Context c, String url) {
+        return sourceName(c, null, url);
+    }
+
+    /**
+     * 按接口类型取名称：直播接口、直播脚本、点播接口、点播脚本互不影响。
+     * slot 为空时只按地址查，兼容旧版数据。
+     */
+    public static String sourceName(Context c, String slot, String url) {
         if (url == null) return "";
         String s = url.trim();
         if (s.isEmpty()) return "";
@@ -360,7 +417,14 @@ public final class Prefs {
         String builtin = BuiltinConfig.name(s);
         if (!builtin.isEmpty()) return builtin;
         try {
-            return nameMap(c).optString(s, "");
+            JSONObject map = nameMap(c);
+            if (slot != null && !slot.isEmpty()) {
+                String key = nameKey(slot, s);
+                // 该类型显式命名或显式清空过，就不再回退到旧版共享名称
+                if (map.has(key)) return map.optString(key, "");
+            }
+            // 旧版本只按地址保存名称，继续沿用
+            return map.optString(s, "");
         } catch (Exception e) {
             return "";
         }
@@ -388,17 +452,27 @@ public final class Prefs {
     }
 
     public static void setSourceName(Context c, String url, String name) {
+        setSourceName(c, null, url, name);
+    }
+
+    /** 保存某类接口的名称；留空表示恢复默认名称。 */
+    public static void setSourceName(Context c, String slot, String url, String name) {
         if (url == null) return;
         String s = url.trim();
         if (s.isEmpty()) return;
         String n = name == null ? "" : name.trim();
         try {
             JSONObject map = nameMap(c);
-            if (n.isEmpty()) map.remove(s);
-            else map.put(s, n);
+            String key = (slot == null || slot.isEmpty()) ? s : nameKey(slot, s);
+            // 留空写空值而不是删除：其它类型若还有旧版共享名称，不会被一起清掉
+            map.put(key, n);
             sp(c).edit().putString(KEY_SOURCE_NAMES, map.toString()).apply();
         } catch (Exception ignored) {
         }
+    }
+
+    private static String nameKey(String slot, String url) {
+        return slot + "|" + url;
     }
 
     private static JSONObject nameMap(Context c) throws JSONException {

@@ -281,8 +281,20 @@ public class LiveActivity extends BaseActivity {
         handler.post(tick);
     }
 
-    /** 每次进入直播（含从点播返回）都回到远程内置源；其它源只在本次手动选择后使用。 */
+    /** 每次进入直播（含从点播返回）都回到设置的默认接口；未设置时沿用内置默认源。 */
     private void restoreInitialSource() {
+        String url = Prefs.defaultLiveSource(this);
+        if (!url.isEmpty()) {
+            String mode = Prefs.defaultLiveMode(this);
+            List<String> list = Prefs.LIVE_MODE_SCRIPT.equals(mode)
+                    ? Prefs.liveScripts(this) : Prefs.liveUrls(this);
+            int i = list.indexOf(url);
+            if (i >= 0) {
+                currentMode = mode;
+                currentSourceIndex = i;
+                return;
+            }
+        }
         currentMode = Prefs.LIVE_MODE_BUILTIN;
         currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
                 LiveRepository.defaultLiveIndex(this));

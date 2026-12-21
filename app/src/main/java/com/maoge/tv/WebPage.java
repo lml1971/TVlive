@@ -52,9 +52,9 @@ final class WebPage {
         return false;
     }
 
-    /** 网页接口显示名：内置 / 自定义名称优先，其次域名，最后用 fallback。 */
-    static String name(Context c, String url, String fallback) {
-        String n = Prefs.sourceName(c, url);
+    /** 网页接口显示名：同一类接口的自定义名称优先，其次域名，最后用 fallback。 */
+    static String name(Context c, String slot, String url, String fallback) {
+        String n = Prefs.sourceName(c, slot, url);
         if (n == null || n.trim().isEmpty()) {
             try {
                 java.net.URI u = new java.net.URI(url);
