@@ -84,6 +84,11 @@ public class LiveActivity extends BaseActivity {
     private int currentEngine = PlayerEngine.EXO;
     private String engineKey = "";
     private final Set<Integer> triedEngines = new HashSet<>();
+    /** 已探测过音轨的播放 token，避免同一次播放重复探测。 */
+    private int audioProbeToken = -1;
+    private int audioProbeTries = 0;
+    /** 设备解不了这些频道的音轨，下次换台/刷新时直接用系统内核。 */
+    private final Set<String> audioBrokenChannels = new HashSet<>();
     private String nanoSessionId;
     private int nanoReopenCount = 0;
     private long bufferSince = 0;
@@ -542,7 +547,9 @@ public class LiveActivity extends BaseActivity {
         if (key.equals(engineKey)) return;
         engineKey = key;
         triedEngines.clear();
-        currentEngine = Players.initialEngine(this, Players.parse(playingRaw).url);
+        currentEngine = current != null && audioBrokenChannels.contains(current.key())
+                ? PlayerEngine.SYSTEM
+                : Players.initialEngine(this, Players.parse(playingRaw).url);
     }
 
     /** 央视新版网页负责动态鉴权和内容保护，直接复用可正常播放的官方播放器。 */
@@ -624,6 +631,11 @@ public class LiveActivity extends BaseActivity {
                         scheduleScriptRefresh();
                         maybeReloadAdSource(token);
                     }
+                    if (audioProbeToken != token) {
+                        audioProbeToken = token;
+                        audioProbeTries = 0;
+                        handler.postDelayed(() -> checkAudioTrack(token), 3500);
+                    }
                 }
 
                 @Override
@@ -687,6 +699,63 @@ public class LiveActivity extends BaseActivity {
                 + (next == PlayerEngine.EXO ? "EXO" : "SYSTEM"));
         startPlayer(p, Players.modes(p.url)[0]);
         return true;
+    }
+
+    /**
+     * 出图没声音且设备解不了该音轨（常见于 AC3/EAC3、MP2）时：
+     * 先尝试恢复默认音轨，仍不支持就静默换系统内核再试，不打扰观看。
+     */
+    private void checkAudioTrack(int token) {
+        if (token != playToken || player == null || current == null) return;
+        ExoPlayer exo = player.exoPlayer();
+        if (exo == null) return;
+
+        boolean supported = false;
+        boolean selected = false;
+        boolean anyAudioGroup = false;
+        for (Tracks.Group g : exo.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            anyAudioGroup = true;
+            if (!g.isSupported()) continue;
+            supported = true;
+            for (int i = 0; i < g.length; i++) {
+                if (g.isTrackSelected(i)) selected = true;
+            }
+        }
+        if (supported && selected) return;
+
+        if (!anyAudioGroup && exo.getPlaybackState() != Player.STATE_READY) {
+            // 音轨信息还没解析出来，稍后再看，别误判成没声音
+            if (audioProbeTries++ < 2) {
+                handler.postDelayed(() -> checkAudioTrack(token), 3000);
+            }
+            return;
+        }
+
+        if (supported) {
+            // 有能解码的音轨却没被选中：清掉历史音轨覆盖，恢复默认选择
+            try {
+                exo.setTrackSelectionParameters(exo.getTrackSelectionParameters().buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build());
+                Log.i(TAG, "音轨未被选中，已恢复默认音轨");
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+
+        if (!Prefs.PLAYER_AUTO.equals(Prefs.playerEngine(this))) return;
+        if (currentEngine != PlayerEngine.EXO) return;
+        if (!triedEngines.add(PlayerEngine.SYSTEM)) return;
+
+        audioBrokenChannels.add(current.key());
+        currentEngine = PlayerEngine.SYSTEM;
+        attemptMode = 0;
+        readySince = 0;
+        Log.i(TAG, "音轨设备无法解码，换系统内核试播：" + current.name);
+        Players.ParsedUrl p = Players.parse(playingRaw);
+        if (hijackRetries > 0) applyAntiHijackHeaders(p);
+        startPlayer(p, Players.modes(p.url)[0]);
     }
 
     private void onSourceFailed(String reason) {
@@ -1569,7 +1638,19 @@ public class LiveActivity extends BaseActivity {
         }
         ExoPlayer exo = player.exoPlayer();
         if (exo == null) {
-            Util.toast(this, "系统内核由设备自动选择音轨；如需手动选轨请使用 EXO");
+            new AlertDialog.Builder(this)
+                    .setMessage("系统内核由电视自动选择音轨，无法手动切换。\n"
+                            + "没声音时可改用 EXO 内核试播。")
+                    .setPositiveButton("改用 EXO 试播", (d, w) -> {
+                        currentEngine = PlayerEngine.EXO;
+                        attemptMode = 0;
+                        readySince = 0;
+                        Players.ParsedUrl p = Players.parse(playingRaw);
+                        if (hijackRetries > 0) applyAntiHijackHeaders(p);
+                        startPlayer(p, Players.modes(p.url)[0]);
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
             return;
         }
         Tracks tracks = exo.getCurrentTracks();
@@ -1595,6 +1676,22 @@ public class LiveActivity extends BaseActivity {
             }
         }
         if (names.isEmpty()) {
+            if (current != null) {
+                new AlertDialog.Builder(this)
+                        .setMessage("当前节目没有可选音轨，可能是电视解不了这个音频格式。")
+                        .setPositiveButton("系统内核试播", (d, w) -> {
+                            audioBrokenChannels.add(current.key());
+                            currentEngine = PlayerEngine.SYSTEM;
+                            attemptMode = 0;
+                            readySince = 0;
+                            Players.ParsedUrl p = Players.parse(playingRaw);
+                            if (hijackRetries > 0) applyAntiHijackHeaders(p);
+                            startPlayer(p, Players.modes(p.url)[0]);
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+                return;
+            }
             Util.toast(this, "当前节目没有可选音轨");
             return;
         }
