@@ -71,6 +71,8 @@ public class VideoBackgroundView extends TextureView implements TextureView.Surf
             }
             mp.setOnPreparedListener(ready -> {
                 try {
+                    // 部分电视 ROM 会在 prepare 后重置音量，准备完成必须再静音一次
+                    ready.setVolume(0f, 0f);
                     ready.start();
                 } catch (Exception ignored) {
                 }
@@ -125,6 +127,8 @@ public class VideoBackgroundView extends TextureView implements TextureView.Surf
         if (player == null) return;
         try {
             if (visibility == View.VISIBLE) {
+                // 从点播/直播返回首页时再次静音，避免系统恢复播放把音量带回来
+                player.setVolume(0f, 0f);
                 if (!player.isPlaying()) player.start();
             } else if (player.isPlaying()) {
                 player.pause();
