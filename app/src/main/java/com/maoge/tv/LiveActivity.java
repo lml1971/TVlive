@@ -110,6 +110,10 @@ public class LiveActivity extends BaseActivity {
     /** 脚本直播地址带时效，重连无效时重新执行脚本换新地址。 */
     private int scriptRefreshes = 0;
     private long readySince = 0;
+    /** 已自动改用系统内核试过的频道，同一频道只试一次，避免反复切换。 */
+    private final Set<String> audioFallbackChannels = new HashSet<>();
+    /** 已安排过音轨探测的播放 token，同一次播放只探测一轮。 */
+    private int audioProbeToken = -1;
 
     /** 置顶节目单。 */
     private View epgBar;
@@ -651,6 +655,7 @@ public class LiveActivity extends BaseActivity {
                         readySince = System.currentTimeMillis();
                         scheduleScriptRefresh();
                         maybeReloadAdSource(token);
+                        probeSilentAudio(token);
                     }
                 }
 
@@ -685,6 +690,66 @@ public class LiveActivity extends BaseActivity {
         // 首次连接失败先同源自愈一次，再继续格式探测、双内核和换源。
         if (readySince == 0 && trySelfHeal("连接异常")) return;
         onSourceFailed(reason);
+    }
+
+    /**
+     * 有画面无声音：画面已经出来，但设备既解析不到音轨、也没有一条能播的音轨时，
+     * 自动改用系统内核试一次。只在自动内核模式下进行，用户手动指定的内核优先。
+     */
+    private void probeSilentAudio(final int token) {
+        if (!Prefs.PLAYER_AUTO.equals(Prefs.playerEngine(this))) return;
+        if (audioProbeToken == token) return;
+        audioProbeToken = token;
+        probeSilentAudioRound(token, 0);
+    }
+
+    /** Exo 的轨道信息晚于首帧到达，没解析出音轨时再等两轮，避免误判成无声音。 */
+    private void probeSilentAudioRound(final int token, final int round) {
+        handler.postDelayed(() -> {
+            if (token != playToken || player == null || current == null) return;
+            if (currentEngine != PlayerEngine.EXO) return;
+            ExoPlayer exo = player.exoPlayer();
+            if (exo == null) return;
+            int audioGroups = 0;
+            Tracks tracks = exo.getCurrentTracks();
+            for (Tracks.Group g : tracks.getGroups()) {
+                if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+                audioGroups++;
+                for (int i = 0; i < g.length; i++) {
+                    if (g.isTrackSupported(i)) return; // 有设备能播的音轨，不打扰播放
+                }
+            }
+            if (audioGroups == 0 && round < 2) {
+                probeSilentAudioRound(token, round + 1);
+                return;
+            }
+            if (!audioFallbackChannels.add(current.key())) return;
+            Log.i(TAG, "no usable audio track, try system engine once: " + current.name);
+            switchToSystemForAudio();
+        }, 1500);
+    }
+
+    /** 系统内核 8 秒还出不了画面就原路退回 EXO，避免频道卡在黑屏上。 */
+    private void switchToSystemForAudio() {
+        final long switchAt = System.currentTimeMillis();
+        currentEngine = PlayerEngine.SYSTEM;
+        attemptMode = 0;
+        readySince = 0;
+        Players.ParsedUrl p = Players.parse(playingRaw);
+        if (hijackRetries > 0) applyAntiHijackHeaders(p);
+        startPlayer(p, Players.modes(p.url)[0]);
+        final int switchToken = playToken;
+        handler.postDelayed(() -> {
+            if (switchToken != playToken || currentEngine != PlayerEngine.SYSTEM) return;
+            if (readySince > switchAt) return; // 已出画面，保持系统内核
+            Log.i(TAG, "system engine got no picture, back to EXO");
+            currentEngine = PlayerEngine.EXO;
+            attemptMode = 0;
+            readySince = 0;
+            Players.ParsedUrl back = Players.parse(playingRaw);
+            if (hijackRetries > 0) applyAntiHijackHeaders(back);
+            startPlayer(back, Players.modes(back.url)[0]);
+        }, 8000);
     }
 
     private int sameSourceRetryLimit() {
