@@ -123,7 +123,8 @@ public class VodActivity extends BaseActivity {
             }
         });
 
-        findViewById(R.id.btnSite).setOnClickListener(v -> showSiteDialog());
+        findViewById(R.id.btnInterface).setOnClickListener(v -> showInterfaceDialog());
+        findViewById(R.id.btnSite).setOnClickListener(v -> showCurrentSitePicker());
         findViewById(R.id.btnRefresh).setOnClickListener(v -> refreshCatalog());
         findViewById(R.id.btnSearch).setOnClickListener(v -> doSearch());
         findViewById(R.id.btnHistory).setOnClickListener(v ->
@@ -632,7 +633,7 @@ public class VodActivity extends BaseActivity {
         final String typeId = tid;
         final boolean searchMode = !word.isEmpty();
         // 恢复首页豆瓣热播（国产最新优先）；点具体分类仍看站点自己的内容
-        final boolean doubanHome = !searchMode && typeId.isEmpty();
+        final boolean doubanHome = !curSite.isCactus() && !searchMode && typeId.isEmpty();
         loading = true;
         if (!append) {
             tvStatus.setText("加载中…");
@@ -805,10 +806,28 @@ public class VodActivity extends BaseActivity {
         }
     }
 
-    /** 先选线路（配置），再选源（站点）。 */
-    private void showSiteDialog() {
+    /** “站点”只在当前线路内快速选源。 */
+    private void showCurrentSitePicker() {
+        if (line == null) {
+            Util.toast(this, "接口正在读取，请稍候…");
+            return;
+        }
+        if (line.web) {
+            Util.toast(this, "网页线路没有站点，请点“接口”重新选择");
+            return;
+        }
+        if (!allSites.isEmpty()) {
+            showSitePicker(line.name, allSites);
+            return;
+        }
+        pendingPicker = true;
+        loadSitesFor(line, false);
+    }
+
+    /** “接口”明确走两级选择：先选接口/线路，再选该线路的站点。 */
+    private void showInterfaceDialog() {
         if (lines.isEmpty()) {
-            Util.toast(this, "线路正在读取，请稍候…");
+            Util.toast(this, "接口正在读取，请稍候…");
             return;
         }
         final String[] labels = new String[lines.size()];
@@ -823,7 +842,7 @@ public class VodActivity extends BaseActivity {
             labels[i] = mark + l.name + "  (" + (cached == null ? "未扫描" : cached.size() + " 个源") + ")";
         }
         new AlertDialog.Builder(this)
-                .setTitle("选择线路（配置）")
+                .setTitle("选择接口 / 线路")
                 .setItems(labels, (d, which) -> {
                     VodCatalog.Line target = lines.get(which);
                     userPickedLine = true;
@@ -885,14 +904,14 @@ public class VodActivity extends BaseActivity {
                 int hidden = line != null ? VodCatalog.hiddenCsp(line.url) : 0;
                 count.setText("共 " + shown.size() + " 个源"
                         + (hidden > 0 ? "（" + hidden + " 个 CSP 缺 spider 已隐藏）" : ""));
-                type.setText("◀ 切换线路");
+                type.setText("◀ 切换接口");
                 siteAdapter.notifyDataSetChanged();
             }
         };
 
         type.setOnClickListener(v -> {
             dialog.dismiss();
-            showSiteDialog();
+            showInterfaceDialog();
         });
         filter.addTextChangedListener(new TextWatcher() {
             @Override

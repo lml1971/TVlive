@@ -27,10 +27,27 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         appContext = this;
+        // 本机 Node 服务进程不再重复初始化 X5/Python，降低电视上的内存占用。
+        if (isIptvProcess()) return;
         startX5();
         startPython();
         // 远程内置接口配置：不阻塞启动，拉到后覆盖内置源，失败沿用本地缓存
         BuiltinConfig.load(this);
+    }
+
+    private boolean isIptvProcess() {
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream("/proc/self/cmdline");
+            byte[] buf = new byte[96];
+            int n = in.read(buf);
+            in.close();
+            if (n > 0) {
+                String name = new String(buf, 0, n).trim();
+                return name.endsWith(":iptv");
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     /** Chaquopy 运行时需要手动启动；失败时不影响直播/CMS 等其它功能。 */

@@ -1055,6 +1055,7 @@ public class SettingsActivity extends BaseActivity {
         String currentMode = Prefs.defaultLiveMode(this);
         int checked = 0;
         for (LiveRepository.SourceRef r : refs) {
+            if (IptvServer.MODE.equals(r.mode)) continue; // 按需部署源不设为启动默认
             String u = LiveRepository.sourceUrl(this, r.mode, r.index);
             if (u == null || u.isEmpty()) continue;
             names.add(LiveRepository.sourceLabel(this, r.mode, r.index));

@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 电视端没有文件管理器时，用软件自带的文件浏览选择本地接口/背景文件 -->
     <uses-permission
@@ -93,6 +95,12 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
+
+        <service
+            android:name=".IptvNodeService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":iptv" />
 
         <service
             android:name="com.tencent.smtt.export.external.DexClassLoaderProviderService"

@@ -28,7 +28,6 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.AspectRatioFrameLayout;
-import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -64,13 +63,25 @@ public class LiveActivity extends BaseActivity {
     private View overlay;
     private TextView tvGroupTitle;
     private TextView tvWallTotal;
+    private TextView tvProgramTitle;
+    private RecyclerView rvSources;
     private RecyclerView rvGroups;
     private RecyclerView rvChannels;
+    private RecyclerView rvPrograms;
 
     private final List<LiveGroup> groups = new ArrayList<>();
+    private final List<LiveRepository.SourceRef> overlaySources = new ArrayList<>();
+    private final List<Epg.Program> overlayPrograms = new ArrayList<>();
     private int groupIndex = 0;
     private int channelIndex = 0;
     private int sourceIndex = 0;
+    private int overlaySourceIndex = 0;
+    private int overlayGroupIndex = 0;
+    private int overlayChannelIndex = 0;
+    private int overlayProgramIndex = 0;
+    private long overlayProgramMinute = -1;
+    private String overlayProgramChannel = "";
+    private boolean overlayProgramWeb = false;
     private Channel current;
 
     private final Set<String> failedChannels = new HashSet<>();
@@ -84,11 +95,6 @@ public class LiveActivity extends BaseActivity {
     private int currentEngine = PlayerEngine.EXO;
     private String engineKey = "";
     private final Set<Integer> triedEngines = new HashSet<>();
-    /** 已探测过音轨的播放 token，避免同一次播放重复探测。 */
-    private int audioProbeToken = -1;
-    private int audioProbeTries = 0;
-    /** 设备解不了这些频道的音轨，下次换台/刷新时直接用系统内核。 */
-    private final Set<String> audioBrokenChannels = new HashSet<>();
     private String nanoSessionId;
     private int nanoReopenCount = 0;
     private long bufferSince = 0;
@@ -131,7 +137,7 @@ public class LiveActivity extends BaseActivity {
     private static final long SCRIPT_REFRESH_STUCK_MS = 25_000L;
 
     private boolean overlayVisible = false;
-    private int overlayPane = 0; // 0：分组，1：频道
+    private int overlayPane = 0; // 0：直播源，1：分组，2：频道，3：节目单
     private boolean osdNavigation = false;
     private int osdButtonIndex = 0;
     private View[] osdButtons;
@@ -140,8 +146,10 @@ public class LiveActivity extends BaseActivity {
     private String currentMode = Prefs.LIVE_MODE_BUILTIN;
     private int currentSourceIndex = 0;
 
+    private SourceAdapter sourceAdapter;
     private GroupAdapter groupAdapter;
     private ChannelAdapter channelAdapter;
+    private ProgramAdapter programAdapter;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String numberInput = "";
@@ -156,6 +164,11 @@ public class LiveActivity extends BaseActivity {
             tvClock.setText(Util.time());
             checkStall();
             updateEpgBar();
+            long minute = System.currentTimeMillis() / 60_000L;
+            if (overlayVisible && minute != overlayProgramMinute) {
+                overlayProgramMinute = minute;
+                if (programAdapter != null) programAdapter.notifyDataSetChanged();
+            }
             if (hud != null) hud.tick();
             handler.postDelayed(this, 1000);
         }
@@ -195,19 +208,28 @@ public class LiveActivity extends BaseActivity {
         overlay = findViewById(R.id.overlay);
         tvGroupTitle = findViewById(R.id.tvGroupTitle);
         tvWallTotal = findViewById(R.id.tvWallTotal);
+        tvProgramTitle = findViewById(R.id.tvProgramTitle);
+        rvSources = findViewById(R.id.rvSources);
         rvGroups = findViewById(R.id.rvGroups);
         rvChannels = findViewById(R.id.rvChannels);
+        rvPrograms = findViewById(R.id.rvPrograms);
 
-        LinearLayoutManager glm = new LinearLayoutManager(this);
-        rvGroups.setLayoutManager(glm);
-        GridLayoutManager clm = new GridLayoutManager(this, 3);
-        rvChannels.setLayoutManager(clm);
+        rvSources.setLayoutManager(new LinearLayoutManager(this));
+        rvGroups.setLayoutManager(new LinearLayoutManager(this));
+        rvChannels.setLayoutManager(new LinearLayoutManager(this));
+        rvPrograms.setLayoutManager(new LinearLayoutManager(this));
+        sourceAdapter = new SourceAdapter();
         groupAdapter = new GroupAdapter();
         channelAdapter = new ChannelAdapter();
+        programAdapter = new ProgramAdapter();
+        rvSources.setAdapter(sourceAdapter);
         rvGroups.setAdapter(groupAdapter);
         rvChannels.setAdapter(channelAdapter);
+        rvPrograms.setAdapter(programAdapter);
+        rvSources.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         rvGroups.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         rvChannels.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        rvPrograms.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         ((ViewGroup) overlay).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         overlay.setFocusable(false);
 
@@ -215,7 +237,7 @@ public class LiveActivity extends BaseActivity {
         playerContainer.setClickable(true);
 
         findViewById(R.id.btnRetry).setOnClickListener(v -> retryAll());
-        findViewById(R.id.btnMode).setOnClickListener(v -> showModeDialog());
+        findViewById(R.id.btnMode).setOnClickListener(v -> showOverlay());
         findViewById(R.id.btnList).setOnClickListener(v -> showOverlay());
         findViewById(R.id.btnEpg).setOnClickListener(v -> showEpgDialog());
         findViewById(R.id.btnSource).setOnClickListener(v -> switchSource(1));
@@ -440,6 +462,7 @@ public class LiveActivity extends BaseActivity {
         int size = refs.size();
         for (int k = 1; k <= size; k++) {
             LiveRepository.SourceRef r = refs.get((current + k + size) % size);
+            if (IptvServer.MODE.equals(r.mode)) continue;
             String key = r.mode + ":" + r.index;
             if (triedModes.contains(key)) continue;
             triedModes.add(key);
@@ -547,9 +570,7 @@ public class LiveActivity extends BaseActivity {
         if (key.equals(engineKey)) return;
         engineKey = key;
         triedEngines.clear();
-        currentEngine = current != null && audioBrokenChannels.contains(current.key())
-                ? PlayerEngine.SYSTEM
-                : Players.initialEngine(this, Players.parse(playingRaw).url);
+        currentEngine = Players.initialEngine(this, Players.parse(playingRaw).url);
     }
 
     /** 央视新版网页负责动态鉴权和内容保护，直接复用可正常播放的官方播放器。 */
@@ -631,11 +652,6 @@ public class LiveActivity extends BaseActivity {
                         scheduleScriptRefresh();
                         maybeReloadAdSource(token);
                     }
-                    if (audioProbeToken != token) {
-                        audioProbeToken = token;
-                        audioProbeTries = 0;
-                        handler.postDelayed(() -> checkAudioTrack(token), 3500);
-                    }
                 }
 
                 @Override
@@ -699,63 +715,6 @@ public class LiveActivity extends BaseActivity {
                 + (next == PlayerEngine.EXO ? "EXO" : "SYSTEM"));
         startPlayer(p, Players.modes(p.url)[0]);
         return true;
-    }
-
-    /**
-     * 出图没声音且设备解不了该音轨（常见于 AC3/EAC3、MP2）时：
-     * 先尝试恢复默认音轨，仍不支持就静默换系统内核再试，不打扰观看。
-     */
-    private void checkAudioTrack(int token) {
-        if (token != playToken || player == null || current == null) return;
-        ExoPlayer exo = player.exoPlayer();
-        if (exo == null) return;
-
-        boolean supported = false;
-        boolean selected = false;
-        boolean anyAudioGroup = false;
-        for (Tracks.Group g : exo.getCurrentTracks().getGroups()) {
-            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
-            anyAudioGroup = true;
-            if (!g.isSupported()) continue;
-            supported = true;
-            for (int i = 0; i < g.length; i++) {
-                if (g.isTrackSelected(i)) selected = true;
-            }
-        }
-        if (supported && selected) return;
-
-        if (!anyAudioGroup && exo.getPlaybackState() != Player.STATE_READY) {
-            // 音轨信息还没解析出来，稍后再看，别误判成没声音
-            if (audioProbeTries++ < 2) {
-                handler.postDelayed(() -> checkAudioTrack(token), 3000);
-            }
-            return;
-        }
-
-        if (supported) {
-            // 有能解码的音轨却没被选中：清掉历史音轨覆盖，恢复默认选择
-            try {
-                exo.setTrackSelectionParameters(exo.getTrackSelectionParameters().buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build());
-                Log.i(TAG, "音轨未被选中，已恢复默认音轨");
-            } catch (Exception ignored) {
-            }
-            return;
-        }
-
-        if (!Prefs.PLAYER_AUTO.equals(Prefs.playerEngine(this))) return;
-        if (currentEngine != PlayerEngine.EXO) return;
-        if (!triedEngines.add(PlayerEngine.SYSTEM)) return;
-
-        audioBrokenChannels.add(current.key());
-        currentEngine = PlayerEngine.SYSTEM;
-        attemptMode = 0;
-        readySince = 0;
-        Log.i(TAG, "音轨设备无法解码，换系统内核试播：" + current.name);
-        Players.ParsedUrl p = Players.parse(playingRaw);
-        if (hijackRetries > 0) applyAntiHijackHeaders(p);
-        startPlayer(p, Players.modes(p.url)[0]);
     }
 
     private void onSourceFailed(String reason) {
@@ -1007,6 +966,7 @@ public class LiveActivity extends BaseActivity {
         long now = System.currentTimeMillis();
         if (now - lastModeFallbackAt < 120_000) return false;
         for (LiveRepository.SourceRef r : LiveRepository.orderedSources(this)) {
+            if (IptvServer.MODE.equals(r.mode)) continue;
             if (r.mode.equals(currentMode) && r.index == currentSourceIndex) continue;
             String key = r.mode + ":" + r.index;
             if (triedModes.contains(key)) continue;
@@ -1184,6 +1144,7 @@ public class LiveActivity extends BaseActivity {
         Epg.preload(this, names, () -> runOnUiThread(() -> {
             lastEpgChannel = "";
             updateEpgBar();
+            if (overlayVisible) refreshOverlayPrograms();
         }));
     }
 
@@ -1572,18 +1533,15 @@ public class LiveActivity extends BaseActivity {
     }
 
     private void updateGroupTitle() {
-        if (groups.isEmpty() || groupIndex < 0 || groupIndex >= groups.size()) {
-            tvGroupTitle.setText("");
-            if (tvWallTotal != null) tvWallTotal.setText("0 分组 · 0 频道");
+        int total = 0;
+        for (LiveGroup x : groups) total += x.channels.size();
+        if (tvWallTotal != null) tvWallTotal.setText(groups.size() + " 分组 · " + total + " 频道");
+        if (groups.isEmpty() || overlayGroupIndex < 0 || overlayGroupIndex >= groups.size()) {
+            tvGroupTitle.setText(groups.isEmpty() ? "分组加载中" : "暂无分组");
             return;
         }
-        LiveGroup g = groups.get(groupIndex);
+        LiveGroup g = groups.get(overlayGroupIndex);
         tvGroupTitle.setText(g.name + "   " + g.channels.size() + " 个频道");
-        if (tvWallTotal != null) {
-            int total = 0;
-            for (LiveGroup x : groups) total += x.channels.size();
-            tvWallTotal.setText(groups.size() + " 分组 · " + total + " 频道");
-        }
     }
 
     private void saveLast() {
@@ -1680,7 +1638,6 @@ public class LiveActivity extends BaseActivity {
                 new AlertDialog.Builder(this)
                         .setMessage("当前节目没有可选音轨，可能是电视解不了这个音频格式。")
                         .setPositiveButton("系统内核试播", (d, w) -> {
-                            audioBrokenChannels.add(current.key());
                             currentEngine = PlayerEngine.SYSTEM;
                             attemptMode = 0;
                             readySince = 0;
@@ -1748,17 +1705,14 @@ public class LiveActivity extends BaseActivity {
     }
 
     private void showOverlay() {
-        if (groups.isEmpty()) return;
         overlayVisible = true;
         overlayPane = 0;
         osdNavigation = false;
         overlay.setVisibility(View.VISIBLE);
         topOsd.setVisibility(View.GONE);
         bottomOsd.setVisibility(View.GONE);
-        groupAdapter.notifyDataSetChanged();
-        channelAdapter.notifyDataSetChanged();
-        updateGroupTitle();
-        focusOverlayGroup();
+        scrollOverlayToCurrent();
+        focusOverlaySource();
     }
 
     private void hideOverlay() {
@@ -1768,19 +1722,76 @@ public class LiveActivity extends BaseActivity {
         showOsd();
     }
 
+    private void refreshOverlaySources() {
+        overlaySources.clear();
+        overlaySources.addAll(LiveRepository.orderedSources(this));
+        int currentPos = -1;
+        for (int i = 0; i < overlaySources.size(); i++) {
+            LiveRepository.SourceRef r = overlaySources.get(i);
+            if (r.mode.equals(currentMode) && r.index == currentSourceIndex) {
+                currentPos = i;
+                break;
+            }
+        }
+        if (currentPos >= 0) overlaySourceIndex = currentPos;
+        if (!overlaySources.isEmpty()) {
+            overlaySourceIndex = Math.max(0, Math.min(overlaySourceIndex, overlaySources.size() - 1));
+        } else {
+            overlaySourceIndex = 0;
+        }
+        sourceAdapter.notifyDataSetChanged();
+    }
+
     private void scrollOverlayToCurrent() {
+        if (!groups.isEmpty()) {
+            overlayGroupIndex = Math.max(0, Math.min(groupIndex, groups.size() - 1));
+            int count = groups.get(overlayGroupIndex).channels.size();
+            overlayChannelIndex = count == 0 ? 0 : Math.max(0, Math.min(channelIndex, count - 1));
+        } else {
+            overlayGroupIndex = 0;
+            overlayChannelIndex = 0;
+        }
+        refreshOverlaySources();
         groupAdapter.notifyDataSetChanged();
         channelAdapter.notifyDataSetChanged();
-        rvChannels.post(() -> rvChannels.scrollToPosition(Math.max(0, channelIndex)));
+        updateGroupTitle();
+        refreshOverlayPrograms();
+        if (!groups.isEmpty()) rvGroups.post(() -> rvGroups.scrollToPosition(overlayGroupIndex));
+        if (channelAdapter.getItemCount() > 0) {
+            rvChannels.post(() -> rvChannels.scrollToPosition(overlayChannelIndex));
+        }
+    }
+
+    private void focusOverlaySource() {
+        if (!overlayVisible) return;
+        overlayPane = 0;
+        if (overlaySources.isEmpty()) {
+            rvSources.requestFocus();
+            return;
+        }
+        overlaySourceIndex = Math.max(0, Math.min(overlaySourceIndex, overlaySources.size() - 1));
+        final int pos = overlaySourceIndex;
+        rvSources.scrollToPosition(pos);
+        rvSources.post(() -> {
+            if (!overlayVisible || overlayPane != 0) return;
+            RecyclerView.ViewHolder holder = rvSources.findViewHolderForAdapterPosition(pos);
+            if (holder != null) holder.itemView.requestFocus();
+            else rvSources.requestFocus();
+        });
     }
 
     private void focusOverlayGroup() {
-        if (!overlayVisible || groups.isEmpty()) return;
-        overlayPane = 0;
-        final int pos = Math.max(0, Math.min(groupIndex, groups.size() - 1));
+        if (!overlayVisible) return;
+        overlayPane = 1;
+        if (groups.isEmpty()) {
+            rvGroups.requestFocus();
+            return;
+        }
+        overlayGroupIndex = Math.max(0, Math.min(overlayGroupIndex, groups.size() - 1));
+        final int pos = overlayGroupIndex;
         rvGroups.scrollToPosition(pos);
         rvGroups.post(() -> {
-            if (!overlayVisible || overlayPane != 0) return;
+            if (!overlayVisible || overlayPane != 1) return;
             RecyclerView.ViewHolder holder = rvGroups.findViewHolderForAdapterPosition(pos);
             if (holder != null) holder.itemView.requestFocus();
             else rvGroups.requestFocus();
@@ -1788,59 +1799,139 @@ public class LiveActivity extends BaseActivity {
     }
 
     private void focusOverlayChannel() {
-        if (!overlayVisible || groupIndex < 0 || groupIndex >= groups.size()) return;
-        int count = groups.get(groupIndex).channels.size();
-        if (count == 0) {
-            Util.toast(this, "该分组暂无频道");
-            focusOverlayGroup();
+        if (!overlayVisible) return;
+        overlayPane = 2;
+        if (overlayGroupIndex < 0 || overlayGroupIndex >= groups.size()) {
+            rvChannels.requestFocus();
             return;
         }
-        overlayPane = 1;
-        channelIndex = Math.max(0, Math.min(channelIndex, count - 1));
-        final int pos = channelIndex;
+        int count = groups.get(overlayGroupIndex).channels.size();
+        if (count == 0) {
+            rvChannels.requestFocus();
+            return;
+        }
+        overlayChannelIndex = Math.max(0, Math.min(overlayChannelIndex, count - 1));
+        final int pos = overlayChannelIndex;
         rvChannels.scrollToPosition(pos);
         rvChannels.post(() -> {
-            if (!overlayVisible || overlayPane != 1) return;
+            if (!overlayVisible || overlayPane != 2) return;
             RecyclerView.ViewHolder holder = rvChannels.findViewHolderForAdapterPosition(pos);
             if (holder != null) holder.itemView.requestFocus();
             else rvChannels.requestFocus();
         });
     }
 
+    private void focusOverlayProgram() {
+        if (!overlayVisible) return;
+        overlayPane = 3;
+        int count = programAdapter.getItemCount();
+        overlayProgramIndex = Math.max(0, Math.min(overlayProgramIndex, count - 1));
+        final int pos = overlayProgramIndex;
+        rvPrograms.scrollToPosition(pos);
+        rvPrograms.post(() -> {
+            if (!overlayVisible || overlayPane != 3) return;
+            RecyclerView.ViewHolder holder = rvPrograms.findViewHolderForAdapterPosition(pos);
+            if (holder != null) holder.itemView.requestFocus();
+            else rvPrograms.requestFocus();
+        });
+    }
+
+    private void moveOverlaySource(int delta) {
+        if (overlaySources.isEmpty()) return;
+        int old = overlaySourceIndex;
+        overlaySourceIndex = Math.max(0, Math.min(old + delta, overlaySources.size() - 1));
+        if (old != overlaySourceIndex) sourceAdapter.notifyItemChanged(overlaySourceIndex);
+        focusOverlaySource();
+    }
+
     private void moveOverlayGroup(int delta) {
         if (groups.isEmpty()) return;
-        int old = groupIndex;
-        groupIndex = (groupIndex + delta) % groups.size();
-        if (groupIndex < 0) groupIndex += groups.size();
-        channelIndex = 0;
+        int old = overlayGroupIndex;
+        overlayGroupIndex = (overlayGroupIndex + delta) % groups.size();
+        if (overlayGroupIndex < 0) overlayGroupIndex += groups.size();
+        overlayChannelIndex = 0;
         groupAdapter.notifyItemChanged(old);
-        groupAdapter.notifyItemChanged(groupIndex);
+        groupAdapter.notifyItemChanged(overlayGroupIndex);
         channelAdapter.notifyDataSetChanged();
         updateGroupTitle();
+        refreshOverlayPrograms();
         focusOverlayGroup();
     }
 
     private void moveOverlayChannel(int delta) {
-        if (groupIndex < 0 || groupIndex >= groups.size()) return;
-        int count = groups.get(groupIndex).channels.size();
+        if (overlayGroupIndex < 0 || overlayGroupIndex >= groups.size()) return;
+        int count = groups.get(overlayGroupIndex).channels.size();
         if (count == 0) return;
-        int old = Math.max(0, Math.min(channelIndex, count - 1));
-        channelIndex = Math.max(0, Math.min(old + delta, count - 1));
-        if (old != channelIndex) {
+        int old = Math.max(0, Math.min(overlayChannelIndex, count - 1));
+        overlayChannelIndex = Math.max(0, Math.min(old + delta, count - 1));
+        if (old != overlayChannelIndex) {
             channelAdapter.notifyItemChanged(old);
-            channelAdapter.notifyItemChanged(channelIndex);
+            channelAdapter.notifyItemChanged(overlayChannelIndex);
+            refreshOverlayPrograms();
         }
         focusOverlayChannel();
     }
 
+    private void moveOverlayProgram(int delta) {
+        int count = programAdapter.getItemCount();
+        int old = Math.max(0, Math.min(overlayProgramIndex, count - 1));
+        overlayProgramIndex = Math.max(0, Math.min(old + delta, count - 1));
+        focusOverlayProgram();
+    }
+
+    private void selectOverlaySource(int pos) {
+        if (pos < 0 || pos >= overlaySources.size()) return;
+        overlaySourceIndex = pos;
+        LiveRepository.SourceRef r = overlaySources.get(pos);
+        if (r.mode.equals(currentMode) && r.index == currentSourceIndex) {
+            focusOverlayGroup();
+            return;
+        }
+        failedChannels.clear();
+        failedUrls.clear();
+        triedModes.clear();
+        loadSource(false, r.mode, r.index);
+        refreshOverlaySources();
+        focusOverlaySource();
+    }
+
+    private void refreshOverlayPrograms() {
+        overlayPrograms.clear();
+        overlayProgramChannel = "";
+        overlayProgramWeb = false;
+        if (overlayGroupIndex >= 0 && overlayGroupIndex < groups.size()) {
+            LiveGroup group = groups.get(overlayGroupIndex);
+            if (overlayChannelIndex >= 0 && overlayChannelIndex < group.channels.size()) {
+                Channel channel = group.channels.get(overlayChannelIndex);
+                overlayProgramChannel = channel.name;
+                overlayProgramWeb = channel.web;
+                overlayPrograms.addAll(Epg.day(overlayProgramChannel));
+            }
+        }
+        tvProgramTitle.setText(overlayProgramChannel.isEmpty()
+                ? "当天节目单" : overlayProgramChannel + " · 当天节目单");
+        overlayProgramIndex = 0;
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < overlayPrograms.size(); i++) {
+            Epg.Program p = overlayPrograms.get(i);
+            if (p.start <= now && now < p.stop) {
+                overlayProgramIndex = i;
+                break;
+            }
+        }
+        programAdapter.notifyDataSetChanged();
+        rvPrograms.scrollToPosition(overlayProgramIndex);
+    }
+
     private void playOverlayChannel() {
-        if (groupIndex < 0 || groupIndex >= groups.size()) return;
-        LiveGroup group = groups.get(groupIndex);
-        if (channelIndex < 0 || channelIndex >= group.channels.size()) return;
-        int gi = groupIndex;
-        int ci = channelIndex;
+        if (overlayGroupIndex < 0 || overlayGroupIndex >= groups.size()) return;
+        LiveGroup group = groups.get(overlayGroupIndex);
+        if (overlayChannelIndex < 0 || overlayChannelIndex >= group.channels.size()) return;
+        int gi = overlayGroupIndex;
+        int ci = overlayChannelIndex;
+        Channel target = group.channels.get(ci);
         // 换到别的频道时从第一线路开始，避免沿用上一个频道的线路序号
-        int si = group.channels.get(ci) == current ? sourceIndex : 0;
+        int si = current != null && target.key().equals(current.key()) ? sourceIndex : 0;
         hideOverlay();
         playAt(gi, ci, si, true);
     }
@@ -1928,28 +2019,35 @@ public class LiveActivity extends BaseActivity {
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_CHANNEL_UP:
-                if (overlayPane == 0) moveOverlayGroup(-1);
-                else moveOverlayChannel(-3);
+                if (overlayPane == 0) moveOverlaySource(-1);
+                else if (overlayPane == 1) moveOverlayGroup(-1);
+                else if (overlayPane == 2) moveOverlayChannel(-1);
+                else moveOverlayProgram(-1);
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
             case KeyEvent.KEYCODE_CHANNEL_DOWN:
-                if (overlayPane == 0) moveOverlayGroup(1);
-                else moveOverlayChannel(3);
+                if (overlayPane == 0) moveOverlaySource(1);
+                else if (overlayPane == 1) moveOverlayGroup(1);
+                else if (overlayPane == 2) moveOverlayChannel(1);
+                else moveOverlayProgram(1);
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                if (overlayPane == 1 && channelIndex % 3 == 0) focusOverlayGroup();
-                else if (overlayPane == 1) moveOverlayChannel(-1);
+                if (overlayPane == 1) focusOverlaySource();
+                else if (overlayPane == 2) focusOverlayGroup();
+                else if (overlayPane == 3) focusOverlayChannel();
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (overlayPane == 0) focusOverlayChannel();
-                else moveOverlayChannel(1);
+                if (overlayPane == 0) focusOverlayGroup();
+                else if (overlayPane == 1) focusOverlayChannel();
+                else if (overlayPane == 2) focusOverlayProgram();
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_SPACE:
                 if (event.getRepeatCount() > 0) return true;
-                if (overlayPane == 0) focusOverlayChannel();
-                else playOverlayChannel();
+                if (overlayPane == 0) selectOverlaySource(overlaySourceIndex);
+                else if (overlayPane == 1) focusOverlayChannel();
+                else if (overlayPane == 2) playOverlayChannel();
                 return true;
             case KeyEvent.KEYCODE_MENU:
                 hideOverlay();
@@ -2077,6 +2175,46 @@ public class LiveActivity extends BaseActivity {
         if (isFinishing()) NanoHost.stop(this);
     }
 
+    private class SourceAdapter extends RecyclerView.Adapter<SourceAdapter.VH> {
+
+        class VH extends RecyclerView.ViewHolder {
+            final TextView text;
+            final TextView count;
+
+            VH(View itemView) {
+                super(itemView);
+                text = itemView.findViewById(R.id.tvGroup);
+                count = itemView.findViewById(R.id.tvGroupCount);
+            }
+        }
+
+        @NonNull
+        @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_group, parent, false);
+            v.setFocusable(true);
+            v.setClickable(true);
+            v.setOnClickListener(view -> selectOverlaySource(rvSources.getChildAdapterPosition(view)));
+            return new VH(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH holder, int position) {
+            LiveRepository.SourceRef r = overlaySources.get(position);
+            holder.text.setText(LiveRepository.sourceLabel(LiveActivity.this, r.mode, r.index));
+            boolean currentSource = r.mode.equals(currentMode) && r.index == currentSourceIndex;
+            holder.itemView.setSelected(currentSource);
+            holder.count.setText(currentSource ? "当前" : "");
+            holder.count.setVisibility(currentSource ? View.VISIBLE : View.GONE);
+            holder.text.setTextColor(ContextCompat.getColorStateList(LiveActivity.this, R.color.text_item));
+        }
+
+        @Override
+        public int getItemCount() {
+            return overlaySources.size();
+        }
+    }
+
     private class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.VH> {
 
         class VH extends RecyclerView.ViewHolder {
@@ -2098,17 +2236,17 @@ public class LiveActivity extends BaseActivity {
             v.setClickable(true);
             v.setOnClickListener(view -> {
                 int pos = rvGroups.getChildAdapterPosition(view);
-                if (pos < 0 || pos == groupIndex) {
-                    focusOverlayChannel();
-                    return;
+                if (pos < 0 || pos >= groups.size()) return;
+                if (pos != overlayGroupIndex) {
+                    int old = overlayGroupIndex;
+                    overlayGroupIndex = pos;
+                    overlayChannelIndex = 0;
+                    if (old >= 0 && old < groups.size()) groupAdapter.notifyItemChanged(old);
+                    groupAdapter.notifyItemChanged(overlayGroupIndex);
+                    channelAdapter.notifyDataSetChanged();
+                    updateGroupTitle();
+                    refreshOverlayPrograms();
                 }
-                int old = groupIndex;
-                groupIndex = pos;
-                channelIndex = 0;
-                groupAdapter.notifyItemChanged(old);
-                groupAdapter.notifyItemChanged(groupIndex);
-                channelAdapter.notifyDataSetChanged();
-                updateGroupTitle();
                 focusOverlayChannel();
             });
             return new VH(v);
@@ -2119,7 +2257,7 @@ public class LiveActivity extends BaseActivity {
             LiveGroup g = groups.get(position);
             holder.text.setText(g.name);
             holder.count.setText(String.valueOf(g.channels.size()));
-            boolean selected = position == groupIndex;
+            boolean selected = position == overlayGroupIndex;
             holder.itemView.setSelected(selected);
             // 用 ColorStateList：选中态 accent2 高亮、焦点态深色（避免亮青底上白/青字看不见），
             // 不要用 setTextColor(int) 覆盖，否则选择器状态失效。
@@ -2160,23 +2298,20 @@ public class LiveActivity extends BaseActivity {
             v.setOnClickListener(view -> {
                 int pos = rvChannels.getChildAdapterPosition(view);
                 if (pos < 0) return;
-                channelIndex = pos;
-                Channel target = groups.get(groupIndex).channels.get(pos);
-                // 换台从第一线路开始；重复点当前频道则保留已选线路
-                int si = target == current ? sourceIndex : 0;
-                hideOverlay();
-                playAt(groupIndex, pos, si, true);
+                overlayChannelIndex = pos;
+                playOverlayChannel();
             });
             return new VH(v);
         }
 
         @Override
         public void onBindViewHolder(@NonNull VH holder, int position) {
-            if (groupIndex < 0 || groupIndex >= groups.size()) return;
-            Channel c = groups.get(groupIndex).channels.get(position);
+            if (overlayGroupIndex < 0 || overlayGroupIndex >= groups.size()) return;
+            Channel c = groups.get(overlayGroupIndex).channels.get(position);
             holder.name.setText(c.name);
-            boolean isCur = position == channelIndex;
-            holder.itemView.setSelected(isCur);
+            boolean selected = position == overlayChannelIndex;
+            boolean playing = current != null && c.key().equals(current.key());
+            holder.itemView.setSelected(selected);
             holder.name.setTextColor(ContextCompat.getColorStateList(LiveActivity.this, R.color.text_item));
             int n = c.urls.size();
             if (n > 1) {
@@ -2185,15 +2320,68 @@ public class LiveActivity extends BaseActivity {
             } else {
                 holder.count.setVisibility(View.GONE);
             }
-            holder.sub.setText(isCur ? "正在播放" : c.group);
-            holder.dot.setVisibility(isCur ? View.VISIBLE : View.GONE);
+            holder.sub.setText(playing ? "正在播放" : c.group);
+            holder.dot.setVisibility(playing ? View.VISIBLE : View.GONE);
             TvLogo.load(holder.logo, c.name, c.logo);
         }
 
         @Override
         public int getItemCount() {
-            if (groupIndex < 0 || groupIndex >= groups.size()) return 0;
-            return groups.get(groupIndex).channels.size();
+            if (overlayGroupIndex < 0 || overlayGroupIndex >= groups.size()) return 0;
+            return groups.get(overlayGroupIndex).channels.size();
+        }
+    }
+
+    private class ProgramAdapter extends RecyclerView.Adapter<ProgramAdapter.VH> {
+
+        class VH extends RecyclerView.ViewHolder {
+            final TextView time;
+            final TextView name;
+
+            VH(View itemView) {
+                super(itemView);
+                time = itemView.findViewById(R.id.tvProgramTime);
+                name = itemView.findViewById(R.id.tvProgramName);
+            }
+        }
+
+        @NonNull
+        @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_program, parent, false);
+            v.setFocusable(true);
+            v.setClickable(true);
+            v.setOnClickListener(view -> {
+                int pos = rvPrograms.getChildAdapterPosition(view);
+                if (pos < 0 || overlayPrograms.isEmpty()) return;
+                overlayProgramIndex = pos;
+                focusOverlayProgram();
+            });
+            return new VH(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH holder, int position) {
+            if (overlayPrograms.isEmpty()) {
+                holder.time.setText("");
+                holder.name.setText(!overlayProgramWeb && !overlayProgramChannel.isEmpty()
+                        && !Epg.ready() && !Epg.attempted() ? "节目单加载中…" : "暂无节目单");
+                holder.itemView.setSelected(false);
+                holder.name.setTextColor(ContextCompat.getColor(LiveActivity.this, R.color.text_dim));
+                return;
+            }
+            Epg.Program p = overlayPrograms.get(position);
+            long now = System.currentTimeMillis();
+            boolean live = p.start <= now && now < p.stop;
+            holder.time.setText(Epg.hm(p.start) + "-" + Epg.hm(p.stop));
+            holder.name.setText((live ? "▶ " : "") + p.title);
+            holder.itemView.setSelected(live);
+            holder.name.setTextColor(ContextCompat.getColorStateList(LiveActivity.this, R.color.text_item));
+        }
+
+        @Override
+        public int getItemCount() {
+            return overlayPrograms.isEmpty() ? 1 : overlayPrograms.size();
         }
     }
 }

@@ -17,6 +17,9 @@
 # 应用自身、Python 宿主与反射入口整体保留，避免 R8 改名后运行时找不到
 -keep class com.maoge.tv.** { *; }
 -keep class com.chaquo.python.** { *; }
+# 本机 Node 服务的 JNI 类名和方法名由原生桥固定引用
+-keep class com.janeasystems.rn_nodejs_mobile.** { *; }
+-keepclasseswithmembernames class com.janeasystems.rn_nodejs_mobile.** { native <methods>; }
 -keep class com.google.gson.** { *; }
 -keep class com.tencent.smtt.** { *; }
 -dontwarn com.tencent.smtt.**

@@ -25,6 +25,7 @@ public final class LiveRepository {
 
     /** 接口数量：每个设置项都是一个独立节目源。 */
     public static int sourceCount(Context context, String mode) {
+        if (IptvServer.MODE.equals(mode)) return 1;
         return sourceUrls(context.getApplicationContext(), mode).size();
     }
 
@@ -36,6 +37,7 @@ public final class LiveRepository {
 
     /** 优先展示用户给接口起的名称；未命名则回退到 直播自定义N/脚本N/内置N。 */
     public static String sourceLabel(Context context, String mode, int index) {
+        if (IptvServer.MODE.equals(mode)) return IptvServer.LABEL;
         String url = urlAt(context, mode, index);
         if (url != null && !url.isEmpty()) {
             String name = Prefs.sourceName(context, slotOf(mode), url);
@@ -120,6 +122,8 @@ public final class LiveRepository {
                 out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
             }
         }
+        // 5. 按需部署的本机聚合服务，只有用户明确选择才会下载，不参与自动故障切换。
+        out.add(new SourceRef(IptvServer.MODE, 0));
         return out;
     }
 
@@ -129,6 +133,7 @@ public final class LiveRepository {
     }
 
     private static String defaultLabel(Context context, String mode, int index) {
+        if (IptvServer.MODE.equals(mode)) return IptvServer.LABEL;
         // 自定义接口未命名时按“直播自定义N”显示，内置源保持原有命名
         String custom = Prefs.customLabel(context, urlAt(context, mode, index), true);
         if (!custom.isEmpty()) return custom;
@@ -137,6 +142,7 @@ public final class LiveRepository {
     }
 
     private static String urlAt(Context context, String mode, int index) {
+        if (IptvServer.MODE.equals(mode)) return IptvServer.MODE;
         List<String> urls = sourceUrls(context.getApplicationContext(), mode);
         if (index < 0 || index >= urls.size()) return null;
         return urls.get(index);
@@ -152,7 +158,9 @@ public final class LiveRepository {
             List<LiveGroup> all = new ArrayList<>();
             String error = null;
             try {
-                if (urls.isEmpty()) {
+                if (IptvServer.MODE.equals(m)) {
+                    all.addAll(IptvServer.loadGroups(app));
+                } else if (urls.isEmpty()) {
                     error = "没有可用的直播接口";
                 } else if (Prefs.LIVE_MODE_SCRIPT.equals(m)) {
                     error = loadOneScript(app, urls.get(selected), all);
@@ -213,6 +221,9 @@ public final class LiveRepository {
     private static List<LiveGroup> configLiveCache;
 
     private static List<String> sourceUrls(Context app, String mode) {
+        if (IptvServer.MODE.equals(mode)) {
+            return java.util.Collections.singletonList(IptvServer.MODE);
+        }
         if (Prefs.LIVE_MODE_SCRIPT.equals(mode)) return Prefs.liveScripts(app);
         return Prefs.liveUrls(app);
     }

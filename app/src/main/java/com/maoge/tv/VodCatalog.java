@@ -55,7 +55,7 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
-    private static final int SCHEMA = 7;
+    private static final int SCHEMA = 8;
     private static final String LINES_FILE = "vod_lines.json";
     private static final String SITES_PREFIX = "vod_sites_v2_";
 
@@ -214,6 +214,13 @@ public final class VodCatalog {
             }
             try {
                 String text = Net.getSmart(source);
+                if (CactusApi.isCactus(text)) {
+                    if (seen.add(source)) {
+                        out.add(new Line(WebPage.name(app, Prefs.SLOT_VOD, source, "CactusTV"),
+                                source, false));
+                    }
+                    continue;
+                }
                 if (WebPage.isPage(text)) {
                     if (seen.add(source)) out.add(webLine(app, source));
                     continue;
@@ -472,6 +479,11 @@ public final class VodCatalog {
         }
         String text = Net.getSmartQuick(line.url);
         String trimmed = text == null ? "" : text.trim();
+        if (CactusApi.isCactus(trimmed)) {
+            List<VodSite> out = new ArrayList<>();
+            out.add(CactusApi.site(line.name, line.url));
+            return out;
+        }
         List<VodSite> part;
         if (trimmed.startsWith("<")) {
             // 部分线路（如 http://肥猫.net/）返回网页而非 JSON，从中提取真实配置地址

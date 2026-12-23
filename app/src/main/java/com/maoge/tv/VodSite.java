@@ -8,6 +8,7 @@ public class VodSite {
     public static final String KIND_PY = "py";
     public static final String KIND_JAR = "jar";
     public static final String KIND_CSP = "csp";
+    public static final String KIND_CACTUS = "cactus";
     public static final String KIND_OTHER = "other";
 
     public String key;
@@ -51,9 +52,13 @@ public class VodSite {
         return KIND_CSP.equals(kind);
     }
 
-    /** csp_/jar/py/drpy 等非 CMS 直连接口 */
+    public boolean isCactus() {
+        return KIND_CACTUS.equals(kind);
+    }
+
+    /** csp_/jar/py/drpy/Cactus 等非 CMS 直连接口 */
     public boolean isSpider() {
-        return isJs() || isDrpy() || isPy() || isJar() || isCsp();
+        return isJs() || isDrpy() || isPy() || isJar() || isCsp() || isCactus();
     }
 
     public String kindLabel() {
@@ -63,6 +68,7 @@ public class VodSite {
         if (isPy()) return "PY";
         if (isJar()) return "JAR";
         if (isCsp()) return "CSP";
+        if (isCactus()) return "Cactus";
         return "专用";
     }
 
