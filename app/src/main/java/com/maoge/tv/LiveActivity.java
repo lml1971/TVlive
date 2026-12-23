@@ -49,6 +49,7 @@ public class LiveActivity extends BaseActivity {
     private View root;
     private View loadingBox;
     private TextView loadingText;
+    private ProgressBar loadingProgress;
     private View errorBox;
     private TextView errorText;
     private View topOsd;
@@ -188,6 +189,7 @@ public class LiveActivity extends BaseActivity {
         playerContainer = findViewById(R.id.playerContainer);
         loadingBox = findViewById(R.id.loadingBox);
         loadingText = findViewById(R.id.loadingText);
+        loadingProgress = findViewById(R.id.loadingProgress);
         errorBox = findViewById(R.id.errorBox);
         errorText = findViewById(R.id.errorText);
         topOsd = findViewById(R.id.topOsd);
@@ -343,16 +345,18 @@ public class LiveActivity extends BaseActivity {
         currentMode = mode;
         currentSourceIndex = source;
         final int seq = ++loadSeq;
+        loadingProgress.setVisibility(View.GONE);
         if (!keep) {
             loadingBox.setVisibility(View.VISIBLE);
             loadingText.setText("正在加载" + LiveRepository.sourceLabel(this,mode, source) + "…");
         }
         errorBox.setVisibility(View.GONE);
-        LiveRepository.load(this, mode, source, new LiveRepository.Callback() {
+        LiveRepository.Callback callback = new LiveRepository.Callback() {
             @Override
             public void onResult(List<LiveGroup> result, String error) {
                 runOnUiThread(() -> {
             if (seq != loadSeq) return;
+            loadingProgress.setVisibility(View.GONE);
             if (result == null || result.isEmpty()) {
                 triedModes.add(mode + ":" + source);
                 if (loadNextSource(keep)) return;
@@ -449,7 +453,71 @@ public class LiveActivity extends BaseActivity {
                     updateGroupTitle();
                 });
             }
-        });
+        };
+        if (IptvServer.MODE.equals(mode)) {
+            loadIptv(seq, callback);
+        } else {
+            LiveRepository.load(this, mode, source, callback);
+        }
+    }
+
+    private void loadIptv(int seq, LiveRepository.Callback callback) {
+        new Thread(() -> {
+            List<LiveGroup> result = new ArrayList<>();
+            String error = null;
+            try {
+                result.addAll(IptvServer.loadGroups(getApplicationContext(),
+                        new IptvServer.ProgressListener() {
+                            @Override
+                            public void onProgress(String stage, long current, long total) {
+                                runOnUiThread(() -> showIptvProgress(seq, stage, current, total));
+                            }
+
+                            @Override
+                            public void onDone() {
+                                runOnUiThread(() -> {
+                                    if (seq != loadSeq || isFinishing() || isDestroyed()) return;
+                                    loadingProgress.setVisibility(View.GONE);
+                                    if (loadingBox.getVisibility() == View.VISIBLE) {
+                                        loadingText.setText("正在启动聚合服务…");
+                                    }
+                                });
+                            }
+                        }));
+            } catch (Exception e) {
+                Throwable cause = e;
+                while (cause.getCause() != null) cause = cause.getCause();
+                error = cause.getMessage() == null
+                        ? cause.getClass().getSimpleName() : cause.getMessage();
+            }
+            if (result.isEmpty()) {
+                callback.onResult(result, error == null ? "直播源为空" : error);
+            } else {
+                callback.onResult(result, null);
+            }
+        }, "live-loader-iptv").start();
+    }
+
+    private void showIptvProgress(int seq, String stage, long current, long total) {
+        if (seq != loadSeq || isFinishing() || isDestroyed()) return;
+        loadingBox.setVisibility(View.VISIBLE);
+        loadingProgress.setVisibility(View.VISIBLE);
+        loadingProgress.setIndeterminate(total <= 0);
+        if (total > 0) {
+            int percent = (int) Math.min(100, Math.max(0, current * 100 / total));
+            loadingProgress.setProgress(percent);
+            loadingText.setText(stage + " " + percent + "%");
+        } else {
+            loadingText.setText(stage + (current > 0 ? " · " + formatBytes(current) : "…"));
+        }
+    }
+
+    private String formatBytes(long bytes) {
+        if (bytes >= 1024 * 1024) {
+            return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+        }
+        if (bytes >= 1024) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return bytes + " B";
     }
 
     /** 加载失败时按显示顺序尝试其它接口；配置源不参与自动切换。 */

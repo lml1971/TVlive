@@ -55,7 +55,7 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
-    private static final int SCHEMA = 8;
+    private static final int SCHEMA = 9;
     private static final String LINES_FILE = "vod_lines.json";
     private static final String SITES_PREFIX = "vod_sites_v2_";
 
@@ -209,6 +209,12 @@ public final class VodCatalog {
                     if (label.isEmpty()) label = Prefs.customLabel(app, src, false);
                     if (label.isEmpty()) label = "JS 脚本";
                     out.add(new Line(label, src));
+                }
+                continue;
+            }
+            if (CactusApi.isCactusUrl(src)) {
+                if (seen.add(src)) {
+                    out.add(new Line(WebPage.name(app, Prefs.SLOT_VOD, src, "CactusTV"), src, false));
                 }
                 continue;
             }
@@ -475,6 +481,11 @@ public final class VodCatalog {
             site.searchable = true;
             List<VodSite> out = new ArrayList<>();
             out.add(site);
+            return out;
+        }
+        if (CactusApi.isCactusUrl(line.url)) {
+            List<VodSite> out = new ArrayList<>();
+            out.add(CactusApi.site(line.name, line.url));
             return out;
         }
         String text = Net.getSmartQuick(line.url);

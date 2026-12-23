@@ -33,21 +33,27 @@ public class App extends Application {
         startPython();
         // 远程内置接口配置：不阻塞启动，拉到后覆盖内置源，失败沿用本地缓存
         BuiltinConfig.load(this);
+        if (isMainProcess()) IptvServer.checkForUpdatesOnStartup(this);
     }
 
     private boolean isIptvProcess() {
+        return processName().endsWith(":iptv");
+    }
+
+    private boolean isMainProcess() {
+        return getPackageName().equals(processName());
+    }
+
+    private String processName() {
         try {
             java.io.FileInputStream in = new java.io.FileInputStream("/proc/self/cmdline");
             byte[] buf = new byte[96];
             int n = in.read(buf);
             in.close();
-            if (n > 0) {
-                String name = new String(buf, 0, n).trim();
-                return name.endsWith(":iptv");
-            }
+            if (n > 0) return new String(buf, 0, n).trim();
         } catch (Throwable ignored) {
         }
-        return false;
+        return "";
     }
 
     /** Chaquopy 运行时需要手动启动；失败时不影响直播/CMS 等其它功能。 */

@@ -33,6 +33,16 @@ public final class CactusApi {
         return low.contains("cactustv") && low.contains("/js/api.js");
     }
 
+    /** 已知 CactusTV 部署直接走原生 API，首页临时失败也不能降级成网页线路。 */
+    public static boolean isCactusUrl(String url) {
+        try {
+            String host = new java.net.URI(url).getHost();
+            return "cctv.bi8bo.cyou".equalsIgnoreCase(host);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public static VodSite site(String name, String url) {
         VodSite site = new VodSite();
         site.name = VodSite.cleanName(name);
