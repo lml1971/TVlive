@@ -121,6 +121,11 @@ public class SettingsActivity extends BaseActivity {
     }
 
     @Override
+    protected boolean dpadFocusFallback() {
+        return true;
+    }
+
+    @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         dismissX5Progress();

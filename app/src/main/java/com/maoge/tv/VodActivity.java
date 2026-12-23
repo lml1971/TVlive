@@ -1052,6 +1052,11 @@ public class VodActivity extends BaseActivity {
     }
 
     @Override
+    protected boolean dpadFocusFallback() {
+        return true;
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         hudHandler.removeCallbacks(hudTick);
