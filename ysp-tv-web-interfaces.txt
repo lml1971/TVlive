@@ -1,0 +1,90 @@
+ysp-tv 网页播放接口与频道地址
+============================
+
+项目：https://github.com/joelee7928/ysp-tv
+来源：android/app/src/main/java/com/ysp/tv/Channel.java
+
+一、接口地址模板
+
+央视频网页播放主接口：
+https://www.yangshipin.cn/tv/home?pid=<频道PID>
+
+央视网备用网页（仅部分央视频道有）：
+https://tv.cctv.com/live/<cctvSlug>/
+
+央视频节目单接口：
+https://capi.yangshipin.cn/api/yspepg/program/<频道PID>
+
+节目单请求头（源码中使用）：
+Referer: https://www.yangshipin.cn/
+
+重要说明
+--------
+
+这些地址是“网页播放页”，不是可直接交给普通播放器播放的 M3U8 直链。
+ysp-tv 使用 WebView 打开央视频网页，再注入 assets/inject.js 控制网页播放器，
+从 video.currentSrc 或 video.src 获取当前实际视频地址。
+
+真实 HLS 地址由央视频网页动态生成，可能带时效参数，因此项目中没有可导出的固定 M3U8 列表。
+手机或电脑浏览器如果提示“不支持 HLS”，不代表网页接口失效，而是该浏览器不能直接播放对应 HLS 格式。
+
+二、48 个内置频道网页地址
+
+格式：频道号 | 频道名 | PID | 央视频网页播放地址 | 央视网备用地址
+
+01 | CCTV-1 综合 | 600001859 | https://www.yangshipin.cn/tv/home?pid=600001859 | https://tv.cctv.com/live/cctv1/
+02 | CCTV-2 财经 | 600001800 | https://www.yangshipin.cn/tv/home?pid=600001800 | https://tv.cctv.com/live/cctv2/
+03 | CCTV-3 综艺 | 600001801 | https://www.yangshipin.cn/tv/home?pid=600001801 | https://tv.cctv.com/live/cctv3/
+04 | CCTV-4 中文国际 | 600001814 | https://www.yangshipin.cn/tv/home?pid=600001814 | https://tv.cctv.com/live/cctv4/
+05 | CCTV-5 体育 | 600001818 | https://www.yangshipin.cn/tv/home?pid=600001818 | https://tv.cctv.com/live/cctv5/
+06 | CCTV-6 电影 | 600001802 | https://www.yangshipin.cn/tv/home?pid=600001802 | https://tv.cctv.com/live/cctv6/
+07 | CCTV-7 国防军事 | 600004092 | https://www.yangshipin.cn/tv/home?pid=600004092 | https://tv.cctv.com/live/cctv7/
+08 | CCTV-8 电视剧 | 600001803 | https://www.yangshipin.cn/tv/home?pid=600001803 | https://tv.cctv.com/live/cctv8/
+09 | CCTV-9 纪录 | 600004078 | https://www.yangshipin.cn/tv/home?pid=600004078 | https://tv.cctv.com/live/cctvjilu/
+10 | CCTV-10 科教 | 600001805 | https://www.yangshipin.cn/tv/home?pid=600001805 | https://tv.cctv.com/live/cctv10/
+11 | CCTV-11 戏曲 | 600001806 | https://www.yangshipin.cn/tv/home?pid=600001806 | https://tv.cctv.com/live/cctv11/
+12 | CCTV-12 社会与法 | 600001807 | https://www.yangshipin.cn/tv/home?pid=600001807 | https://tv.cctv.com/live/cctv12/
+13 | CCTV-13 新闻 | 600001811 | https://www.yangshipin.cn/tv/home?pid=600001811 | https://tv.cctv.com/live/cctv13/
+14 | CCTV-14 少儿 | 600001809 | https://www.yangshipin.cn/tv/home?pid=600001809 | https://tv.cctv.com/live/cctv14/
+15 | CCTV-15 音乐 | 600001815 | https://www.yangshipin.cn/tv/home?pid=600001815 | https://tv.cctv.com/live/cctv15/
+16 | CCTV-16 奥林匹克 | 600098637 | https://www.yangshipin.cn/tv/home?pid=600098637 | https://tv.cctv.com/live/cctv16/
+17 | CCTV-17 农业农村 | 600001810 | https://www.yangshipin.cn/tv/home?pid=600001810 | https://tv.cctv.com/live/cctv17/
+18 | 北京卫视 | 600002309 | https://www.yangshipin.cn/tv/home?pid=600002309 | 无
+19 | 天津卫视 | 600152137 | https://www.yangshipin.cn/tv/home?pid=600152137 | 无
+20 | 河北卫视 | 600002493 | https://www.yangshipin.cn/tv/home?pid=600002493 | 无
+21 | 山西卫视 | 600190407 | https://www.yangshipin.cn/tv/home?pid=600190407 | 无
+22 | 内蒙古卫视 | 600190401 | https://www.yangshipin.cn/tv/home?pid=600190401 | 无
+23 | 辽宁卫视 | 600002505 | https://www.yangshipin.cn/tv/home?pid=600002505 | 无
+24 | 吉林卫视 | 600190405 | https://www.yangshipin.cn/tv/home?pid=600190405 | 无
+25 | 黑龙江卫视 | 600002498 | https://www.yangshipin.cn/tv/home?pid=600002498 | 无
+26 | 东方卫视 | 600002483 | https://www.yangshipin.cn/tv/home?pid=600002483 | 无
+27 | 江苏卫视 | 600002521 | https://www.yangshipin.cn/tv/home?pid=600002521 | 无
+28 | 浙江卫视 | 600002520 | https://www.yangshipin.cn/tv/home?pid=600002520 | 无
+29 | 安徽卫视 | 600002532 | https://www.yangshipin.cn/tv/home?pid=600002532 | 无
+30 | 福建东南卫视 | 600002484 | https://www.yangshipin.cn/tv/home?pid=600002484 | 无
+31 | 江西卫视 | 600002503 | https://www.yangshipin.cn/tv/home?pid=600002503 | 无
+32 | 山东卫视 | 600002513 | https://www.yangshipin.cn/tv/home?pid=600002513 | 无
+33 | 河南卫视 | 600002525 | https://www.yangshipin.cn/tv/home?pid=600002525 | 无
+34 | 湖北卫视 | 600002508 | https://www.yangshipin.cn/tv/home?pid=600002508 | 无
+35 | 湖南卫视 | 600002475 | https://www.yangshipin.cn/tv/home?pid=600002475 | 无
+36 | 广东卫视 | 600002485 | https://www.yangshipin.cn/tv/home?pid=600002485 | 无
+37 | 广西卫视 | 600002509 | https://www.yangshipin.cn/tv/home?pid=600002509 | 无
+38 | 海南卫视 | 600002506 | https://www.yangshipin.cn/tv/home?pid=600002506 | 无
+39 | 重庆卫视 | 600002531 | https://www.yangshipin.cn/tv/home?pid=600002531 | 无
+40 | 四川卫视 | 600002516 | https://www.yangshipin.cn/tv/home?pid=600002516 | 无
+41 | 贵州卫视 | 600002490 | https://www.yangshipin.cn/tv/home?pid=600002490 | 无
+42 | 云南卫视 | 600190402 | https://www.yangshipin.cn/tv/home?pid=600190402 | 无
+43 | 西藏卫视 | 600190403 | https://www.yangshipin.cn/tv/home?pid=600190403 | 无
+44 | 陕西卫视 | 600190400 | https://www.yangshipin.cn/tv/home?pid=600190400 | 无
+45 | 甘肃卫视 | 600190408 | https://www.yangshipin.cn/tv/home?pid=600190408 | 无
+46 | 青海卫视 | 600190406 | https://www.yangshipin.cn/tv/home?pid=600190406 | 无
+47 | 宁夏卫视 | 600190737 | https://www.yangshipin.cn/tv/home?pid=600190737 | 无
+48 | 新疆卫视 | 600152138 | https://www.yangshipin.cn/tv/home?pid=600152138 | 无
+
+三、节目单接口示例
+
+CCTV-1：
+https://capi.yangshipin.cn/api/yspepg/program/600001859
+
+湖南卫视：
+https://capi.yangshipin.cn/api/yspepg/program/600002475
