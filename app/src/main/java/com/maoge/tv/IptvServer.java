@@ -180,6 +180,7 @@ final class IptvServer {
     // ---------------- 首次安装 ----------------
 
     private static void install(Context app, ProgressListener listener) throws Exception {
+        progress(listener, "正在准备下载聚合服务端");
         String abi = abi();
         String asset = "https://github.com/joelee7928/ysp-tv/releases/download/v2.0.5/"
                 + "YSP-TV-v2.0.5-" + abi + ".apk";
@@ -402,6 +403,7 @@ final class IptvServer {
     private static void download(Context app, String asset, File dst, long maxBytes,
                                  ProgressListener listener, String stage) throws IOException {
         IOException last = null;
+        progress(listener, "正在连接下载线路");
         List<String[]> lines = new ArrayList<>(GhMirrors.downloadLines(app, asset));
         for (String[] line : lines) {
             File part = new File(dst.getPath() + ".part");
