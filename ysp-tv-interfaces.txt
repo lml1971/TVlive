@@ -1,0 +1,63 @@
+ysp-tv / akiralereal-iptv 接口地址与导出方法
+================================================
+
+项目地址：
+https://github.com/joelee7928/ysp-tv
+https://github.com/akiralereal/iptv
+
+一、直播源订阅接口（M3U 播放列表）
+
+本机服务：
+http://127.0.0.1:1905/interface.m3u
+
+同一局域网内的 ysp-tv 设备：
+http://设备局域网IP:1905/interface.m3u
+
+部署在 NAS 或电脑上的同款 iptv 服务：
+http://NAS或电脑IP:1905/interface.m3u
+
+也可以只填写服务根地址，例如：
+http://192.168.31.10:1905
+支持该格式的软件会自动补上 /interface.m3u。
+
+二、服务管理后台
+
+http://设备局域网IP:1905/admin
+
+三、服务状态接口
+
+http://127.0.0.1:1905/api/system-config
+
+四、央视频节目单接口（ysp-tv 内置央视频道使用）
+
+https://capi.yangshipin.cn/api/yspepg/program/<pid>
+其中 <pid> 要替换为具体频道节目 ID。
+
+如何导出实际的 interface.m3u 文件
+--------------------------------
+
+ysp-tv 仓库中没有可直接下载的静态 interface.m3u。
+该文件由内置 iptv 服务在启动后动态生成，必须先开启服务。
+
+方法一：浏览器导出
+1. 在 ysp-tv 中开启“内置直播源服务”。
+2. 等待首次抓取频道完成（项目说明约需 3～4 分钟）。
+3. 在同一 WiFi 下的电脑浏览器打开：
+   http://电视或盒子IP:1905/interface.m3u
+4. 将页面另存为 interface.m3u，编码选择 UTF-8。
+
+方法二：电脑命令导出
+curl -L "http://电视或盒子IP:1905/interface.m3u" -o interface.m3u
+
+方法三：本机访问
+如果就在运行服务的设备上，可直接访问：
+http://127.0.0.1:1905/interface.m3u
+
+注意事项
+--------
+
+1. 必须等服务启动并生成频道列表后再导出，否则接口可能暂时无法连接或列表为空。
+2. ysp-tv 原版支持把订阅地址提供给同一 WiFi 下的其他设备。
+3. 本软件“聚合直播源（本机服务）”目前只允许本机 127.0.0.1 访问，
+   因此其他手机或电脑不能通过电视 IP 直接导出本软件的服务列表。
+4. 接口内的具体频道和播放地址会随服务端更新而变化，不是永久固定地址。
