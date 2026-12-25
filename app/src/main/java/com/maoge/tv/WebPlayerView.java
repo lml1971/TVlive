@@ -14,7 +14,6 @@ import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.widget.FrameLayout;
 
-import com.tencent.smtt.export.external.extension.interfaces.IX5WebSettingsExtension;
 import com.tencent.smtt.export.external.extension.proxy.ProxyWebChromeClientExtension;
 import com.tencent.smtt.export.external.extension.proxy.ProxyWebViewClientExtension;
 import com.tencent.smtt.export.external.interfaces.IX5WebChromeClient;
@@ -41,7 +40,9 @@ public class WebPlayerView extends FrameLayout {
 
     private static final String TAG = "WebPlayerView";
     private static final String BLANK = "about:blank";
-    private static final int FULLSCREEN_MAX_TRY = 10;
+    /** 全屏按键最多补发 3 次，避免反复按键拖慢老设备上的网页播放。 */
+    private static final int FULLSCREEN_MAX_TRY = 3;
+    private static final int FULLSCREEN_RETRY_MS = 1500;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private View engineView;
@@ -88,7 +89,7 @@ public class WebPlayerView extends FrameLayout {
                             WebSiteAdapter.forUrl(getUrl()).fullscreenKey, 0));
                 }
             }, 50);
-            handler.postDelayed(this, 1000);
+            handler.postDelayed(this, FULLSCREEN_RETRY_MS);
         }
     };
 
@@ -307,17 +308,13 @@ public class WebPlayerView extends FrameLayout {
     private void preparePage(String url) {
         WebSiteAdapter adapter = WebSiteAdapter.forUrl(url);
         if (x5View != null) {
-            x5View.getSettings().setUserAgentString(WebSiteAdapter.PC_USER_AGENT);
-            x5View.getSettings().setLoadsImagesAutomatically(false);
-            x5View.getSettings().setBlockNetworkImage(true);
-            if (x5View.getX5WebViewExtension() != null) {
-                IX5WebSettingsExtension extension = x5View.getX5WebViewExtension().getSettingsExtension();
-                if (extension != null) extension.setPicModel(IX5WebSettingsExtension.PicModel_NoPic);
-            }
+            x5View.getSettings().setUserAgentString(
+                    WebSiteAdapter.userAgent(com.tencent.smtt.sdk.WebSettings
+                            .getDefaultUserAgent(getContext())));
         } else if (systemView != null) {
-            systemView.getSettings().setUserAgentString(WebSiteAdapter.PC_USER_AGENT);
-            systemView.getSettings().setLoadsImagesAutomatically(false);
-            systemView.getSettings().setBlockNetworkImage(true);
+            systemView.getSettings().setUserAgentString(
+                    WebSiteAdapter.userAgent(android.webkit.WebSettings
+                            .getDefaultUserAgent(getContext())));
         }
         loadedUrl = url;
         fullscreenUrl = "";

@@ -10,14 +10,30 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 官方直播网页的站点适配，播放事件与全屏策略参考 WebViewTV 公开版本整理。
  */
 final class WebSiteAdapter {
 
-    static final String PC_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36";
+    /**
+     * 伪装成电脑浏览器，但 Chrome 版本必须取设备真实内核版本。
+     * 写死高版本会被网站当成伪造 UA，下发新版播放器后在老电视上直接卡顿。
+     */
+    static String userAgent(String defaultUa) {
+        String version = "";
+        if (defaultUa != null) {
+            Matcher m = Pattern.compile("Chrome/([0-9]+(?:\\.[0-9]+)*)")
+                    .matcher(defaultUa);
+            if (m.find()) version = m.group(1);
+        }
+        if (version.isEmpty()) version = "80.0.0.0";
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + version + " Safari/537.36";
+    }
+
 
     private static final WebSiteAdapter COMMON = new WebSiteAdapter("video", "", "");
     private static final WebSiteAdapter CCTV = new WebSiteAdapter("video",

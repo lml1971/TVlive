@@ -43,6 +43,9 @@ function wvt_setupVideo(video) {
         wvt_notifyPlaying();
     });
     video.addEventListener('playing', function() {
+        // 真正恢复播放后才允许下一次卡顿重载计数
+        try { sessionStorage.removeItem('wvt_stall_reload'); } catch (e) {}
+        window.wvt_stallReloaded = false;
         wvt_enterFullscreen();
         wvt_notifyPlaying();
     });
@@ -71,11 +74,58 @@ function wvt_loop() {
         try { element = document.querySelector(selector); } catch (e) {}
         if (element) {
             window.wvt_video = element;
+            window.wvt_lastTime = -1;
+            window.wvt_stallTicks = 0;
+            window.wvt_pausedSince = 0;
             if (element.tagName === 'VIDEO') { wvt_setupVideo(element); }
             else { wvt_enterFullscreen(); }
         }
     }
     setTimeout(wvt_loop, (wvt_hasNativeFullscreen() || window.wvt_cssState) ? 5000 : 1000);
+}
+
+// ---- 播放看门狗：卡住时先重试播放，长时间不动才重载一次页面 ----
+function wvt_watchVideo() {
+    var video = window.wvt_video;
+    if (!video || !document.documentElement.contains(video)) {
+        window.wvt_lastTime = -1;
+        window.wvt_stallTicks = 0;
+        return;
+    }
+    var now = Date.now();
+    if (video.paused) {
+        window.wvt_stallTicks = 0;
+        window.wvt_lastTime = video.currentTime;
+        if (!window.wvt_pausedSince) { window.wvt_pausedSince = now; return; }
+        if (now - window.wvt_pausedSince < 2500) { return; }
+        window.wvt_pausedSince = now;
+        try { video.muted = false; video.play(); } catch (e) {}
+        return;
+    }
+    window.wvt_pausedSince = 0;
+    var t = video.currentTime;
+    if (window.wvt_lastTime >= 0 && t === window.wvt_lastTime && video.readyState >= 2) {
+        window.wvt_stallTicks = (window.wvt_stallTicks || 0) + 1;
+    } else {
+        window.wvt_stallTicks = 0;
+    }
+    window.wvt_lastTime = t;
+    // 连续 6 秒画面不动：先重试播放，不打断当前缓冲
+    if (window.wvt_stallTicks === 6) {
+        try { video.play(); } catch (e) {}
+    }
+    // 连续 20 秒仍不动：整页重载一次，避免一直卡在缓冲；同一会话最多重载 3 次
+    if (window.wvt_stallTicks >= 20 && !window.wvt_stallReloaded) {
+        window.wvt_stallReloaded = true;
+        var reloads = 0;
+        try {
+            reloads = parseInt(sessionStorage.getItem('wvt_stall_reload') || '0', 10) || 0;
+        } catch (e) {}
+        if (reloads < 3) {
+            try { sessionStorage.setItem('wvt_stall_reload', String(reloads + 1)); } catch (e) {}
+            try { location.reload(); } catch (e) {}
+        }
+    }
 }
 
 function wvt_clickFullscreenButton() {
@@ -117,47 +167,31 @@ function wvt_fullscreenVideo() {
 }
 
 function wvt_setFullscreenStyle(element) {
-    element.style.setProperty('position', 'absolute', 'important');
+    // 只改样式，绝不移出页面节点：移出 video 会强制浏览器重新加载并从头缓冲。
+    element.style.setProperty('position', 'fixed', 'important');
     element.style.setProperty('left', '0', 'important');
     element.style.setProperty('top', '0', 'important');
-    element.style.setProperty('width', '100%', 'important');
-    element.style.setProperty('height', '100%', 'important');
+    element.style.setProperty('width', '100vw', 'important');
+    element.style.setProperty('height', '100vh', 'important');
     element.style.setProperty('max-width', 'none', 'important');
     element.style.setProperty('max-height', 'none', 'important');
     element.style.setProperty('min-width', '0', 'important');
     element.style.setProperty('min-height', '0', 'important');
     element.style.setProperty('margin', '0', 'important');
+    element.style.setProperty('padding', '0', 'important');
     element.style.setProperty('transform', 'none', 'important');
     element.style.setProperty('object-fit', 'contain', 'important');
     element.style.setProperty('background', '#000', 'important');
+    element.style.setProperty('z-index', '2147483647', 'important');
 }
 
 function wvt_forceFullscreen() {
     if (window.wvt_cssState || wvt_hasNativeFullscreen()) { return; }
     var target = window.wvt_video;
-    if (!target || !target.parentNode || !document.documentElement.contains(target)) { return; }
+    if (!target || !document.documentElement.contains(target)) { return; }
     try {
-        var placeholder = document.createComment('maoge-fullscreen-placeholder');
-        var overlay = document.createElement('div');
-        overlay.setAttribute('data-maoge-fullscreen', '');
-        overlay.style.setProperty('position', 'fixed', 'important');
-        overlay.style.setProperty('left', '0', 'important');
-        overlay.style.setProperty('top', '0', 'important');
-        overlay.style.setProperty('right', '0', 'important');
-        overlay.style.setProperty('bottom', '0', 'important');
-        overlay.style.setProperty('width', '100vw', 'important');
-        overlay.style.setProperty('height', '100vh', 'important');
-        overlay.style.setProperty('margin', '0', 'important');
-        overlay.style.setProperty('padding', '0', 'important');
-        overlay.style.setProperty('overflow', 'hidden', 'important');
-        overlay.style.setProperty('background', '#000', 'important');
-        overlay.style.setProperty('z-index', '2147483647', 'important');
-
         var state = {
             target: target,
-            parent: target.parentNode,
-            placeholder: placeholder,
-            overlay: overlay,
             style: target.getAttribute('style'),
             nested: [],
             htmlOverflow: document.documentElement.style.overflow,
@@ -170,9 +204,6 @@ function wvt_forceFullscreen() {
             }
         }
         window.wvt_cssState = state;
-        target.parentNode.insertBefore(placeholder, target);
-        document.documentElement.appendChild(overlay);
-        overlay.appendChild(target);
         wvt_setFullscreenStyle(target);
         for (var j = 0; j < state.nested.length; j++) {
             wvt_setFullscreenStyle(state.nested[j].element);
@@ -202,12 +233,6 @@ function wvt_restoreCssFullscreen() {
         for (var i = 0; i < state.nested.length; i++) {
             wvt_restoreStyle(state.nested[i].element, state.nested[i].style);
         }
-        if (state.placeholder.parentNode) {
-            state.placeholder.parentNode.replaceChild(state.target, state.placeholder);
-        } else if (state.parent) {
-            state.parent.appendChild(state.target);
-        }
-        if (state.overlay.parentNode) { state.overlay.parentNode.removeChild(state.overlay); }
         document.documentElement.style.overflow = state.htmlOverflow;
         if (document.body) { document.body.style.overflow = state.bodyOverflow; }
     } catch (e) {}
@@ -262,6 +287,7 @@ function wvt_main() {
         wvt_notifyFullscreenState();
     });
     setTimeout(wvt_loop, 300);
+    setInterval(wvt_watchVideo, 1000);
 }
 
 if (!window.wvt_javascriptInjected) {
