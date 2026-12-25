@@ -1498,6 +1498,7 @@ public class LiveActivity extends BaseActivity {
         hideOverlay();
         releasePlayerOnly();
         loadingBox.setVisibility(View.GONE);
+        hideWebCover();
         errorBox.setVisibility(View.VISIBLE);
         errorText.setText(msg);
         showOsd();
@@ -1624,6 +1625,7 @@ public class LiveActivity extends BaseActivity {
     private void releaseWeb() {
         if (!webMode && webView == null) return;
         webMode = false;
+        hideWebCover();
         if (webView != null) {
             try {
                 webView.reset();
