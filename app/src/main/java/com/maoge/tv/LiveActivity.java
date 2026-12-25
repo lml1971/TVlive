@@ -46,8 +46,6 @@ public class LiveActivity extends BaseActivity {
     /** 网页直播：统一使用 X5 优先、系统 WebView 回退的播放组件。 */
     private WebPlayerView webView;
     private boolean webMode = false;
-    /** 网页里是否真的出过画面，用于判断要不要回退备用网页。 */
-    private boolean webPlayed = false;
     private View root;
     private View loadingBox;
     private TextView loadingText;
@@ -654,18 +652,7 @@ public class LiveActivity extends BaseActivity {
             onChannelFailed("央视频道地址无效");
             return;
         }
-        String url = CctvLive.pageUrl(id);
-        String fallback = CctvLive.cctvPageUrl(id);
-        playWeb(url);
-        if (url.equals(fallback)) return;
-        // 央视频页面在部分电视网络下打不开，30 秒没画面就退回央视网老播放页。
-        final int token = playToken;
-        handler.postDelayed(() -> {
-            if (token != playToken || !webMode || webPlayed) return;
-            if (isFinishing() || isDestroyed() || webView == null) return;
-            Log.i(TAG, "央视频页面无画面，回退央视网播放页");
-            webView.loadUrl(fallback);
-        }, 30000);
+        playWeb(CctvLive.pageUrl(id));
     }
 
     private void playNano() {
@@ -1544,7 +1531,6 @@ public class LiveActivity extends BaseActivity {
         try {
             ensureWebView();
             webMode = true;
-            webPlayed = false;
             webView.setVisibility(View.VISIBLE);
             webView.resumeTimers();
             webView.loadUrl(url.trim());
@@ -1574,7 +1560,6 @@ public class LiveActivity extends BaseActivity {
             @Override
             public void onVideoPlaying() {
                 if (!webMode) return;
-                webPlayed = true;
                 loadingBox.setVisibility(View.GONE);
                 errorBox.setVisibility(View.GONE);
             }

@@ -113,14 +113,6 @@ final class CctvLive {
         return PAGE + cid + "/";
     }
 
-    /** 央视网老播放页，作为央视频页面打不开时的回退。 */
-    static String cctvPageUrl(String id) {
-        String cid = id == null ? "" : id.trim();
-        if (cid.isEmpty()) return PAGE;
-        if ("cctveurope".equals(cid)) return PAGE + "cctveurope/index.shtml";
-        return PAGE + cid + "/";
-    }
-
     private static String cleanName(String html) {
         String s = TAG.matcher(html == null ? "" : html).replaceAll(" ");
         s = s.replace("&nbsp;", " ").replace("&amp;", "&")

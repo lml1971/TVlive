@@ -84,12 +84,54 @@ function wvt_loop() {
     setTimeout(wvt_loop, (wvt_hasNativeFullscreen() || window.wvt_cssState) ? 5000 : 1000);
 }
 
+// ---- 模拟点击播放按钮：不少网页播放器停在封面，必须先点一下才起播 ----
+function wvt_clickPlayButton() {
+    var selectors = ['.prism-big-play-btn', '.vjs-big-play-button',
+                     '[class*="big-play"]', '[class*="play-btn"]', '[class*="playBtn"]'];
+    for (var i = 0; i < selectors.length; i++) {
+        var btn = null;
+        try { btn = document.querySelector(selectors[i]); } catch (e) {}
+        if (btn) {
+            try { btn.click(); return true; } catch (e) {}
+        }
+    }
+    try {
+        var x = Math.floor(window.innerWidth / 2);
+        var y = Math.floor(window.innerHeight / 2);
+        var el = document.elementFromPoint(x, y) || document.body;
+        var opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window };
+        var types = ['mousedown', 'mouseup', 'click'];
+        for (var k = 0; k < types.length; k++) {
+            var ev;
+            try { ev = new MouseEvent(types[k], opts); }
+            catch (e2) {
+                ev = document.createEvent('MouseEvents');
+                ev.initMouseEvent(types[k], true, true, window, 0, x, y, x, y,
+                        false, false, false, false, 0, null);
+            }
+            try { el.dispatchEvent(ev); } catch (e3) {}
+        }
+        return true;
+    } catch (e4) {
+        return false;
+    }
+}
+
 // ---- 播放看门狗：卡住时先重试播放，长时间不动才重载一次页面 ----
 function wvt_watchVideo() {
     var video = window.wvt_video;
     if (!video || !document.documentElement.contains(video)) {
         window.wvt_lastTime = -1;
         window.wvt_stallTicks = 0;
+        // 页面还没出现 video：多半是封面挡着，点一下播放按钮，最多点 10 次
+        var nowN = Date.now();
+        if (!window.wvt_nudgeCount) { window.wvt_nudgeCount = 0; }
+        if (window.wvt_nudgeCount < 10
+                && (!window.wvt_nudgedAt || nowN - window.wvt_nudgedAt > 3000)) {
+            window.wvt_nudgedAt = nowN;
+            window.wvt_nudgeCount++;
+            wvt_clickPlayButton();
+        }
         return;
     }
     var now = Date.now();
@@ -100,6 +142,7 @@ function wvt_watchVideo() {
         if (now - window.wvt_pausedSince < 2500) { return; }
         window.wvt_pausedSince = now;
         try { video.muted = false; video.play(); } catch (e) {}
+        wvt_clickPlayButton();
         return;
     }
     window.wvt_pausedSince = 0;
