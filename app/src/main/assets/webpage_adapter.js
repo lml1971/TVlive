@@ -193,6 +193,8 @@ function wvt_forceFullscreen() {
         var state = {
             target: target,
             style: target.getAttribute('style'),
+            box: null,
+            boxStyle: null,
             nested: [],
             htmlOverflow: document.documentElement.style.overflow,
             bodyOverflow: document.body ? document.body.style.overflow : ''
@@ -204,6 +206,14 @@ function wvt_forceFullscreen() {
             }
         }
         window.wvt_cssState = state;
+        // 播放器常把 video 放在有尺寸限制的父容器里，父容器一起铺满才能真正全屏。
+        var box = target.parentNode;
+        if (box && box.nodeType === 1 && box !== document.body
+                && box !== document.documentElement) {
+            state.box = box;
+            state.boxStyle = box.getAttribute('style');
+            wvt_setFullscreenStyle(box);
+        }
         wvt_setFullscreenStyle(target);
         for (var j = 0; j < state.nested.length; j++) {
             wvt_setFullscreenStyle(state.nested[j].element);
@@ -230,6 +240,7 @@ function wvt_restoreCssFullscreen() {
     window.wvt_cssState = null;
     try {
         wvt_restoreStyle(state.target, state.style);
+        if (state.box) { wvt_restoreStyle(state.box, state.boxStyle); }
         for (var i = 0; i < state.nested.length; i++) {
             wvt_restoreStyle(state.nested[i].element, state.nested[i].style);
         }
