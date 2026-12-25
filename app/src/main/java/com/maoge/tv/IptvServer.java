@@ -101,7 +101,18 @@ final class IptvServer {
 
         // 上次成功解析的频道列表：服务还在抓源时先用它把分组显示出来。
         File cache = new File(app.getFilesDir(), "iptv-playlist.m3u");
-        long wait = firstInstall ? 240_000L : (cache.isFile() ? 10_000L : 60_000L);
+        if (!firstInstall && cache.isFile()) {
+            try {
+                List<LiveGroup> cached = LiveParser.parse(readSmall(cache), PLAYLIST);
+                if (!cached.isEmpty()) {
+                    // 先出分组，频道列表在后台刷新，下次进入即为最新。
+                    new Thread(() -> refreshCache(cache), "iptv-cache").start();
+                    return cached;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        long wait = firstInstall ? 240_000L : 60_000L;
         long deadline = System.currentTimeMillis() + wait;
         Exception last = null;
         while (System.currentTimeMillis() < deadline) {
@@ -132,6 +143,25 @@ final class IptvServer {
         if (!detail.isEmpty()) throw new IOException("聚合服务启动失败：" + detail);
         throw new IOException("聚合服务已启动，正在后台更新频道，请稍后重试"
                 + (last == null || last.getMessage() == null ? "" : "（" + last.getMessage() + "）"));
+    }
+
+    /** 后台刷新频道列表缓存，供下次进入立即显示。 */
+    private static void refreshCache(File cache) {
+        try {
+            for (int i = 0; i < 30; i++) {
+                try {
+                    String text = Net.getQuick(PLAYLIST);
+                    if (!LiveParser.parse(text, PLAYLIST).isEmpty()) {
+                        writeSmall(cache, text);
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+                Thread.sleep(3000);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static boolean installed(Context app) {

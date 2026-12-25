@@ -616,10 +616,8 @@ public class LiveActivity extends BaseActivity {
         updateOsd();
         updateEpgBar();
         showOsd();
-        if (overlayVisible) {
-            channelAdapter.notifyDataSetChanged();
-            scrollOverlayToCurrent();
-        }
+        // 选台后立即收起频道墙，避免黑屏结束后又看到列表。
+        if (overlayVisible) hideOverlay();
     }
 
     /**
