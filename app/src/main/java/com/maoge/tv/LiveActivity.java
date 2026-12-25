@@ -621,9 +621,8 @@ public class LiveActivity extends BaseActivity {
     }
 
     /**
-     * 默认避开网页直播线路：同一频道有直链时优先直链；
-     * 电视端连非网页的普通线路也优先，因为多数电视无法正常播放网页直播；
-     * 手机端仍保留选择，只在有明确直链时才改。
+     * 电视端只要当前是网页线路，就直接改走该频道最后一条线路，不再先试网页；
+     * 手机端只在频道有明确直链时才改线，仍保留选择。
      */
     private int preferDirectLine(Channel c, int fallback) {
         if (c == null || c.urls.size() < 2) return fallback;
@@ -633,23 +632,19 @@ public class LiveActivity extends BaseActivity {
                 || (getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_TYPE_MASK)
                 == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+        if (tv) return c.urls.size() - 1;
         for (int i = 0; i < c.urls.size(); i++) {
-            if (i == fallback) continue;
-            String u = c.urls.get(i);
-            if (isDirectMediaUrl(u) || (tv && !isWebLine(u))) return i;
+            if (i != fallback && isDirectMediaUrl(c.urls.get(i))) return i;
         }
         return fallback;
     }
 
-    /** 明确的网页直播地址；普通 http 直链不算网页。 */
+    /** 电视上不能指望网页直播：除明确媒体直链外，都按网页线路处理。 */
     private boolean isWebLine(String url) {
         if (url == null) return false;
         String u = url.trim().toLowerCase(Locale.US);
-        if (u.startsWith("cctv://")) return true;
-        if (!u.startsWith("http")) return false;
-        if (isDirectMediaUrl(u)) return false;
-        return u.contains("tv.cctv.com/live") || u.contains("yangshipin.cn")
-                || u.contains("live.mgtv.com") || u.contains("gdtv.cn");
+        if (!u.startsWith("http")) return true;
+        return !isDirectMediaUrl(u);
     }
 
     private boolean isDirectMediaUrl(String url) {
