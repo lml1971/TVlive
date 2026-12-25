@@ -597,13 +597,9 @@ public class LiveActivity extends BaseActivity {
             lastScriptRefreshAt = 0;
         }
         if (si < 0 || si >= current.urls.size()) si = 0;
-        // 该频道上次成功出画的线路优先，避免每次都先踩一遍卡死的线路。
+        // 线路不自动猜测：有成功记录就用上次流畅的那条，没有就用用户当前选择。
         int remembered = Prefs.channelSource(this, current.group, current.name);
-        if (remembered >= 0 && remembered < current.urls.size()) {
-            si = remembered;
-        } else {
-            si = preferredSourceIndex(current, si);
-        }
+        if (remembered >= 0 && remembered < current.urls.size()) si = remembered;
         sourceIndex = si;
         errorBox.setVisibility(View.GONE);
         playCurrent();
@@ -615,29 +611,6 @@ public class LiveActivity extends BaseActivity {
             channelAdapter.notifyDataSetChanged();
             scrollOverlayToCurrent();
         }
-    }
-
-    /**
-     * 同一频道有多条线路时默认走直链（m3u8/flv/mp4 等），网页直播只作备用：
-     * 电视上网页播放起播慢、容易卡死。用户手动换源不受影响。
-     */
-    private int preferredSourceIndex(Channel c, int fallback) {
-        if (c == null || c.urls.size() < 2) return fallback;
-        if (fallback < 0 || fallback >= c.urls.size()) return 0;
-        if (isDirectMediaUrl(c.urls.get(fallback))) return fallback;
-        for (int i = 0; i < c.urls.size(); i++) {
-            if (i != fallback && isDirectMediaUrl(c.urls.get(i))) return i;
-        }
-        return fallback;
-    }
-
-    private boolean isDirectMediaUrl(String url) {
-        if (url == null) return false;
-        String u = url.trim();
-        if (NanoHost.isNanoUrl(u)) return true;
-        String s = u.toLowerCase(Locale.US);
-        return s.contains(".m3u8") || s.contains(".flv") || s.contains(".mp4")
-                || s.contains(".ts") || s.contains(".mpd");
     }
 
     private void playCurrent() {
