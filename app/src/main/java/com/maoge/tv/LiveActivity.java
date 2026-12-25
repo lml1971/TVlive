@@ -52,6 +52,10 @@ public class LiveActivity extends BaseActivity {
     private ProgressBar loadingProgress;
     private View webCover;
     private TextView webCoverText;
+    /** 网页直播起播超时时间：超过仍未出画面就换下一条线路。 */
+    private static final long WEB_START_TIMEOUT_MS = 15000L;
+    private long webSince = 0;
+    private boolean webPlayed = false;
     private View errorBox;
     private TextView errorText;
     private View topOsd;
@@ -608,28 +612,26 @@ public class LiveActivity extends BaseActivity {
     }
 
     /**
-     * 同一频道有多条线路时默认避开网页直播：电视上网页播放起播慢、容易卡死，
-     * 直链线路通常秒开。用户手动换源不受影响。
+     * 同一频道有多条线路时默认走直链（m3u8/flv/mp4 等），网页直播只作备用：
+     * 电视上网页播放起播慢、容易卡死。用户手动换源不受影响。
      */
     private int preferredSourceIndex(Channel c, int fallback) {
         if (c == null || c.urls.size() < 2) return fallback;
         if (fallback < 0 || fallback >= c.urls.size()) return 0;
-        if (!isWebPageUrl(c.urls.get(fallback))) return fallback;
+        if (isDirectMediaUrl(c.urls.get(fallback))) return fallback;
         for (int i = 0; i < c.urls.size(); i++) {
-            if (!isWebPageUrl(c.urls.get(i))) return i;
+            if (i != fallback && isDirectMediaUrl(c.urls.get(i))) return i;
         }
         return fallback;
     }
 
-    /** 只把明确的官方网页直播地址算作网页线路，避免误判直链。 */
-    private boolean isWebPageUrl(String url) {
+    private boolean isDirectMediaUrl(String url) {
         if (url == null) return false;
-        String u = url.trim().toLowerCase(Locale.US);
-        if (u.startsWith("cctv://")) return true;
-        if (!u.startsWith("http")) return false;
-        if (u.contains(".m3u8") || u.contains(".mp4") || u.contains(".flv")) return false;
-        return u.contains("tv.cctv.com/live") || u.contains("yangshipin.cn")
-                || u.contains("live.mgtv.com") || u.contains("gdtv.cn");
+        String u = url.trim();
+        if (NanoHost.isNanoUrl(u)) return true;
+        String s = u.toLowerCase(Locale.US);
+        return s.contains(".m3u8") || s.contains(".flv") || s.contains(".mp4")
+                || s.contains(".ts") || s.contains(".mpd");
     }
 
     private void playCurrent() {
@@ -1434,6 +1436,10 @@ public class LiveActivity extends BaseActivity {
     }
 
     private void checkStall() {
+        if (webMode) {
+            checkWebStall();
+            return;
+        }
         if (player == null || !loaded) return;
         int state = player.getPlaybackState();
         long now = System.currentTimeMillis();
@@ -1450,10 +1456,10 @@ public class LiveActivity extends BaseActivity {
                     refreshCurrentChannel(true);
                     return;
                 }
-                if (stuck > 20000) {
+                if (stuck > (readySince == 0 ? 12000 : 20000)) {
                     bufferSince = 0;
-                    // 首次连接就长时间缓冲，可能是被劫持到了无效页面；先同源重连一次
-                    if (readySince == 0 && trySelfHeal("缓冲超时")) return;
+                    // 已出过画面才做同源重连；首次就一直缓冲说明这条线路本身有问题，直接换线路。
+                    if (readySince > 0 && trySelfHeal("缓冲超时")) return;
                     onSourceFailed("缓冲超时");
                 }
             }
@@ -1473,6 +1479,15 @@ public class LiveActivity extends BaseActivity {
                 }
             }
         }
+    }
+
+    /** 网页直播迟迟不出画面时自动换下一条线路，避免一直黑屏卡死。 */
+    private void checkWebStall() {
+        if (webSince == 0 || webPlayed) return;
+        if (System.currentTimeMillis() - webSince < WEB_START_TIMEOUT_MS) return;
+        webSince = 0;
+        Log.i(TAG, "网页直播起播超时，自动换下一条线路");
+        onSourceFailed("网页起播超时");
     }
 
     private void retryAll() {
@@ -1562,6 +1577,8 @@ public class LiveActivity extends BaseActivity {
         try {
             ensureWebView();
             webMode = true;
+            webPlayed = false;
+            webSince = System.currentTimeMillis();
             webView.setVisibility(View.VISIBLE);
             webView.resumeTimers();
             webView.loadUrl(url.trim());
@@ -1599,6 +1616,7 @@ public class LiveActivity extends BaseActivity {
             @Override
             public void onVideoPlaying() {
                 if (!webMode) return;
+                webPlayed = true;
                 hideWebCover();
                 loadingBox.setVisibility(View.GONE);
                 errorBox.setVisibility(View.GONE);
@@ -1651,6 +1669,7 @@ public class LiveActivity extends BaseActivity {
     private void releaseWeb() {
         if (!webMode && webView == null) return;
         webMode = false;
+        webSince = 0;
         hideWebCover();
         if (webView != null) {
             try {
