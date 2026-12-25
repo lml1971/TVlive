@@ -706,7 +706,80 @@ public class LiveActivity extends BaseActivity {
             onChannelFailed("央视频道地址无效");
             return;
         }
+        // 电视上网页播放器起不来：有聚合服务时优先用同名直链播放。
+        if (Util.isTv(this) && IptvServer.isInstalled(this) && playCctvFromIptv(id)) return;
         playWeb(CctvLive.pageUrl(id));
+    }
+
+    /** 从聚合直播源里找同名频道直链；找不到就回退网页播放。 */
+    private boolean playCctvFromIptv(String cctvId) {
+        final String name = current == null ? "" : current.name;
+        final int token = playToken;
+        loadingBox.setVisibility(View.VISIBLE);
+        loadingProgress.setVisibility(View.GONE);
+        loadingText.setText("正在匹配聚合源…");
+        new Thread(() -> {
+            String url = null;
+            try {
+                for (LiveGroup g : IptvServer.loadGroups(getApplicationContext(), null)) {
+                    url = findCctvUrl(g, cctvId);
+                    if (url != null) break;
+                }
+            } catch (Exception ignored) {
+            }
+            final String found = url;
+            runOnUiThread(() -> {
+                if (token != playToken || isFinishing() || isDestroyed()) return;
+                if (found == null) {
+                    playWeb(CctvLive.pageUrl(cctvId));
+                    return;
+                }
+                playDirectUrl(found);
+            });
+        }, "iptv-cctv").start();
+        return true;
+    }
+
+    private String findCctvUrl(LiveGroup g, String cctvId) {
+        String want = cctvId.toLowerCase(Locale.US);
+        if ("cctvjilu".equals(want)) want = "cctv9";
+        if (g == null) return null;
+        for (Channel ch : g.channels) {
+            String n = normalizeName(ch.name);
+            if (!n.startsWith(want)) continue;
+            // 避免 CCTV-1 误匹配 CCTV-10 / CCTV-11
+            if (n.length() > want.length()
+                    && Character.isDigit(want.charAt(want.length() - 1))
+                    && Character.isDigit(n.charAt(want.length()))) continue;
+            for (String u : ch.urls) {
+                if (isDirectMediaUrl(u)) return u;
+            }
+        }
+        return null;
+    }
+
+    private static String normalizeName(String s) {
+        if (s == null) return "";
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = Character.toLowerCase(s.charAt(i));
+            if (Character.isLetterOrDigit(c)) b.append(c);
+        }
+        return b.toString();
+    }
+
+    /** 直接用直链地址起播，不切换当前频道信息。 */
+    private void playDirectUrl(String url) {
+        releaseWeb();
+        playingRaw = url;
+        Players.ParsedUrl p = Players.parse(url);
+        if (p.url.isEmpty()) {
+            onSourceFailed("地址为空");
+            return;
+        }
+        prepareEngineSelection();
+        attemptMode = 0;
+        startPlayer(p, Players.modes(p.url)[0]);
     }
 
     private void playNano() {
