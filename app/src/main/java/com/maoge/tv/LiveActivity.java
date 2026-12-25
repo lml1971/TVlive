@@ -53,7 +53,7 @@ public class LiveActivity extends BaseActivity {
     private View webCover;
     private TextView webCoverText;
     /** 网页直播起播超时时间：超过仍未出画面就换下一条线路。 */
-    private static final long WEB_START_TIMEOUT_MS = 15000L;
+    private static final long WEB_START_TIMEOUT_MS = 8000L;
     private long webSince = 0;
     private boolean webPlayed = false;
     private View errorBox;
@@ -597,7 +597,13 @@ public class LiveActivity extends BaseActivity {
             lastScriptRefreshAt = 0;
         }
         if (si < 0 || si >= current.urls.size()) si = 0;
-        si = preferredSourceIndex(current, si);
+        // 该频道上次成功出画的线路优先，避免每次都先踩一遍卡死的线路。
+        int remembered = Prefs.channelSource(this, current.group, current.name);
+        if (remembered >= 0 && remembered < current.urls.size()) {
+            si = remembered;
+        } else {
+            si = preferredSourceIndex(current, si);
+        }
         sourceIndex = si;
         errorBox.setVisibility(View.GONE);
         playCurrent();
@@ -753,6 +759,7 @@ public class LiveActivity extends BaseActivity {
                     bufferSince = 0;
                     if (readySince == 0) {
                         readySince = System.currentTimeMillis();
+                        rememberSource();
                         scheduleScriptRefresh();
                         maybeReloadAdSource(token);
                         probeSilentAudio(token);
@@ -1456,7 +1463,7 @@ public class LiveActivity extends BaseActivity {
                     refreshCurrentChannel(true);
                     return;
                 }
-                if (stuck > (readySince == 0 ? 12000 : 20000)) {
+                if (stuck > (readySince == 0 ? 8000 : 20000)) {
                     bufferSince = 0;
                     // 已出过画面才做同源重连；首次就一直缓冲说明这条线路本身有问题，直接换线路。
                     if (readySince > 0 && trySelfHeal("缓冲超时")) return;
@@ -1617,6 +1624,7 @@ public class LiveActivity extends BaseActivity {
             public void onVideoPlaying() {
                 if (!webMode) return;
                 webPlayed = true;
+                rememberSource();
                 hideWebCover();
                 loadingBox.setVisibility(View.GONE);
                 errorBox.setVisibility(View.GONE);
@@ -1741,6 +1749,13 @@ public class LiveActivity extends BaseActivity {
     private void saveLast() {
         if (current == null) return;
         Prefs.setLastLive(this, current.group, current.name, sourceIndex);
+    }
+
+    /** 出画后记住这个频道的可用线路。 */
+    private void rememberSource() {
+        if (current == null) return;
+        if (Prefs.channelSource(this, current.group, current.name) == sourceIndex) return;
+        Prefs.setChannelSource(this, current.group, current.name, sourceIndex);
     }
 
     private void showOsd() {

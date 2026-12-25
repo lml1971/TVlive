@@ -327,6 +327,19 @@ public final class Prefs {
                 .apply();
     }
 
+    /** 每个频道上次真正出过画面的线路，下次进台优先使用。 */
+    public static int channelSource(Context c, String group, String channel) {
+        if (channel == null || channel.isEmpty()) return -1;
+        return sp(c).getInt("chsrc_" + Math.abs((group + "|" + channel).hashCode()), -1);
+    }
+
+    public static void setChannelSource(Context c, String group, String channel, int source) {
+        if (channel == null || channel.isEmpty() || source < 0) return;
+        sp(c).edit()
+                .putInt("chsrc_" + Math.abs((group + "|" + channel).hashCode()), source)
+                .apply();
+    }
+
     public static String lastVodSite(Context c) {
         return sp(c).getString("last_vod_site", "");
     }
