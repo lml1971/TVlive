@@ -332,17 +332,16 @@ public final class Prefs {
         return sp(c).getString("last_iface_mode", LIVE_MODE_BUILTIN);
     }
 
-    public static String lastLiveInterfaceUrl(Context c) {
-        String v = sp(c).getString("last_iface_url", "");
-        return v == null ? "" : v.trim();
+    public static int lastLiveInterfaceIndex(Context c) {
+        return sp(c).getInt("last_iface_index", -1);
     }
 
-    public static void setLastLiveInterface(Context c, String mode, String url) {
-        if (url == null || url.trim().isEmpty()) return;
+    public static void setLastLiveInterface(Context c, String mode, int index) {
+        if (index < 0) return;
         sp(c).edit()
                 .putString("last_iface_mode",
                         LIVE_MODE_SCRIPT.equals(mode) ? LIVE_MODE_SCRIPT : LIVE_MODE_BUILTIN)
-                .putString("last_iface_url", url.trim())
+                .putInt("last_iface_index", index)
                 .apply();
     }
 

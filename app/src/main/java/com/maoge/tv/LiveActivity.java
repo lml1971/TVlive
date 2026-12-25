@@ -336,17 +336,11 @@ public class LiveActivity extends BaseActivity {
                 return;
             }
         }
-        String lastMode = Prefs.lastLiveInterfaceMode(this);
-        String lastUrl = Prefs.lastLiveInterfaceUrl(this);
-        if (!lastUrl.isEmpty()) {
-            List<String> list = Prefs.LIVE_MODE_SCRIPT.equals(lastMode)
-                    ? Prefs.liveScripts(this) : Prefs.liveUrls(this);
-            int i = list.indexOf(lastUrl);
-            if (i >= 0) {
-                currentMode = lastMode;
-                currentSourceIndex = i;
-                return;
-            }
+        int lastIndex = Prefs.lastLiveInterfaceIndex(this);
+        if (lastIndex >= 0) {
+            currentMode = Prefs.lastLiveInterfaceMode(this);
+            currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode, lastIndex);
+            return;
         }
         currentMode = Prefs.LIVE_MODE_BUILTIN;
         currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
@@ -387,6 +381,7 @@ public class LiveActivity extends BaseActivity {
             loadingBox.setVisibility(View.GONE);
             groups.clear();
             groups.addAll(result);
+            Prefs.setLastLiveInterface(this, mode, source);
             loaded = true;
             groupAdapter.notifyDataSetChanged();
             updateGroupTitle();

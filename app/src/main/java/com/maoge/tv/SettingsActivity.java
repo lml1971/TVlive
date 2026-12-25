@@ -1008,7 +1008,7 @@ public class SettingsActivity extends BaseActivity {
         if (tvDefaultLive == null) return;
         String url = Prefs.defaultLiveSource(this);
         if (url.isEmpty()) {
-            tvDefaultLive.setText("自动（茂哥直播）");
+            tvDefaultLive.setText("未设置（跟随上次）");
             return;
         }
         String mode = Prefs.defaultLiveMode(this);
@@ -1016,7 +1016,7 @@ public class SettingsActivity extends BaseActivity {
                 ? Prefs.liveScripts(this) : Prefs.liveUrls(this);
         int i = list.indexOf(url);
         if (i < 0) {
-            tvDefaultLive.setText("自动（茂哥直播）");
+            tvDefaultLive.setText("未设置（跟随上次）");
             return;
         }
         tvDefaultLive.setText(LiveRepository.sourceLabel(this, mode, i));
@@ -1026,7 +1026,7 @@ public class SettingsActivity extends BaseActivity {
         if (tvDefaultVod == null) return;
         final String url = Prefs.defaultVodLine(this);
         if (url.isEmpty()) {
-            tvDefaultVod.setText("自动（大师兄）");
+            tvDefaultVod.setText("未设置（跟随上次）");
             return;
         }
         String name = lineName(VodCatalog.peekLines(this), url);
@@ -1053,7 +1053,7 @@ public class SettingsActivity extends BaseActivity {
         final List<String> names = new ArrayList<>();
         final List<String> urls = new ArrayList<>();
         final List<String> modes = new ArrayList<>();
-        names.add("自动（茂哥直播）");
+        names.add("未设置（跟随上次）");
         urls.add("");
         modes.add("");
         String current = Prefs.defaultLiveSource(this);
@@ -1107,7 +1107,7 @@ public class SettingsActivity extends BaseActivity {
     private void showDefaultVodDialog(List<VodCatalog.Line> lines) {
         final List<VodCatalog.Line> list = lines;
         final List<String> names = new ArrayList<>();
-        names.add("自动（大师兄）");
+        names.add("未设置（跟随上次）");
         for (VodCatalog.Line l : list) names.add(l.name + (l.web ? "（网页）" : ""));
         String current = Prefs.defaultVodLine(this);
         int checked = 0;

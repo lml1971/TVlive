@@ -168,7 +168,7 @@ public class VodActivity extends BaseActivity {
         lines.clear();
         lines.addAll(result);
         if (line == null) {
-            // 优先使用设置里选定的默认线路；未设置时沿用大师兄脚本，最后才用第一条。
+            // 设置里选定的默认线路优先；没设置就用上次看过的线路，最后才是第一条。
             String want = Prefs.defaultVodLine(this);
             if (!want.isEmpty()) {
                 for (VodCatalog.Line l : lines) {
@@ -179,10 +179,13 @@ public class VodActivity extends BaseActivity {
                 }
             }
             if (line == null) {
-                for (VodCatalog.Line l : lines) {
-                    if (l.name != null && l.name.contains("大师兄")) {
-                        line = l;
-                        break;
+                String last = Prefs.lastVodLine(this);
+                if (!last.isEmpty()) {
+                    for (VodCatalog.Line l : lines) {
+                        if (l.url.equals(last)) {
+                            line = l;
+                            break;
+                        }
                     }
                 }
             }
