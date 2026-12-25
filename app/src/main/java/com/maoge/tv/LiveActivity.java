@@ -593,6 +593,7 @@ public class LiveActivity extends BaseActivity {
             lastScriptRefreshAt = 0;
         }
         if (si < 0 || si >= current.urls.size()) si = 0;
+        si = preferredSourceIndex(current, si);
         sourceIndex = si;
         errorBox.setVisibility(View.GONE);
         playCurrent();
@@ -604,6 +605,31 @@ public class LiveActivity extends BaseActivity {
             channelAdapter.notifyDataSetChanged();
             scrollOverlayToCurrent();
         }
+    }
+
+    /**
+     * 同一频道有多条线路时默认避开网页直播：电视上网页播放起播慢、容易卡死，
+     * 直链线路通常秒开。用户手动换源不受影响。
+     */
+    private int preferredSourceIndex(Channel c, int fallback) {
+        if (c == null || c.urls.size() < 2) return fallback;
+        if (fallback < 0 || fallback >= c.urls.size()) return 0;
+        if (!isWebPageUrl(c.urls.get(fallback))) return fallback;
+        for (int i = 0; i < c.urls.size(); i++) {
+            if (!isWebPageUrl(c.urls.get(i))) return i;
+        }
+        return fallback;
+    }
+
+    /** 只把明确的官方网页直播地址算作网页线路，避免误判直链。 */
+    private boolean isWebPageUrl(String url) {
+        if (url == null) return false;
+        String u = url.trim().toLowerCase(Locale.US);
+        if (u.startsWith("cctv://")) return true;
+        if (!u.startsWith("http")) return false;
+        if (u.contains(".m3u8") || u.contains(".mp4") || u.contains(".flv")) return false;
+        return u.contains("tv.cctv.com/live") || u.contains("yangshipin.cn")
+                || u.contains("live.mgtv.com") || u.contains("gdtv.cn");
     }
 
     private void playCurrent() {
