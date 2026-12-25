@@ -14,10 +14,6 @@ public final class LiveRepository {
 
     public interface Callback {
         void onResult(List<LiveGroup> groups, String error);
-
-        /** 点播接口里内置的直播频道；可能晚于 onResult 到达，失败时不会调用。 */
-        default void onExtra(List<LiveGroup> groups) {
-        }
     }
 
     private LiveRepository() {
@@ -26,6 +22,7 @@ public final class LiveRepository {
     /** 接口数量：每个设置项都是一个独立节目源。 */
     public static int sourceCount(Context context, String mode) {
         if (IptvServer.MODE.equals(mode)) return 1;
+        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) return 1;
         return sourceUrls(context.getApplicationContext(), mode).size();
     }
 
@@ -38,6 +35,7 @@ public final class LiveRepository {
     /** 优先展示用户给接口起的名称；未命名则回退到 直播自定义N/脚本N/内置N。 */
     public static String sourceLabel(Context context, String mode, int index) {
         if (IptvServer.MODE.equals(mode)) return IptvServer.LABEL;
+        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) return "点播配置源";
         String url = urlAt(context, mode, index);
         if (url != null && !url.isEmpty()) {
             String name = Prefs.sourceName(context, slotOf(mode), url);
@@ -80,8 +78,8 @@ public final class LiveRepository {
     }
 
     /**
-     * 直播源显示顺序：茂哥直播等内置源 → 脚本源（名称以远程配置为准）→
-     * WebViewTV频道 → 自定义源。脚本与 WebViewTV 都来自远程配置。
+     * 直播源显示顺序：内置直播源（茂哥直播在最前，聚合直播紧跟其后）→ 点播配置里的直播源
+     * （单独显示）→ 自定义直播源 → 脚本源（内置 + 自定义，统一排在最后）。
      */
     static List<SourceRef> orderedSources(Context context) {
         Context app = context.getApplicationContext();
@@ -91,30 +89,29 @@ public final class LiveRepository {
         java.util.Set<String> builtinScripts =
                 new java.util.HashSet<>(BuiltinConfig.liveScriptUrls());
         List<SourceRef> out = new ArrayList<>();
-        // 1. 内置直播源（WebViewTV频道留到脚本源之后）
+
+        // 1. 内置直播源（含 WebViewTV频道），茂哥直播保持原位置
+        int maogePos = -1;
         for (int i = 0; i < lives.size(); i++) {
             String url = lives.get(i);
-            if (builtinLives.contains(url) && !isWebViewTv(app, url)) {
-                out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
-            }
+            if (!builtinLives.contains(url)) continue;
+            out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
+            if (maogePos < 0 && isMaogeLive(app, url)) maogePos = out.size();
         }
-        // 2. 内置脚本源
-        for (int i = 0; i < scripts.size(); i++) {
-            if (builtinScripts.contains(scripts.get(i))) {
-                out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
-            }
-        }
-        // 3. WebViewTV频道
-        for (int i = 0; i < lives.size(); i++) {
-            String url = lives.get(i);
-            if (builtinLives.contains(url) && isWebViewTv(app, url)) {
-                out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
-            }
-        }
-        // 4. 自定义直播源与自定义脚本
+        // 2. 聚合直播紧跟在茂哥直播下面；找不到茂哥直播时放在内置源之后
+        out.add(maogePos < 0 ? out.size() : maogePos, new SourceRef(IptvServer.MODE, 0));
+        // 3. 点播配置里自带的直播频道：单独作为一条直播源显示
+        out.add(new SourceRef(Prefs.LIVE_MODE_CONFIG, 0));
+        // 4. 自定义直播源
         for (int i = 0; i < lives.size(); i++) {
             if (!builtinLives.contains(lives.get(i))) {
                 out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
+            }
+        }
+        // 5. 脚本源排在最后：内置脚本 → 自定义脚本
+        for (int i = 0; i < scripts.size(); i++) {
+            if (builtinScripts.contains(scripts.get(i))) {
+                out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
             }
         }
         for (int i = 0; i < scripts.size(); i++) {
@@ -122,14 +119,14 @@ public final class LiveRepository {
                 out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
             }
         }
-        // 5. 按需部署的本机聚合服务，只有用户明确选择才会下载，不参与自动故障切换。
-        out.add(new SourceRef(IptvServer.MODE, 0));
         return out;
     }
 
-    private static boolean isWebViewTv(Context app, String url) {
+    private static boolean isMaogeLive(Context app, String url) {
+        if (url == null) return false;
+        if (url.equals(BuiltinConfig.remoteLive())) return true;
         String name = Prefs.sourceName(app, Prefs.SLOT_LIVE, url);
-        return name != null && name.toLowerCase(java.util.Locale.US).contains("webviewtv");
+        return name != null && name.contains("茂哥直播");
     }
 
     private static String defaultLabel(Context context, String mode, int index) {
@@ -147,7 +144,6 @@ public final class LiveRepository {
         if (index < 0 || index >= urls.size()) return null;
         return urls.get(index);
     }
-
     /** 每次只加载选中的一个接口，不把不同接口的频道合并到一起。 */
     public static void load(Context context, String mode, int index, Callback cb) {
         final Context app = context.getApplicationContext();
@@ -160,6 +156,10 @@ public final class LiveRepository {
             try {
                 if (IptvServer.MODE.equals(m)) {
                     all.addAll(IptvServer.loadGroups(app));
+                } else if (Prefs.LIVE_MODE_CONFIG.equals(m)) {
+                    // 点播配置里自带的直播频道：独立成源，按接口/分组单独显示
+                    all.addAll(configLiveGroups(app));
+                    if (all.isEmpty()) error = "点播配置里没有直播源";
                 } else if (urls.isEmpty()) {
                     error = "没有可用的直播接口";
                 } else if (Prefs.LIVE_MODE_SCRIPT.equals(m)) {
@@ -174,31 +174,41 @@ public final class LiveRepository {
                 cb.onResult(all, error == null ? "直播源为空" : error);
             } else {
                 cb.onResult(all, null);
-                // 内置源先出画面；点播接口内置的直播频道在后台补齐后再追加
-                if (Prefs.LIVE_MODE_BUILTIN.equals(m)) {
-                    List<LiveGroup> extra = configLiveGroups(app);
-                    if (!extra.isEmpty()) cb.onExtra(extra);
-                }
             }
         }, "live-loader").start();
     }
 
-    /** 点播接口里内置的直播频道，统一并成一组“点播配置源”。 */
+    /** 点播接口里内置的直播频道：每个接口、每个分组各自成组，不再合并成一组“点播配置源”。 */
     private static List<LiveGroup> configLiveGroups(Context app) {
         List<String> urls = Prefs.vodUrls(app);
         if (urls.isEmpty()) return new ArrayList<>();
-        String key = urls.toString();
-        if (key.equals(configLiveKey) && configLiveCache != null) return configLiveCache;
-        LiveGroup group = new LiveGroup("点播配置源");
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        for (String url : urls) {
+        StringBuilder cacheKey = new StringBuilder();
+        for (int i = 0; i < urls.size(); i++) {
+            String url = urls.get(i);
             if (url == null || url.trim().isEmpty()) continue;
+            cacheKey.append(vodSourceName(app, url.trim(), i)).append('|')
+                    .append(url.trim()).append('\n');
+        }
+        String key = cacheKey.toString();
+        if (key.equals(configLiveKey) && configLiveCache != null) return configLiveCache;
+        List<LiveGroup> out = new ArrayList<>();
+        boolean multiple = urls.size() > 1;
+        for (int i = 0; i < urls.size(); i++) {
+            String url = urls.get(i);
+            if (url == null || url.trim().isEmpty()) continue;
+            String source = vodSourceName(app, url.trim(), i);
             try {
                 String text = Net.getSmartQuick(url.trim());
                 List<LiveGroup> parsed = ConfigLives.parse(app, url.trim(), text);
                 for (LiveGroup g : parsed) {
                     if (g == null || VodFilter.isAdult(g.name)) continue;
+                    String groupName = multiple
+                            ? source + " · " + (g.name.isEmpty() ? "直播" : g.name) : g.name;
+                    if (groupName.isEmpty()) groupName = source;
+                    LiveGroup group = new LiveGroup(groupName);
+                    java.util.Set<String> seen = new java.util.HashSet<>();
                     for (Channel c : g.channels) {
+                        if (c == null || VodFilter.isAdult(c.name)) continue;
                         if (!seen.add(c.key())) continue;
                         Channel copy = new Channel(c.name, group.name);
                         copy.urls.addAll(c.urls);
@@ -206,15 +216,22 @@ public final class LiveRepository {
                         copy.logo = c.logo;
                         group.channels.add(copy);
                     }
+                    if (!group.channels.isEmpty()) out.add(group);
                 }
             } catch (Exception ignored) {
             }
         }
-        List<LiveGroup> out = new ArrayList<>();
-        if (!group.channels.isEmpty()) out.add(group);
         configLiveKey = key;
         configLiveCache = out;
         return out;
+    }
+
+    /** 点播接口在直播源里的显示名：自定义名称 → 内置名称 → 点播配置N。 */
+    private static String vodSourceName(Context app, String url, int index) {
+        String name = Prefs.sourceName(app, Prefs.SLOT_VOD, url);
+        if (name == null || name.isEmpty()) name = BuiltinConfig.vodName(url);
+        if (name == null || name.isEmpty()) name = "点播配置" + (index + 1);
+        return name;
     }
 
     private static String configLiveKey = "";
@@ -223,6 +240,9 @@ public final class LiveRepository {
     private static List<String> sourceUrls(Context app, String mode) {
         if (IptvServer.MODE.equals(mode)) {
             return java.util.Collections.singletonList(IptvServer.MODE);
+        }
+        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) {
+            return java.util.Collections.singletonList(Prefs.LIVE_MODE_CONFIG);
         }
         if (Prefs.LIVE_MODE_SCRIPT.equals(mode)) return Prefs.liveScripts(app);
         return Prefs.liveUrls(app);

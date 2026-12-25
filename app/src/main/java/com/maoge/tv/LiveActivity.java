@@ -329,6 +329,11 @@ public class LiveActivity extends BaseActivity {
         String url = Prefs.defaultLiveSource(this);
         if (!url.isEmpty()) {
             String mode = Prefs.defaultLiveMode(this);
+            if (Prefs.LIVE_MODE_CONFIG.equals(mode)) {
+                currentMode = mode;
+                currentSourceIndex = 0;
+                return;
+            }
             List<String> list = Prefs.LIVE_MODE_SCRIPT.equals(mode)
                     ? Prefs.liveScripts(this) : Prefs.liveUrls(this);
             int i = list.indexOf(url);
@@ -407,21 +412,27 @@ public class LiveActivity extends BaseActivity {
                     return;
                 }
             }
-            int gi = 0, ci = 0;
+            int gi;
+            int ci = 0;
             String wantGroup = current != null ? current.group : Prefs.lastLiveGroup(LiveActivity.this);
             String wantChannel = current != null ? current.name : Prefs.lastLiveChannel(LiveActivity.this);
-            int[] found = findChannel(wantGroup, wantChannel);
-            if (found != null) {
-                gi = found[0];
-                ci = found[1];
+            int prefer = preferredGroup(mode, source);
+            if (prefer >= 0) {
+                // 茂哥直播：进入后先加载银河分组，没有银河分组才退到央视分组
+                gi = prefer;
+                if (wantChannel != null && groups.get(gi).name.equals(wantGroup)) {
+                    int idx = indexOfChannel(groups.get(gi), wantChannel);
+                    if (idx >= 0) ci = idx;
+                }
             } else {
-                gi = firstNonEmptyGroup();
-                for (int i = 0; i < groups.size(); i++) {
-                    String n = groups.get(i).name;
-                    if (n.contains("央视") && !groups.get(i).channels.isEmpty()) {
-                        gi = i;
-                        break;
-                    }
+                int[] found = findChannel(wantGroup, wantChannel);
+                if (found != null) {
+                    gi = found[0];
+                    ci = found[1];
+                } else {
+                    gi = firstNonEmptyGroup();
+                    int cctv = groupIndexContaining("央视");
+                    if (cctv >= 0) gi = cctv;
                 }
             }
             if (groups.isEmpty()) {
@@ -442,27 +453,6 @@ public class LiveActivity extends BaseActivity {
             failedChannels.clear();
             failedUrls.clear();
             playAt(gi, ci, si, true);
-                });
-            }
-
-            /** 点播接口内置的直播频道稍后到达，追加为“点播配置源”分组。 */
-            @Override
-            public void onExtra(List<LiveGroup> extra) {
-                runOnUiThread(() -> {
-                    if (seq != loadSeq || extra == null || extra.isEmpty()) return;
-                    for (LiveGroup g : extra) {
-                        boolean exists = false;
-                        for (LiveGroup have : groups) {
-                            if (have.name.equals(g.name)) {
-                                exists = true;
-                                break;
-                            }
-                        }
-                        if (!exists) groups.add(g);
-                    }
-                    groupAdapter.notifyDataSetChanged();
-                    if (overlayVisible) channelAdapter.notifyDataSetChanged();
-                    updateGroupTitle();
                 });
             }
         };
@@ -547,6 +537,7 @@ public class LiveActivity extends BaseActivity {
         for (int k = 1; k <= size; k++) {
             LiveRepository.SourceRef r = refs.get((current + k + size) % size);
             if (IptvServer.MODE.equals(r.mode)) continue;
+            if (Prefs.LIVE_MODE_CONFIG.equals(r.mode)) continue;
             String key = r.mode + ":" + r.index;
             if (triedModes.contains(key)) continue;
             triedModes.add(key);
@@ -562,6 +553,38 @@ public class LiveActivity extends BaseActivity {
             if (!groups.get(i).channels.isEmpty()) return i;
         }
         return 0;
+    }
+
+    /** 分组里第一个名字包含关键字的非空分组；没有返回 -1。 */
+    private int groupIndexContaining(String keyword) {
+        for (int i = 0; i < groups.size(); i++) {
+            LiveGroup g = groups.get(i);
+            if (!g.channels.isEmpty() && g.name.contains(keyword)) return i;
+        }
+        return -1;
+    }
+
+    private int indexOfChannel(LiveGroup g, String name) {
+        if (g == null || name == null || name.isEmpty()) return -1;
+        for (int i = 0; i < g.channels.size(); i++) {
+            if (g.channels.get(i).name.equals(name)) return i;
+        }
+        return -1;
+    }
+
+    /** 茂哥直播：进入后优先银河分组，没有银河分组才用央视分组；其它源返回 -1。 */
+    private int preferredGroup(String mode, int index) {
+        if (!Prefs.LIVE_MODE_BUILTIN.equals(mode)) return -1;
+        String url = LiveRepository.sourceUrl(this, mode, index);
+        if (url == null || url.isEmpty()) return -1;
+        boolean maoge = url.equals(BuiltinConfig.remoteLive());
+        if (!maoge) {
+            String name = Prefs.sourceName(this, Prefs.SLOT_LIVE, url);
+            maoge = name != null && name.contains("茂哥直播");
+        }
+        if (!maoge) return -1;
+        int gi = groupIndexContaining("银河");
+        return gi >= 0 ? gi : groupIndexContaining("央视");
     }
 
     private int[] findChannel(String group, String name) {
@@ -602,11 +625,10 @@ public class LiveActivity extends BaseActivity {
             lastScriptRefreshAt = 0;
         }
         if (si < 0 || si >= current.urls.size()) si = 0;
-        // 线路不自动猜测：优先用户成功记录，其次避开网页线路（网页直播在这台电视上会黑屏卡死）。
-        int base = si;
+        // 正常寻源：直接按当前线路播放，只沿用用户成功过的线路记录，
+        // 不再刻意跳“线路2”，也不再区分手机 / 电视设备。
         int remembered = Prefs.channelSource(this, current.group, current.name);
-        if (remembered >= 0 && remembered < current.urls.size()) base = remembered;
-        si = preferDirectLine(current, base);
+        if (remembered >= 0 && remembered < current.urls.size()) si = remembered;
         sourceIndex = si;
         errorBox.setVisibility(View.GONE);
         playCurrent();
@@ -616,42 +638,6 @@ public class LiveActivity extends BaseActivity {
         showOsd();
         // 选台后立即收起频道墙，避免黑屏结束后又看到列表。
         if (overlayVisible) hideOverlay();
-    }
-
-    /**
-     * 电视端只要当前是网页线路，就直接改走该频道最后一条线路，不再先试网页；
-     * 手机端只在频道有明确直链时才改线，仍保留选择。
-     */
-    private int preferDirectLine(Channel c, int fallback) {
-        if (c == null || c.urls.size() < 2) return fallback;
-        if (fallback < 0 || fallback >= c.urls.size()) return 0;
-        if (!isWebLine(c.urls.get(fallback))) return fallback;
-        boolean tv = Util.isTv(this)
-                || (getResources().getConfiguration().uiMode
-                & android.content.res.Configuration.UI_MODE_TYPE_MASK)
-                == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
-        if (tv) return c.urls.size() - 1;
-        for (int i = 0; i < c.urls.size(); i++) {
-            if (i != fallback && isDirectMediaUrl(c.urls.get(i))) return i;
-        }
-        return fallback;
-    }
-
-    /** 电视上不能指望网页直播：除明确媒体直链外，都按网页线路处理。 */
-    private boolean isWebLine(String url) {
-        if (url == null) return false;
-        String u = url.trim().toLowerCase(Locale.US);
-        if (!u.startsWith("http")) return true;
-        return !isDirectMediaUrl(u);
-    }
-
-    private boolean isDirectMediaUrl(String url) {
-        if (url == null) return false;
-        String u = url.trim();
-        if (NanoHost.isNanoUrl(u)) return true;
-        String s = u.toLowerCase(Locale.US);
-        return s.contains(".m3u8") || s.contains(".flv") || s.contains(".mp4")
-                || s.contains(".ts") || s.contains(".mpd");
     }
 
     private void playCurrent() {
@@ -1159,6 +1145,7 @@ public class LiveActivity extends BaseActivity {
         if (now - lastModeFallbackAt < 120_000) return false;
         for (LiveRepository.SourceRef r : LiveRepository.orderedSources(this)) {
             if (IptvServer.MODE.equals(r.mode)) continue;
+            if (Prefs.LIVE_MODE_CONFIG.equals(r.mode)) continue;
             if (r.mode.equals(currentMode) && r.index == currentSourceIndex) continue;
             String key = r.mode + ":" + r.index;
             if (triedModes.contains(key)) continue;
