@@ -381,7 +381,7 @@ public class LiveActivity extends BaseActivity {
             loadingBox.setVisibility(View.GONE);
             groups.clear();
             groups.addAll(result);
-            Prefs.setLastLiveInterface(this, mode, source);
+            Prefs.setLastLiveInterface(LiveActivity.this, mode, source);
             loaded = true;
             groupAdapter.notifyDataSetChanged();
             updateGroupTitle();
