@@ -190,14 +190,14 @@ final class IptvServer {
     // ---------------- 首次安装 ----------------
 
     private static void install(Context app, ProgressListener listener) throws Exception {
-        progress(listener, "正在准备下载聚合服务端");
+        progress(listener, "正在下载服务端");
         String abi = abi();
         String asset = "https://github.com/joelee7928/ysp-tv/releases/download/v2.0.5/"
                 + "YSP-TV-v2.0.5-" + abi + ".apk";
         File apk = new File(app.getFilesDir(), "iptv-runtime.apk");
-        download(app, asset, apk, 210L * 1024 * 1024, listener, "正在下载运行时与服务端");
+        download(app, asset, apk, 210L * 1024 * 1024, listener, "正在下载服务端");
 
-        progress(listener, "正在解压运行时与服务端");
+        progress(listener, "正在安装服务端");
         File runtime = runtimeDir(app);
         File code = codeDir(app);
         delete(runtime);
@@ -254,7 +254,7 @@ final class IptvServer {
         SharedPreferences sp = app.getSharedPreferences("iptv_server", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         if (now - sp.getLong("last_check", 0) < DAY_MS) return;
-        progress(listener, "正在检查服务端更新");
+        progress(listener, "正在检查服务端升级");
         sp.edit().putLong("last_check", now).apply();
         try {
             String remoteText = GhMirrors.fetchRawText(app, RAW_PACKAGE);
@@ -277,7 +277,7 @@ final class IptvServer {
                 return;
             }
             String url = "https://github.com/akiralereal/iptv/archive/refs/tags/v" + latest + ".zip";
-            download(app, url, zip, 210L * 1024 * 1024, listener, "正在下载服务端更新");
+            download(app, url, zip, 210L * 1024 * 1024, listener, "正在升级服务端");
             sp.edit().putString("pending_version", latest).apply();
             Log.i(TAG, "IPTV server update downloaded " + current + " -> " + latest);
             installPendingIfSafe(app, listener);
@@ -332,7 +332,7 @@ final class IptvServer {
 
     private static void replaceServer(Context app, File code, File zip,
                                       ProgressListener listener) throws Exception {
-        progress(listener, "正在解压服务端更新");
+
         File temp = new File(app.getFilesDir(), "iptv-update");
         delete(temp);
         if (!temp.mkdirs()) throw new IOException("无法创建更新目录");
@@ -346,7 +346,7 @@ final class IptvServer {
         File src = children[0];
         if (!new File(src, "app.js").isFile()) throw new IOException("更新包缺少 app.js");
 
-        progress(listener, "正在安装服务端升级");
+
         File backup = new File(app.getFilesDir(), "iptv-server-old");
         delete(backup);
         if (!code.renameTo(backup)) throw new IOException("无法备份旧服务端");
@@ -413,7 +413,7 @@ final class IptvServer {
     private static void download(Context app, String asset, File dst, long maxBytes,
                                  ProgressListener listener, String stage) throws IOException {
         IOException last = null;
-        progress(listener, "正在连接下载线路");
+
         List<String[]> lines = new ArrayList<>(GhMirrors.downloadLines(app, asset));
         for (String[] line : lines) {
             File part = new File(dst.getPath() + ".part");

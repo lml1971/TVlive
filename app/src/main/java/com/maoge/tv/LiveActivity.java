@@ -494,7 +494,7 @@ public class LiveActivity extends BaseActivity {
                                     if (seq != loadSeq || isFinishing() || isDestroyed()) return;
                                     loadingProgress.setVisibility(View.GONE);
                                     if (loadingBox.getVisibility() == View.VISIBLE) {
-                                        loadingText.setText("正在启动聚合服务…");
+                                        loadingText.setText("正在运行服务端…");
                                     }
                                 });
                             }
@@ -623,17 +623,35 @@ public class LiveActivity extends BaseActivity {
     }
 
     /**
-     * 默认避开网页直播线路：同一频道有直链（m3u8/flv/mp4 等）时优先直链，
-     * 网页线路只在频道没有直链、或用户手动换源时才使用。
+     * 默认避开网页直播线路：同一频道有直链时优先直链；
+     * 电视端连非网页的普通线路也优先，因为多数电视无法正常播放网页直播；
+     * 手机端仍保留选择，只在有明确直链时才改。
      */
     private int preferDirectLine(Channel c, int fallback) {
         if (c == null || c.urls.size() < 2) return fallback;
         if (fallback < 0 || fallback >= c.urls.size()) return 0;
-        if (isDirectMediaUrl(c.urls.get(fallback))) return fallback;
+        if (!isWebLine(c.urls.get(fallback))) return fallback;
+        boolean tv = Util.isTv(this)
+                || (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_TYPE_MASK)
+                == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
         for (int i = 0; i < c.urls.size(); i++) {
-            if (i != fallback && isDirectMediaUrl(c.urls.get(i))) return i;
+            if (i == fallback) continue;
+            String u = c.urls.get(i);
+            if (isDirectMediaUrl(u) || (tv && !isWebLine(u))) return i;
         }
         return fallback;
+    }
+
+    /** 明确的网页直播地址；普通 http 直链不算网页。 */
+    private boolean isWebLine(String url) {
+        if (url == null) return false;
+        String u = url.trim().toLowerCase(Locale.US);
+        if (u.startsWith("cctv://")) return true;
+        if (!u.startsWith("http")) return false;
+        if (isDirectMediaUrl(u)) return false;
+        return u.contains("tv.cctv.com/live") || u.contains("yangshipin.cn")
+                || u.contains("live.mgtv.com") || u.contains("gdtv.cn");
     }
 
     private boolean isDirectMediaUrl(String url) {
