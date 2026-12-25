@@ -99,24 +99,34 @@ final class IptvServer {
         }
         done(listener);
 
-        long wait = firstInstall ? 240_000 : 60_000;
+        // 上次成功解析的频道列表：服务还在抓源时先用它把分组显示出来。
+        File cache = new File(app.getFilesDir(), "iptv-playlist.m3u");
+        long wait = firstInstall ? 240_000L : (cache.isFile() ? 10_000L : 60_000L);
         long deadline = System.currentTimeMillis() + wait;
         Exception last = null;
         while (System.currentTimeMillis() < deadline) {
             try {
                 String text = Net.getQuick(PLAYLIST);
                 List<LiveGroup> groups = LiveParser.parse(text, PLAYLIST);
-                if (!groups.isEmpty()) return groups;
+                if (!groups.isEmpty()) {
+                    writeSmall(cache, text);
+                    return groups;
+                }
                 last = new IOException("服务端正在首次更新频道");
             } catch (Exception e) {
                 last = e;
             }
             try {
-                Thread.sleep(3000);
+                Thread.sleep(1500);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;
             }
+        }
+        try {
+            List<LiveGroup> cached = LiveParser.parse(readSmall(cache), PLAYLIST);
+            if (!cached.isEmpty()) return cached;
+        } catch (Exception ignored) {
         }
         String detail = readSmall(new File(app.getFilesDir(), "iptv-node-error.txt"));
         if (!detail.isEmpty()) throw new IOException("聚合服务启动失败：" + detail);
