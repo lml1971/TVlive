@@ -53,7 +53,7 @@ public class LiveActivity extends BaseActivity {
     private View webCover;
     private TextView webCoverText;
     /** 网页直播起播超时时间：超过仍未出画面就换下一条线路。 */
-    private static final long WEB_START_TIMEOUT_MS = 8000L;
+    private static final long WEB_START_TIMEOUT_MS = 6000L;
     private long webSince = 0;
     private boolean webPlayed = false;
     private View errorBox;
@@ -604,9 +604,11 @@ public class LiveActivity extends BaseActivity {
             lastScriptRefreshAt = 0;
         }
         if (si < 0 || si >= current.urls.size()) si = 0;
-        // 线路不自动猜测：有成功记录就用上次流畅的那条，没有就用用户当前选择。
+        // 线路不自动猜测：优先用户成功记录，其次避开网页线路（网页直播在这台电视上会黑屏卡死）。
+        int base = si;
         int remembered = Prefs.channelSource(this, current.group, current.name);
-        if (remembered >= 0 && remembered < current.urls.size()) si = remembered;
+        if (remembered >= 0 && remembered < current.urls.size()) base = remembered;
+        si = preferDirectLine(current, base);
         sourceIndex = si;
         errorBox.setVisibility(View.GONE);
         playCurrent();
@@ -618,6 +620,29 @@ public class LiveActivity extends BaseActivity {
             channelAdapter.notifyDataSetChanged();
             scrollOverlayToCurrent();
         }
+    }
+
+    /**
+     * 默认避开网页直播线路：同一频道有直链（m3u8/flv/mp4 等）时优先直链，
+     * 网页线路只在频道没有直链、或用户手动换源时才使用。
+     */
+    private int preferDirectLine(Channel c, int fallback) {
+        if (c == null || c.urls.size() < 2) return fallback;
+        if (fallback < 0 || fallback >= c.urls.size()) return 0;
+        if (isDirectMediaUrl(c.urls.get(fallback))) return fallback;
+        for (int i = 0; i < c.urls.size(); i++) {
+            if (i != fallback && isDirectMediaUrl(c.urls.get(i))) return i;
+        }
+        return fallback;
+    }
+
+    private boolean isDirectMediaUrl(String url) {
+        if (url == null) return false;
+        String u = url.trim();
+        if (NanoHost.isNanoUrl(u)) return true;
+        String s = u.toLowerCase(Locale.US);
+        return s.contains(".m3u8") || s.contains(".flv") || s.contains(".mp4")
+                || s.contains(".ts") || s.contains(".mpd");
     }
 
     private void playCurrent() {
