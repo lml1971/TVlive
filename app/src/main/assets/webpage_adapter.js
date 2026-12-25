@@ -62,10 +62,54 @@ function wvt_setupVideo(video) {
     }
 }
 
+// ---- 只保留画面：隐藏 video 之外的所有网页元素，避免网页痕迹和遮挡点击 ----
+function wvt_hiddenList() {
+    if (!window.wvt_hidden) { window.wvt_hidden = []; }
+    return window.wvt_hidden;
+}
+
+function wvt_hideNode(el) {
+    if (!el || el.nodeType !== 1) { return; }
+    if (el.getAttribute('data-wvt-hidden') === '1') { return; }
+    el.setAttribute('data-wvt-hidden', '1');
+    el.setAttribute('data-wvt-style', el.getAttribute('style') || '');
+    try {
+        el.style.setProperty('visibility', 'hidden', 'important');
+        el.style.setProperty('pointer-events', 'none', 'important');
+    } catch (e) {}
+    wvt_hiddenList().push(el);
+}
+
+function wvt_restoreHidden() {
+    var list = wvt_hiddenList();
+    for (var i = 0; i < list.length; i++) {
+        var el = list[i];
+        var old = el.getAttribute('data-wvt-style');
+        if (old) { el.setAttribute('style', old); } else { el.removeAttribute('style'); }
+        el.removeAttribute('data-wvt-hidden');
+        el.removeAttribute('data-wvt-style');
+    }
+    window.wvt_hidden = [];
+}
+
+function wvt_isolate(video) {
+    var node = video;
+    var guard = 0;
+    while (node && node !== document.body && node.parentNode && guard++ < 20) {
+        var parent = node.parentNode;
+        for (var i = 0; i < parent.children.length; i++) {
+            var sib = parent.children[i];
+            if (sib !== node) { wvt_hideNode(sib); }
+        }
+        node = parent;
+    }
+}
+
 function wvt_loop() {
     if (window.wvt_video && !document.documentElement.contains(window.wvt_video)) {
         window.wvt_fullscreenSession = (window.wvt_fullscreenSession || 0) + 1;
         wvt_restoreCssFullscreen();
+        wvt_restoreHidden();
         window.wvt_video = null;
         window.wvt_entering = false;
     }
@@ -73,6 +117,7 @@ function wvt_loop() {
         var element = null;
         try { element = document.querySelector(selector); } catch (e) {}
         if (element) {
+            wvt_restoreHidden();
             window.wvt_video = element;
             window.wvt_lastTime = -1;
             window.wvt_stallTicks = 0;
@@ -81,6 +126,7 @@ function wvt_loop() {
             else { wvt_enterFullscreen(); }
         }
     }
+    if (window.wvt_video) { wvt_isolate(window.wvt_video); }
     setTimeout(wvt_loop, (wvt_hasNativeFullscreen() || window.wvt_cssState) ? 5000 : 1000);
 }
 

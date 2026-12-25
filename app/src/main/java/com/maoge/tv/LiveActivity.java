@@ -50,6 +50,8 @@ public class LiveActivity extends BaseActivity {
     private View loadingBox;
     private TextView loadingText;
     private ProgressBar loadingProgress;
+    private View webCover;
+    private TextView webCoverText;
     private View errorBox;
     private TextView errorText;
     private View topOsd;
@@ -190,6 +192,8 @@ public class LiveActivity extends BaseActivity {
         loadingBox = findViewById(R.id.loadingBox);
         loadingText = findViewById(R.id.loadingText);
         loadingProgress = findViewById(R.id.loadingProgress);
+        webCover = findViewById(R.id.webCover);
+        webCoverText = findViewById(R.id.webCoverText);
         errorBox = findViewById(R.id.errorBox);
         errorText = findViewById(R.id.errorText);
         topOsd = findViewById(R.id.topOsd);
@@ -1526,8 +1530,8 @@ public class LiveActivity extends BaseActivity {
         releasePlayerOnly();
         closeNanoSession();
         errorBox.setVisibility(View.GONE);
-        loadingBox.setVisibility(View.VISIBLE);
-        loadingText.setText("正在打开 " + (current == null ? "网页" : current.name) + "…");
+        loadingBox.setVisibility(View.GONE);
+        showWebCover("正在进入 " + (current == null ? "网页直播" : current.name) + "…");
         try {
             ensureWebView();
             webMode = true;
@@ -1536,14 +1540,22 @@ public class LiveActivity extends BaseActivity {
             webView.loadUrl(url.trim());
         } catch (Throwable e) {
             webMode = false;
+            hideWebCover();
             showError(e.getMessage() == null ? "网页播放内核不可用，请联网后重试" : e.getMessage());
             return;
         }
         enterImmersive();
-        // 页面加载回调可能因网络或脚本错误不触发，避免一直停在“正在打开”。
-        handler.postDelayed(() -> {
-            if (webMode) loadingBox.setVisibility(View.GONE);
-        }, 15000);
+    }
+
+    /** 出画之前盖住网页，避免露出导航、广告等网页痕迹。 */
+    private void showWebCover(String text) {
+        if (webCover == null) return;
+        if (webCoverText != null) webCoverText.setText(text);
+        webCover.setVisibility(View.VISIBLE);
+    }
+
+    private void hideWebCover() {
+        if (webCover != null) webCover.setVisibility(View.GONE);
     }
 
     private void ensureWebView() {
@@ -1560,6 +1572,7 @@ public class LiveActivity extends BaseActivity {
             @Override
             public void onVideoPlaying() {
                 if (!webMode) return;
+                hideWebCover();
                 loadingBox.setVisibility(View.GONE);
                 errorBox.setVisibility(View.GONE);
             }
@@ -1567,6 +1580,7 @@ public class LiveActivity extends BaseActivity {
             @Override
             public void onError(String message) {
                 if (!webMode) return;
+                hideWebCover();
                 loadingBox.setVisibility(View.GONE);
                 Util.toast(LiveActivity.this, "网页打开失败：" + message);
             }

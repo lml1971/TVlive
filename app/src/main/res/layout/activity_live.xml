@@ -582,6 +582,26 @@
         </LinearLayout>
     </FrameLayout>
 
+    <!-- 网页直播进入前的黑屏遮挡：出画前不暴露网页内容。 -->
+    <FrameLayout
+        android:id="@+id/webCover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/black"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/webCoverText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:letterSpacing="0.1"
+            android:textColor="@color/text_dim"
+            android:textSize="15sp" />
+    </FrameLayout>
+
     <!-- 加载与错误提示放在 overlay 之上，聚合源下载/升级时才不会被四级列表遮住。 -->
     <LinearLayout
         android:id="@+id/loadingBox"
