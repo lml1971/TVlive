@@ -79,7 +79,7 @@ public final class LiveRepository {
 
     /**
      * 直播源显示顺序：内置直播源（茂哥直播在最前，聚合直播紧跟其后）→ 点播配置里的直播源
-     * （单独显示）→ 自定义直播源 → 脚本源（内置 + 自定义，统一排在最后）。
+     * （单独显示）→ 自定义直播源 → 脚本源（内置 + 自定义）→ WebViewTV 网页源（最不稳定，放最后）。
      */
     static List<SourceRef> orderedSources(Context context) {
         Context app = context.getApplicationContext();
@@ -90,11 +90,11 @@ public final class LiveRepository {
                 new java.util.HashSet<>(BuiltinConfig.liveScriptUrls());
         List<SourceRef> out = new ArrayList<>();
 
-        // 1. 内置直播源（含 WebViewTV频道），茂哥直播保持原位置
+        // 1. 内置直播源（茂哥直播保持原位置；WebViewTV 网页源留到最后）
         int maogePos = -1;
         for (int i = 0; i < lives.size(); i++) {
             String url = lives.get(i);
-            if (!builtinLives.contains(url)) continue;
+            if (!builtinLives.contains(url) || isWebViewTv(app, url)) continue;
             out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
             if (maogePos < 0 && isMaogeLive(app, url)) maogePos = out.size();
         }
@@ -119,6 +119,13 @@ public final class LiveRepository {
                 out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
             }
         }
+        // 6. WebViewTV 网页直播源最不稳定、部分设备不支持，统一放到最后
+        for (int i = 0; i < lives.size(); i++) {
+            String url = lives.get(i);
+            if (builtinLives.contains(url) && isWebViewTv(app, url)) {
+                out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
+            }
+        }
         return out;
     }
 
@@ -127,6 +134,11 @@ public final class LiveRepository {
         if (url.equals(BuiltinConfig.remoteLive())) return true;
         String name = Prefs.sourceName(app, Prefs.SLOT_LIVE, url);
         return name != null && name.contains("茂哥直播");
+    }
+
+    private static boolean isWebViewTv(Context app, String url) {
+        String name = Prefs.sourceName(app, Prefs.SLOT_LIVE, url);
+        return name != null && name.toLowerCase(java.util.Locale.US).contains("webviewtv");
     }
 
     private static String defaultLabel(Context context, String mode, int index) {
