@@ -322,7 +322,7 @@ public class LiveActivity extends BaseActivity {
         handler.post(tick);
     }
 
-    /** 每次进入直播（含从点播返回）都回到设置的默认接口；未设置时沿用内置默认源。 */
+    /** 每次进入直播沿用设置里选定的接口；没设置时用上次用过的接口。 */
     private void restoreInitialSource() {
         String url = Prefs.defaultLiveSource(this);
         if (!url.isEmpty()) {
@@ -332,6 +332,18 @@ public class LiveActivity extends BaseActivity {
             int i = list.indexOf(url);
             if (i >= 0) {
                 currentMode = mode;
+                currentSourceIndex = i;
+                return;
+            }
+        }
+        String lastMode = Prefs.lastLiveInterfaceMode(this);
+        String lastUrl = Prefs.lastLiveInterfaceUrl(this);
+        if (!lastUrl.isEmpty()) {
+            List<String> list = Prefs.LIVE_MODE_SCRIPT.equals(lastMode)
+                    ? Prefs.liveScripts(this) : Prefs.liveUrls(this);
+            int i = list.indexOf(lastUrl);
+            if (i >= 0) {
+                currentMode = lastMode;
                 currentSourceIndex = i;
                 return;
             }

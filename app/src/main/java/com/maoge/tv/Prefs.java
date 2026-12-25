@@ -327,6 +327,25 @@ public final class Prefs {
                 .apply();
     }
 
+    /** 上次实际使用的直播接口，设置里没指定默认时用它，避免强推内置源。 */
+    public static String lastLiveInterfaceMode(Context c) {
+        return sp(c).getString("last_iface_mode", LIVE_MODE_BUILTIN);
+    }
+
+    public static String lastLiveInterfaceUrl(Context c) {
+        String v = sp(c).getString("last_iface_url", "");
+        return v == null ? "" : v.trim();
+    }
+
+    public static void setLastLiveInterface(Context c, String mode, String url) {
+        if (url == null || url.trim().isEmpty()) return;
+        sp(c).edit()
+                .putString("last_iface_mode",
+                        LIVE_MODE_SCRIPT.equals(mode) ? LIVE_MODE_SCRIPT : LIVE_MODE_BUILTIN)
+                .putString("last_iface_url", url.trim())
+                .apply();
+    }
+
     /** 每个频道上次真正出过画面的线路，下次进台优先使用。 */
     public static int channelSource(Context c, String group, String channel) {
         if (channel == null || channel.isEmpty()) return -1;
