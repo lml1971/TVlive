@@ -82,10 +82,10 @@ final class IptvServer {
 
     static List<LiveGroup> loadGroups(Context context, ProgressListener listener) throws Exception {
         Context app = context.getApplicationContext();
-        boolean firstInstall = !isInstalled(app);
+        boolean firstInstall = !installed(app);
         synchronized (INSTALL_LOCK) {
             ensureCompatible();
-            if (!isInstalled(app)) {
+            if (!installed(app)) {
                 install(app, listener);
             } else {
                 // 待更新包只能在服务停止、且下次启动前安装，运行中仅下载不替换。
@@ -164,7 +164,7 @@ final class IptvServer {
         }
     }
 
-    public static boolean isInstalled(Context app) {
+    private static boolean installed(Context app) {
         File runtime = runtimeDir(app);
         return new File(runtime, ".ready").isFile()
                 && new File(runtime, "libc++_shared.so").isFile()
@@ -177,11 +177,11 @@ final class IptvServer {
     /** 主进程启动时调用；未手动安装过的设备不会发起任何安装或更新下载。 */
     static void checkForUpdatesOnStartup(Context context) {
         Context app = context.getApplicationContext();
-        if (!isInstalled(app) || !AUTO_CHECK_RUNNING.compareAndSet(false, true)) return;
+        if (!installed(app) || !AUTO_CHECK_RUNNING.compareAndSet(false, true)) return;
         new Thread(() -> {
             try {
                 synchronized (INSTALL_LOCK) {
-                    if (!isInstalled(app)) return;
+                    if (!installed(app)) return;
                     installPendingIfSafe(app, null);
                     updateIfNeeded(app, null);
                     installPendingIfSafe(app, null);
