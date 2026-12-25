@@ -46,6 +46,9 @@ function wvt_setupVideo(video) {
         // 真正恢复播放后才允许下一次卡顿重载计数
         try { sessionStorage.removeItem('wvt_stall_reload'); } catch (e) {}
         window.wvt_stallReloaded = false;
+        window.wvt_startedOnce = true;
+        window.wvt_nudgeCount = 0;
+        window.wvt_pausedSince = 0;
         wvt_enterFullscreen();
         wvt_notifyPlaying();
     });
@@ -122,73 +125,136 @@ function wvt_loop() {
             window.wvt_lastTime = -1;
             window.wvt_stallTicks = 0;
             window.wvt_pausedSince = 0;
+            // 换台 / 换视频后重新允许自动点击起播
+            window.wvt_startedOnce = false;
+            window.wvt_nudgeCount = 0;
             if (element.tagName === 'VIDEO') { wvt_setupVideo(element); }
             else { wvt_enterFullscreen(); }
         }
     }
-    if (window.wvt_video) { wvt_isolate(window.wvt_video); }
+    // 起播前先保留网页原始封面 / 播放按钮，避免把需要点击的按钮提前隐藏后点不到；
+    // 真正出画面后再隐藏其余网页元素。
+    if (window.wvt_video && (window.wvt_startedOnce || wvt_isPlaying(window.wvt_video))) {
+        wvt_isolate(window.wvt_video);
+    }
     setTimeout(wvt_loop, (wvt_hasNativeFullscreen() || window.wvt_cssState) ? 5000 : 1000);
 }
 
-// ---- 模拟点击播放按钮：不少网页播放器停在封面，必须先点一下才起播 ----
+// ---- 模拟点击播放按钮：不少网页播放器停在封面（白三角），必须先点一下才起播 ----
+function wvt_visible(el) {
+    if (!el || el.nodeType !== 1) { return false; }
+    try {
+        if (!el.getClientRects || el.getClientRects().length === 0) { return false; }
+        var style = window.getComputedStyle(el);
+        if (!style) { return true; }
+        if (style.visibility === 'hidden' || style.display === 'none') { return false; }
+        if (parseFloat(style.opacity) === 0) { return false; }
+    } catch (e) {}
+    return true;
+}
+
+function wvt_isPlaying(video) {
+    return !!video && !video.paused && !video.ended && video.readyState >= 2;
+}
+
 function wvt_clickPlayButton() {
+    var video = window.wvt_video;
+    // 已经在播放时绝不点击：白三角只是起播封面，点到播放/暂停按钮反而会把它按停（卡死）
+    if (wvt_isPlaying(video)) { return false; }
     var selectors = ['.prism-big-play-btn', '.vjs-big-play-button',
-                     '[class*="big-play"]', '[class*="play-btn"]', '[class*="playBtn"]'];
+                     'button[aria-label*="播放"]', 'button[aria-label*="play"]',
+                     '[class*="big-play"]', '[class*="bigPlay"]',
+                     '[class*="play-btn"]', '[class*="playBtn"]'];
     for (var i = 0; i < selectors.length; i++) {
         var btn = null;
         try { btn = document.querySelector(selectors[i]); } catch (e) {}
+        // 按钮可能被 wvt_isolate 隐藏（visibility/pointer-events 被改），
+        // 这里直接调用 click() 仍能触发网页自己的起播逻辑，不能因为“看不见”就跳过。
         if (btn) {
             try { btn.click(); return true; } catch (e) {}
         }
     }
+    // 没有明确的按钮：先点视频本身，再点屏幕中心，模拟一次真实点击
+    var targets = [];
+    if (video && wvt_visible(video)) { targets.push(video); }
     try {
-        var x = Math.floor(window.innerWidth / 2);
-        var y = Math.floor(window.innerHeight / 2);
-        var el = document.elementFromPoint(x, y) || document.body;
-        var opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window };
-        var types = ['mousedown', 'mouseup', 'click'];
-        for (var k = 0; k < types.length; k++) {
-            var ev;
-            try { ev = new MouseEvent(types[k], opts); }
-            catch (e2) {
-                ev = document.createEvent('MouseEvents');
-                ev.initMouseEvent(types[k], true, true, window, 0, x, y, x, y,
-                        false, false, false, false, 0, null);
+        var center = document.elementFromPoint(Math.floor(window.innerWidth / 2),
+                Math.floor(window.innerHeight / 2));
+        if (center) { targets.push(center); }
+    } catch (e5) {}
+    if (document.body) { targets.push(document.body); }
+    for (var t = 0; t < targets.length; t++) {
+        var el = targets[t];
+        if (!el) { continue; }
+        try {
+            var x = Math.floor(window.innerWidth / 2);
+            var y = Math.floor(window.innerHeight / 2);
+            var opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window };
+            var types = ['mousedown', 'mouseup', 'click'];
+            for (var k = 0; k < types.length; k++) {
+                var ev;
+                try { ev = new MouseEvent(types[k], opts); }
+                catch (e2) {
+                    ev = document.createEvent('MouseEvents');
+                    ev.initMouseEvent(types[k], true, true, window, 0, x, y, x, y,
+                            false, false, false, false, 0, null);
+                }
+                try { el.dispatchEvent(ev); } catch (e3) {}
             }
-            try { el.dispatchEvent(ev); } catch (e3) {}
-        }
-        return true;
-    } catch (e4) {
-        return false;
+            return true;
+        } catch (e4) {}
     }
+    return false;
 }
 
-// ---- 播放看门狗：卡住时先重试播放，长时间不动才重载一次页面 ----
+// 先尝试直接播放，仍暂停时再补一次点击；调用方只在“还没起播”时使用。
+function wvt_kickPlay() {
+    var video = window.wvt_video;
+    if (wvt_isPlaying(video)) { return; }
+    if (video) {
+        try { video.muted = false; } catch (e) {}
+        try {
+            var promise = video.play();
+            if (promise && promise.catch) { promise.catch(function () {}); }
+        } catch (e) {}
+    }
+    wvt_clickPlayButton();
+}
+
+// ---- 播放看门狗：起播前反复尝试点击播放，起播后只处理卡顿，不再乱点 ----
 function wvt_watchVideo() {
     var video = window.wvt_video;
     if (!video || !document.documentElement.contains(video)) {
         window.wvt_lastTime = -1;
         window.wvt_stallTicks = 0;
-        // 页面还没出现 video：多半是封面挡着，点一下播放按钮，最多点 10 次
+        window.wvt_pausedSince = 0;
+        // 页面还没出现 video：多半是封面挡着，点一下播放按钮
         var nowN = Date.now();
         if (!window.wvt_nudgeCount) { window.wvt_nudgeCount = 0; }
-        if (window.wvt_nudgeCount < 10
-                && (!window.wvt_nudgedAt || nowN - window.wvt_nudgedAt > 3000)) {
+        if (!window.wvt_startedOnce && window.wvt_nudgeCount < 90
+                && (!window.wvt_nudgedAt || nowN - window.wvt_nudgedAt > 2000)) {
             window.wvt_nudgedAt = nowN;
             window.wvt_nudgeCount++;
             wvt_clickPlayButton();
         }
         return;
     }
+    // 已经出过画面：只做卡顿监测，不再自动点击，避免把正常播放按停
+    if (!video.paused && !video.ended && video.currentTime > 0) {
+        window.wvt_startedOnce = true;
+        window.wvt_pausedSince = 0;
+    }
     var now = Date.now();
-    if (video.paused) {
+    if (video.paused || video.ended) {
+        // 白三角封面：还没起播时每 1.5 秒补一次播放 / 点击，直到真正播放
         window.wvt_stallTicks = 0;
         window.wvt_lastTime = video.currentTime;
-        if (!window.wvt_pausedSince) { window.wvt_pausedSince = now; return; }
-        if (now - window.wvt_pausedSince < 2500) { return; }
-        window.wvt_pausedSince = now;
-        try { video.muted = false; video.play(); } catch (e) {}
-        wvt_clickPlayButton();
+        if (window.wvt_startedOnce) { return; }
+        if (!window.wvt_pausedSince) { window.wvt_pausedSince = now; }
+        if (now - window.wvt_pausedSince >= 1500) {
+            window.wvt_pausedSince = now;
+            wvt_kickPlay();
+        }
         return;
     }
     window.wvt_pausedSince = 0;

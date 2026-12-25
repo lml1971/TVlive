@@ -280,6 +280,17 @@ public class PlayerActivity extends BaseActivity {
                 stepSeek(kc == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
                 return true;
             }
+            // 下键直接把焦点放到“下一集”，上键放到“片头片尾”，确认键再执行
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                showControls();
+                findViewById(R.id.btnNext).requestFocus();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_UP) {
+                showControls();
+                findViewById(R.id.btnSkipConfig).requestFocus();
+                return true;
+            }
             if (hidden) {
                 showControls();
                 if (kc == KeyEvent.KEYCODE_DPAD_CENTER

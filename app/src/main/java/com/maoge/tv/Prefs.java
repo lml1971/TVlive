@@ -20,9 +20,10 @@ public final class Prefs {
     /** 内置直播脚本由远程配置下发。 */
     public static final String DEFAULT_LIVE_SCRIPT = "";
 
-    // 直播源模式：内置（含点播接口内置的直播频道）/ JS-PY 脚本
+    // 直播源模式：内置 / 点播配置里的直播频道（单独一条源）/ JS-PY 脚本
     public static final String LIVE_MODE_BUILTIN = "builtin";
     public static final String LIVE_MODE_SCRIPT = "script";
+    public static final String LIVE_MODE_CONFIG = "config";
 
     // 接口类型：同一地址可以同时作为直播、点播或脚本，名称必须按类型分开存
     public static final String SLOT_LIVE = "live";
@@ -339,10 +340,14 @@ public final class Prefs {
     public static void setLastLiveInterface(Context c, String mode, int index) {
         if (index < 0) return;
         sp(c).edit()
-                .putString("last_iface_mode",
-                        LIVE_MODE_SCRIPT.equals(mode) ? LIVE_MODE_SCRIPT : LIVE_MODE_BUILTIN)
+                .putString("last_iface_mode", normalizeLiveMode(mode))
                 .putInt("last_iface_index", index)
                 .apply();
+    }
+
+    private static String normalizeLiveMode(String mode) {
+        if (LIVE_MODE_SCRIPT.equals(mode) || LIVE_MODE_CONFIG.equals(mode)) return mode;
+        return LIVE_MODE_BUILTIN;
     }
 
     /** 每个频道上次真正出过画面的线路，下次进台优先使用。 */
@@ -377,7 +382,7 @@ public final class Prefs {
     /** 进入直播时默认加载的接口；未设置时沿用内置默认（茂哥直播）。 */
     public static String defaultLiveMode(Context c) {
         String v = sp(c).getString("default_live_mode", "");
-        return LIVE_MODE_SCRIPT.equals(v) ? LIVE_MODE_SCRIPT : LIVE_MODE_BUILTIN;
+        return normalizeLiveMode(v);
     }
 
     public static String defaultLiveSource(Context c) {
@@ -393,8 +398,7 @@ public final class Prefs {
             return;
         }
         sp(c).edit()
-                .putString("default_live_mode",
-                        LIVE_MODE_SCRIPT.equals(mode) ? LIVE_MODE_SCRIPT : LIVE_MODE_BUILTIN)
+                .putString("default_live_mode", normalizeLiveMode(mode))
                 .putString("default_live_source", u)
                 .apply();
     }

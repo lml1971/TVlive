@@ -1012,6 +1012,10 @@ public class SettingsActivity extends BaseActivity {
             return;
         }
         String mode = Prefs.defaultLiveMode(this);
+        if (Prefs.LIVE_MODE_CONFIG.equals(mode)) {
+            tvDefaultLive.setText(LiveRepository.sourceLabel(this, mode, 0));
+            return;
+        }
         List<String> list = Prefs.LIVE_MODE_SCRIPT.equals(mode)
                 ? Prefs.liveScripts(this) : Prefs.liveUrls(this);
         int i = list.indexOf(url);
