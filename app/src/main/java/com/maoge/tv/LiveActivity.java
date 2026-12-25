@@ -82,6 +82,8 @@ public class LiveActivity extends BaseActivity {
     private int groupIndex = 0;
     private int channelIndex = 0;
     private int sourceIndex = 0;
+    /** 同一频道自动恢复次数，超过上限就停下来提示，避免断流-重连死循环。 */
+    private int autoRestarts = 0;
     private int overlaySourceIndex = 0;
     private int overlayGroupIndex = 0;
     private int overlayChannelIndex = 0;
@@ -336,12 +338,7 @@ public class LiveActivity extends BaseActivity {
                 return;
             }
         }
-        int lastIndex = Prefs.lastLiveInterfaceIndex(this);
-        if (lastIndex >= 0) {
-            currentMode = Prefs.lastLiveInterfaceMode(this);
-            currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode, lastIndex);
-            return;
-        }
+        // 未指定默认接口时固定回到内置茂哥直播，避免沿用上次不稳定的源。
         currentMode = Prefs.LIVE_MODE_BUILTIN;
         currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
                 LiveRepository.defaultLiveIndex(this));
@@ -596,6 +593,7 @@ public class LiveActivity extends BaseActivity {
         hijackRetries = 0;
         readySince = 0;
         if (manual) {
+            autoRestarts = 0;
             failedChannels.clear();
             failedUrls.clear();
             triedModes.clear();
@@ -912,6 +910,12 @@ public class LiveActivity extends BaseActivity {
         if (current == null) return;
 
         Log.w(TAG, "source failed: " + reason + " " + playingRaw);
+
+        // 脚本源断流后会自动重连再刷新，次数多了会形成断流-重播死循环。
+        if (++autoRestarts > 6) {
+            showError("这个频道反复断流，请换台或换一个源");
+            return;
+        }
 
         // 同一地址的重连次数只由“换源/重新起播”重置，避免每次恢复十几秒后
         // 又清零计数，导致反复重连同一失效地址、永远不换源。
