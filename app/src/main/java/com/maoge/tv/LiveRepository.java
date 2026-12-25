@@ -78,8 +78,8 @@ public final class LiveRepository {
     }
 
     /**
-     * 直播源显示顺序：内置直播源（茂哥直播在最前，聚合直播紧跟其后）→ 点播配置里的直播源
-     * （单独显示）→ 自定义直播源 → 脚本源（内置 + 自定义）→ WebViewTV 网页源（最不稳定，放最后）。
+     * 直播源显示顺序：内置直播源（茂哥直播在最前，聚合直播紧跟其后）→ 自定义直播源 →
+     * 脚本源（内置 + 自定义）→ WebViewTV 网页源 → 点播配置源（质量更差，放最后）。
      */
     static List<SourceRef> orderedSources(Context context) {
         Context app = context.getApplicationContext();
@@ -100,15 +100,13 @@ public final class LiveRepository {
         }
         // 2. 聚合直播紧跟在茂哥直播下面；找不到茂哥直播时放在内置源之后
         out.add(maogePos < 0 ? out.size() : maogePos, new SourceRef(IptvServer.MODE, 0));
-        // 3. 点播配置里自带的直播频道：单独作为一条直播源显示
-        out.add(new SourceRef(Prefs.LIVE_MODE_CONFIG, 0));
-        // 4. 自定义直播源
+        // 3. 自定义直播源
         for (int i = 0; i < lives.size(); i++) {
             if (!builtinLives.contains(lives.get(i))) {
                 out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
             }
         }
-        // 5. 脚本源排在最后：内置脚本 → 自定义脚本
+        // 4. 脚本源：内置脚本 → 自定义脚本
         for (int i = 0; i < scripts.size(); i++) {
             if (builtinScripts.contains(scripts.get(i))) {
                 out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
@@ -119,13 +117,15 @@ public final class LiveRepository {
                 out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
             }
         }
-        // 6. WebViewTV 网页直播源最不稳定、部分设备不支持，统一放到最后
+        // 5. WebViewTV 网页直播源最不稳定、部分设备不支持，排在靠后
         for (int i = 0; i < lives.size(); i++) {
             String url = lives.get(i);
             if (builtinLives.contains(url) && isWebViewTv(app, url)) {
                 out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
             }
         }
+        // 6. 点播配置里自带的直播频道：质量更差，单独作为一条直播源放到最后
+        out.add(new SourceRef(Prefs.LIVE_MODE_CONFIG, 0));
         return out;
     }
 
