@@ -51,6 +51,8 @@ public class PlayerActivity extends BaseActivity {
     private long skipIntroMs = 0;
     private long skipOutroMs = 0;
     private boolean outroHandled = false;
+    /** 片头/续播定位只对本次加载执行一次，避免 READY 反复触发 seek 把播放卡死。 */
+    private boolean startSeekApplied = false;
     private boolean holdingSpeed = false;
 
     /** 时移定位：左右键沿进度条移动，确认后从该处播放。 */
@@ -114,7 +116,8 @@ public class PlayerActivity extends BaseActivity {
     private final Runnable skipOutroCheck = new Runnable() {
         @Override
         public void run() {
-            if (player != null && !outroHandled && skipOutroMs > 0 && player.isPlaying()) {
+            if (player != null && playbackReady && !outroHandled && skipOutroMs > 0
+                    && player.isPlaying()) {
                 long duration = player.getDuration();
                 long position = player.getCurrentPosition();
                 long remaining = duration - position;
@@ -444,6 +447,12 @@ public class PlayerActivity extends BaseActivity {
         skipOutroMs = Prefs.skipOutro(this, key) * 1000L;
     }
 
+    /** 片头必须明显早于片尾，否则跳过片头会直接落到结尾，导致看起来“卡死不能播”。 */
+    private boolean introBeforeOutro(long duration) {
+        if (duration <= 0) return true;
+        return skipIntroMs < duration - Math.max(1000L, skipOutroMs) - 1000;
+    }
+
     private void showSkipSettings() {
         loadSkipSettings();
         final boolean[] showing = {true};
@@ -525,7 +534,7 @@ public class PlayerActivity extends BaseActivity {
                     if (player != null && skipIntroMs > 0
                             && player.getCurrentPosition() < skipIntroMs) {
                         long duration = player.getDuration();
-                        if (duration <= 0 || skipIntroMs < duration - 1000) {
+                        if (introBeforeOutro(duration)) {
                             player.seekTo(skipIntroMs);
                         }
                     }
@@ -616,6 +625,9 @@ public class PlayerActivity extends BaseActivity {
     private void playCurrent(boolean auto) {
         if (!auto) cancelAuto();
         outroHandled = false;
+        // 换集/换源解析期间旧播放器可能还在播：先停掉跳过片尾检测，
+        // 否则旧进度会反复触发自动下一集，一路跳到没有剧集可播。
+        playbackReady = false;
         loadSkipSettings();
         VodDetail.VodSource src = detail.source(sourceIndex);
         if (src == null || src.episodes.isEmpty()) return;
@@ -687,6 +699,7 @@ public class PlayerActivity extends BaseActivity {
         releasePlayer();
         final int token = ++playToken;
         playbackReady = false;
+        startSeekApplied = false;
         progress.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
 
@@ -698,13 +711,24 @@ public class PlayerActivity extends BaseActivity {
                     playbackReady = true;
                     progress.setVisibility(View.GONE);
                     errorBox.setVisibility(View.GONE);
-                    long startAt = resumePos;
-                    long duration = player.getDuration();
-                    if (resumePos <= 0 && skipIntroMs > 0
-                            && (duration <= 0 || skipIntroMs < duration - 1000)) {
-                        startAt = skipIntroMs;
+                    // 只在本次加载的第一个 READY 里定位一次；后续缓冲/跳转引起的 READY
+                    // 不能再重复 seek 片头，否则会一直在片头来回跳，看起来像卡死。
+                    if (!startSeekApplied) {
+                        startSeekApplied = true;
+                        long duration = player.getDuration();
+                        long startAt = resumePos;
+                        // 续播点如果落在片尾里，重新从片头/开头播，避免一进播放器就被“跳过片尾”打断
+                        if (startAt > 0 && skipOutroMs > 0 && duration > 1000
+                                && duration - startAt <= skipOutroMs) {
+                            startAt = 0;
+                        }
+                        if (startAt <= 0 && skipIntroMs > 0 && introBeforeOutro(duration)) {
+                            startAt = skipIntroMs;
+                        }
+                        if (startAt > 0 && player.getCurrentPosition() < startAt - 1000) {
+                            player.seekTo(startAt);
+                        }
                     }
-                    if (startAt > 0) player.seekTo(startAt);
                     resumePos = 0;
                     if (autoRunning) {
                         autoRunning = false;
