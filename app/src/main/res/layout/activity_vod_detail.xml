@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/detailRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_gradient"
@@ -10,6 +11,7 @@
     android:paddingBottom="16dp">
 
     <LinearLayout
+        android:id="@+id/detailBox"
         android:layout_width="match_parent"
         android:layout_height="@dimen/detail_box_height"
         android:orientation="horizontal">

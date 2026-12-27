@@ -1,7 +1,9 @@
 package com.maoge.tv;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -81,6 +83,7 @@ public class VodDetailActivity extends BaseActivity {
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         btnPlay = findViewById(R.id.btnPlay);
         btnPlay.setOnClickListener(v -> requestPlay(0));
+        fitShortScreen();
         tvTitle.setText(item.name);
         tvMeta.setText(metaOf(item.remarks, item.year, item.area, site.name, null));
         tvDesc.setText("正在加载详情…");
@@ -91,6 +94,45 @@ public class VodDetailActivity extends BaseActivity {
                 .into(imgPoster);
 
         loadDetail();
+    }
+
+    /**
+     * 手机横屏可用高度只有 500dp 左右，300dp 海报区会把下方的线路和选集挤出屏幕。
+     * 这里按屏幕高度反推海报区高度，保证选集列表至少留出三行的高度。
+     */
+    private void fitShortScreen() {
+        Configuration cfg = getResources().getConfiguration();
+        int shortSide = Math.min(cfg.screenWidthDp, cfg.screenHeightDp);
+        if (shortSide <= 0 || shortSide >= 540) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int padH = Util.dp(this, 14);
+        int padTop = Util.dp(this, 10);
+        int padBottom = Util.dp(this, 8);
+        findViewById(R.id.detailRoot).setPadding(padH, padTop, padH, padBottom);
+
+        // 30dp 状态栏 + 18dp 上下内边距 + 123dp 线路/选集标题 + 150dp 选集网格
+        int screenDp = Math.round(dm.heightPixels / dm.density);
+        int boxDp = Math.max(130, Math.min(screenDp - 321, 210));
+
+        View box = findViewById(R.id.detailBox);
+        ViewGroup.LayoutParams boxLp = box.getLayoutParams();
+        boxLp.height = Util.dp(this, boxDp);
+        box.setLayoutParams(boxLp);
+
+        int posterDp = boxDp - 12;
+        ViewGroup.LayoutParams posterLp = imgPoster.getLayoutParams();
+        posterLp.width = Util.dp(this, posterDp * 5f / 7f);
+        posterLp.height = Util.dp(this, posterDp);
+        imgPoster.setLayoutParams(posterLp);
+
+        tvTitle.setTextSize(20);
+        tvDesc.setMaxLines(boxDp < 165 ? 1 : 2);
+        View back = findViewById(R.id.btnBack);
+        for (View btn : new View[]{btnPlay, back}) {
+            ViewGroup.LayoutParams lp = btn.getLayoutParams();
+            lp.height = Util.dp(this, 40);
+            btn.setLayoutParams(lp);
+        }
     }
 
     private void showDiag() {
