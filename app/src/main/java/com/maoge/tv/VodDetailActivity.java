@@ -1,7 +1,9 @@
 package com.maoge.tv;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -12,6 +14,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -81,6 +84,7 @@ public class VodDetailActivity extends BaseActivity {
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         btnPlay = findViewById(R.id.btnPlay);
         btnPlay.setOnClickListener(v -> requestPlay(0));
+        fitShortScreen();
         tvTitle.setText(item.name);
         tvMeta.setText(metaOf(item.remarks, item.year, item.area, site.name, null));
         tvDesc.setText("正在加载详情…");
@@ -91,6 +95,64 @@ public class VodDetailActivity extends BaseActivity {
                 .into(imgPoster);
 
         loadDetail();
+    }
+
+    /**
+     * 手机横屏可用高度只有 500dp 左右，300dp 海报区会把下方的线路和选集挤出屏幕。
+     * 这里按屏幕高度压缩海报区，并让整页像海报墙一样可以上下滑动。
+     */
+    private void fitShortScreen() {
+        Configuration cfg = getResources().getConfiguration();
+        int shortSide = Math.min(cfg.screenWidthDp, cfg.screenHeightDp);
+        if (shortSide <= 0 || shortSide >= 540) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int padH = Util.dp(this, 14);
+        int padTop = Util.dp(this, 10);
+        int padBottom = Util.dp(this, 8);
+        findViewById(R.id.detailRoot).setPadding(padH, padTop, padH, padBottom);
+
+        int screenDp = Math.round(dm.heightPixels / dm.density);
+        int boxDp = Math.max(130, Math.min(screenDp - 200, 210));
+
+        View box = findViewById(R.id.detailBox);
+        ViewGroup.LayoutParams boxLp = box.getLayoutParams();
+        boxLp.height = Util.dp(this, boxDp);
+        box.setLayoutParams(boxLp);
+
+        int posterDp = boxDp - 12;
+        ViewGroup.LayoutParams posterLp = imgPoster.getLayoutParams();
+        posterLp.width = Util.dp(this, posterDp * 5f / 7f);
+        posterLp.height = Util.dp(this, posterDp);
+        imgPoster.setLayoutParams(posterLp);
+
+        tvTitle.setTextSize(20);
+        tvDesc.setMaxLines(boxDp < 165 ? 1 : 2);
+        View back = findViewById(R.id.btnBack);
+        for (View btn : new View[]{btnPlay, back}) {
+            ViewGroup.LayoutParams lp = btn.getLayoutParams();
+            lp.height = Util.dp(this, 40);
+            btn.setLayoutParams(lp);
+        }
+
+        // 选集不再自己滚动，改为按内容高度展开，交给外层 ScrollView 一起上下滑
+        ViewGroup.LayoutParams rvLp = rvEpisodes.getLayoutParams();
+        if (rvLp instanceof LinearLayout.LayoutParams) {
+            ((LinearLayout.LayoutParams) rvLp).weight = 0f;
+        }
+        rvLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        rvEpisodes.setLayoutParams(rvLp);
+
+        View root = findViewById(R.id.detailRoot);
+        if (root.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) root.getParent();
+            parent.removeView(root);
+            NestedScrollView scroll = new NestedScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.addView(root, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            parent.addView(scroll, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
     }
 
     private void showDiag() {
