@@ -14,6 +14,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -98,7 +99,7 @@ public class VodDetailActivity extends BaseActivity {
 
     /**
      * 手机横屏可用高度只有 500dp 左右，300dp 海报区会把下方的线路和选集挤出屏幕。
-     * 这里按屏幕高度反推海报区高度，保证选集列表至少留出三行的高度。
+     * 这里按屏幕高度压缩海报区，并让整页像海报墙一样可以上下滑动。
      */
     private void fitShortScreen() {
         Configuration cfg = getResources().getConfiguration();
@@ -110,9 +111,8 @@ public class VodDetailActivity extends BaseActivity {
         int padBottom = Util.dp(this, 8);
         findViewById(R.id.detailRoot).setPadding(padH, padTop, padH, padBottom);
 
-        // 30dp 状态栏 + 18dp 上下内边距 + 123dp 线路/选集标题 + 150dp 选集网格
         int screenDp = Math.round(dm.heightPixels / dm.density);
-        int boxDp = Math.max(130, Math.min(screenDp - 321, 210));
+        int boxDp = Math.max(130, Math.min(screenDp - 200, 210));
 
         View box = findViewById(R.id.detailBox);
         ViewGroup.LayoutParams boxLp = box.getLayoutParams();
@@ -132,6 +132,26 @@ public class VodDetailActivity extends BaseActivity {
             ViewGroup.LayoutParams lp = btn.getLayoutParams();
             lp.height = Util.dp(this, 40);
             btn.setLayoutParams(lp);
+        }
+
+        // 选集不再自己滚动，改为按内容高度展开，交给外层 ScrollView 一起上下滑
+        ViewGroup.LayoutParams rvLp = rvEpisodes.getLayoutParams();
+        if (rvLp instanceof LinearLayout.LayoutParams) {
+            ((LinearLayout.LayoutParams) rvLp).weight = 0f;
+        }
+        rvLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        rvEpisodes.setLayoutParams(rvLp);
+
+        View root = findViewById(R.id.detailRoot);
+        if (root.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) root.getParent();
+            parent.removeView(root);
+            NestedScrollView scroll = new NestedScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.addView(root, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            parent.addView(scroll, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
     }
 
