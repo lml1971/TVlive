@@ -113,7 +113,9 @@ public final class VodCatalog {
                         out = stale;
                         error = "本次没有拿到线路，已使用缓存";
                     } else {
-                        error = "点播聚合里没有可用的线路";
+                        error = BuiltinConfig.vodUrls().isEmpty()
+                                ? "内置接口配置未加载，请联网后点刷新"
+                                : "点播聚合里没有可用的线路";
                     }
                 } else {
                     saveLines(app, out);
@@ -143,6 +145,11 @@ public final class VodCatalog {
 
     /** 点播线路顺序：大师兄等内置脚本 → 茂哥聚合等内置接口 → 自定义脚本 → 自定义接口。 */
     private static List<Line> fetchLines(Context app) throws Exception {
+        // 新装设备本地还没有内置接口缓存：等首次远程配置落地（最多几秒），
+        // 否则这里会因为内置列表为空而误报“没有可用的线路”。
+        if (BuiltinConfig.vodUrls().isEmpty() && BuiltinConfig.vodScriptUrls().isEmpty()) {
+            BuiltinConfig.awaitFirstLoad(2500L);
+        }
         List<Line> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         Exception lastError = null;

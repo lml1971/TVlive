@@ -125,16 +125,65 @@ final class BuiltinConfig {
         final long stamp = System.currentTimeMillis();
         new Thread(() -> {
             try {
-                // 与检查更新/下载一致：多镜像加速竞速，先拿到合法内容的胜出
-                apply(app, GhMirrors.fetchRawText(app, RAW + "?t=" + stamp));
-            } catch (Exception e) {
-                Log.w(TAG, "builtin config fetch failed: " + e.getMessage());
+                // 镜像可能返回错误页，只有能解析成配置的内容才算成功；新装设备没有缓存，
+                // 一次失败就再也没有内置接口，所以这里再重试两轮。
+                for (int attempt = 1; attempt <= 3; attempt++) {
+                    String text = null;
+                    try {
+                        // 与检查更新/下载一致：多镜像加速竞速，先拿到合法内容的胜出
+                        text = GhMirrors.fetchRawText(app, RAW + "?t=" + (stamp + attempt),
+                                null, BuiltinConfig::isConfigText);
+                    } catch (Exception e) {
+                        Log.w(TAG, "builtin config fetch failed: " + e.getMessage());
+                    }
+                    if (apply(app, text)) return;
+                    if (attempt < 3) {
+                        try {
+                            Thread.sleep(1500L * attempt);
+                        } catch (InterruptedException ignored) {
+                            return;
+                        }
+                    }
+                }
+                Log.w(TAG, "builtin config unavailable, keep cache");
             } finally {
                 synchronized (BuiltinConfig.class) {
                     loading = false;
+                    BuiltinConfig.class.notifyAll();
                 }
             }
         }, "builtin-config").start();
+    }
+
+    /** 首次拉取还没结束（新装设备没有缓存）时最多等 millis，避免被误判成“没有接口”。 */
+    static void awaitFirstLoad(long millis) {
+        synchronized (BuiltinConfig.class) {
+            if (!loading) return;
+            try {
+                BuiltinConfig.class.wait(Math.max(1, millis));
+            } catch (InterruptedException ignored) {
+            }
+        }
+    }
+
+    /** 远程文本是否像一份接口配置：至少有一行可识别的「键=值」。 */
+    private static boolean isConfigText(String raw) {
+        if (raw == null) return false;
+        for (String line : raw.split("\\r?\\n")) {
+            String s = line.trim();
+            if (s.isEmpty() || s.startsWith("#") || s.startsWith("//")) continue;
+            int eq = s.indexOf('=');
+            if (eq <= 0) continue;
+            String key = s.substring(0, eq).trim().toLowerCase();
+            if (!key.equals("live") && !key.equals("直播")
+                    && !key.equals("vod") && !key.equals("点播")
+                    && !key.equals("live_script") && !key.equals("直播脚本")
+                    && !key.equals("vod_script") && !key.equals("点播脚本")) {
+                continue;
+            }
+            if (!Obf.unseal(s.substring(eq + 1)).isEmpty()) return true;
+        }
+        return false;
     }
 
     private static boolean apply(Context app, String raw) {

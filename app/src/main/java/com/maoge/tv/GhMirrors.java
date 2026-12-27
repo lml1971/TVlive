@@ -254,6 +254,17 @@ public final class GhMirrors {
 
     /** 指定首选加速地址时，把它排在竞速队首，其余线路仍然兜底。 */
     public static String fetchRawText(Context ctx, String rawUrl, String preferred) {
+        return fetchRawText(ctx, rawUrl, preferred, null);
+    }
+
+    /** 响应内容校验：返回 false 的候选直接丢弃，避免镜像的错误页抢先胜出。 */
+    public interface Validator {
+        boolean accept(String body);
+    }
+
+    /** 指定首选加速地址与内容校验时，只接受校验通过的内容。 */
+    public static String fetchRawText(Context ctx, String rawUrl, String preferred,
+                                      Validator validator) {
         List<String> candidates = new ArrayList<>();
         if (preferred != null && !preferred.isEmpty()) candidates.add(preferred);
         int best = Prefs.bestMirrorPrefix(ctx);
@@ -267,10 +278,10 @@ public final class GhMirrors {
             if (u != null && !candidates.contains(u)) candidates.add(u);
         }
         if (!candidates.contains(rawUrl)) candidates.add(rawUrl);
-        return raceText(candidates);
+        return raceText(candidates, validator);
     }
 
-    private static String raceText(List<String> urls) {
+    private static String raceText(List<String> urls, Validator validator) {
         if (urls.isEmpty()) return null;
         ExecutorService pool = Executors.newFixedThreadPool(urls.size());
         try {
@@ -286,6 +297,7 @@ public final class GhMirrors {
                             || s.toLowerCase().startsWith("not found")) {
                         return null;
                     }
+                    if (validator != null && !validator.accept(body)) return null;
                     return body;
                 });
             }

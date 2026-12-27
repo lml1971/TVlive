@@ -160,9 +160,15 @@ public final class LiveRepository {
     public static void load(Context context, String mode, int index, Callback cb) {
         final Context app = context.getApplicationContext();
         final String m = (mode == null || mode.isEmpty()) ? Prefs.LIVE_MODE_BUILTIN : mode;
-        final List<String> urls = sourceUrls(app, m);
-        final int selected = clampSourceIndex(app, m, index);
         new Thread(() -> {
+            List<String> urls = sourceUrls(app, m);
+            int selected = clampSourceIndex(app, m, index);
+            // 新装设备还没有内置配置缓存：先等首次远程配置（最多几秒），免得误报没有接口
+            if (urls.isEmpty() && (Prefs.LIVE_MODE_BUILTIN.equals(m) || Prefs.LIVE_MODE_SCRIPT.equals(m))) {
+                BuiltinConfig.awaitFirstLoad(2500L);
+                urls = sourceUrls(app, m);
+                selected = clampSourceIndex(app, m, index);
+            }
             List<LiveGroup> all = new ArrayList<>();
             String error = null;
             try {
