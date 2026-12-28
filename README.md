@@ -70,9 +70,13 @@ keystore/release.jks                     发布签名文件
   WebViewTV频道使用固定公开快照，远程不可达且无缓存时，对应接口暂不可用。
 - **地址保护**：包内敏感配置以密文存放，远程配置值支持 `enc:<密文>`，加载时自动解密；
   密钥和生成方式不在公开文档中提供。站内诊断只展示脱敏地址，避免截图暴露完整线路。
-- **APK**：推送到 `main` 后 GitHub Actions 自动构建签名包，发布到 Releases：
-  `v2.0.<release_number>` → `MaogeTV-v2.0.<release_number>.apk`（附 `SHA256.txt`）。
-  升级请覆盖安装，需保持同一签名。
+- **APK**：推送到 `main` 后 GitHub Actions 自动构建签名包，发布到**公开发布库**
+  `lml1971/TVlive-release` 的 Releases（源码库已转私有，匿名用户读不到私有库的
+  Release API 与安装包地址）：`v2.0.<release_number>` → `MaogeTV-v2.0.<release_number>.apk`
+  （附 `SHA256.txt`、`latest.json`）。升级请覆盖安装，需保持同一签名。
+  工作流需要私有源码库里的 `secrets.PUBLISH_TOKEN`（对公开库有 `contents: write`）。
+- **自动更新**：客户端优先读发布库最新 Release 里的 `latest.json`（走镜像，不受
+  `api.github.com` 每小时 60 次的限流影响），失败再退回 GitHub API。
 - **历史版本**：v1 发布仅保留 `v1.0.100`，其余 `v1.0.*` 由工作流自动清理。
 
 ## 使用速查

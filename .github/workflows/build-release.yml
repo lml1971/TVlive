@@ -7,7 +7,12 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  # 源码库已转私有：Release 与更新清单统一发布到下面这个公开库，客户端才能匿名检查更新。
+  # 改仓库名时，除了这里，还要同步 GhMirrors.java 里的三个加密地址。
+  PUBLIC_REPO: lml1971/TVlive-release
 
 jobs:
   build:
@@ -30,14 +35,33 @@ jobs:
       - name: 配置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v4
 
+      - name: 检查发布令牌
+        env:
+          GH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "缺少 secrets.PUBLISH_TOKEN：需要在私有源码库里配置一个有 ${PUBLIC_REPO} 写权限的令牌" >&2
+            exit 1
+          fi
+          if ! gh repo view "$PUBLIC_REPO" --json name >/dev/null 2>&1; then
+            echo "公开库 ${PUBLIC_REPO} 不存在或令牌无权访问，请先创建该公开库" >&2
+            exit 1
+          fi
+
       - name: 计算 v2.0 修订号
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: |
-          # 从 v2.0.125 起：取已发布的最大 v2.0.x 修订号 +1，保证版本号持续递增
-          LAST=$(gh release list --limit 1000 --json tagName \
+          # 从 v2.0.125 起：取「私有源码库 + 公开发布库」已发布的最大 v2.0.x 修订号 +1，
+          # 保证私有化迁移前后版本号都持续递增
+          LAST_PRIVATE=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --json tagName \
                    --jq '.[] | .tagName | select(test("^v2\\.0\\.[0-9]+$")) | sub("^v2\\.0\\."; "")' \
                  2>/dev/null | sort -n | tail -1 || true)
+          LAST_PUBLIC=$(GH_TOKEN="$PUBLISH_TOKEN" gh release list -R "$PUBLIC_REPO" --limit 1000 --json tagName \
+                   --jq '.[] | .tagName | select(test("^v2\\.0\\.[0-9]+$")) | sub("^v2\\.0\\."; "")' \
+                 2>/dev/null | sort -n | tail -1 || true)
+          LAST=$(printf '%s\n%s\n' "${LAST_PRIVATE:-0}" "${LAST_PUBLIC:-0}" | sort -n | tail -1)
           PATCH=$(( ${LAST:-124} + 1 ))
           if [ "$PATCH" -lt 125 ]; then PATCH=125; fi
           echo "RELEASE_PATCH=$PATCH" >> "$GITHUB_ENV"
@@ -63,15 +87,30 @@ jobs:
           sha256sum *.apk > SHA256.txt
           cat SHA256.txt
 
+      - name: 生成更新清单 latest.json
+        run: |
+          APK="MaogeTV-v2.0.${RELEASE_PATCH}.apk"
+          URL="https://github.com/${PUBLIC_REPO}/releases/download/v2.0.${RELEASE_PATCH}/${APK}"
+          cat > dist/latest.json <<EOF
+          {
+            "version": "v2.0.${RELEASE_PATCH}",
+            "apk": "${URL}",
+            "note": "直播 + 点播，32 / 64 位设备，Android 5.0+；升级请覆盖安装，保持同一签名。"
+          }
+          EOF
+          cat dist/latest.json
+
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
           name: MaogeTV-apk
           path: dist/*
 
-      - name: 发布到 Releases
+      - name: 发布到公开发布库的 Releases
         uses: softprops/action-gh-release@v2
         with:
+          repository: ${{ env.PUBLIC_REPO }}
+          token: ${{ secrets.PUBLISH_TOKEN }}
           tag_name: v2.0.${{ env.RELEASE_PATCH }}
           name: 茂哥影视 v2.0.${{ env.RELEASE_PATCH }}
           make_latest: true
@@ -85,31 +124,33 @@ jobs:
             - 安装包：`MaogeTV-v2.0.${{ env.RELEASE_PATCH }}.apk`
           files: |
             dist/*.apk
+            dist/latest.json
             dist/SHA256.txt
 
-      - name: 清理旧版本（只保留本次最新发布，其余全部删除）
+      - name: 清理旧版本（公开发布库只保留本次最新发布，其余全部删除）
         if: github.ref == 'refs/heads/main'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
           KEEP_TAG: v2.0.${{ env.RELEASE_PATCH }}
         run: |
-          # 发布成功后只留本次版本：历史 release 及其 tag 一并删除，避免仓库里堆一堆旧包
-          gh release list --limit 1000 --json tagName --jq '.[].tagName' \
+          # 发布成功后只留本次版本：历史 release 及其 tag 一并删除，避免公开库堆积旧包
+          gh release list -R "$PUBLIC_REPO" --limit 1000 --json tagName --jq '.[].tagName' \
             | grep -v -x "$KEEP_TAG" \
             | while read -r tag; do
                 if [ -z "$tag" ]; then continue; fi
                 echo "pruning old release: $tag"
-                gh release delete "$tag" --yes --cleanup-tag || true
+                gh release delete "$tag" -R "$PUBLIC_REPO" --yes --cleanup-tag || true
               done
           echo "remaining releases:"
-          gh release list --limit 1000 --json tagName --jq '.[].tagName' || true
+          gh release list -R "$PUBLIC_REPO" --limit 1000 --json tagName --jq '.[].tagName' || true
           # 一些历史 release 被删掉后 tag 仍留在仓库里，这里一并清掉，只保留本次的 tag
-          git ls-remote --tags --refs origin | sed 's|.*refs/tags/||' \
+          gh api "repos/$PUBLIC_REPO/git/matching-refs/tags/" --paginate --jq '.[].ref' \
+            | sed 's|refs/tags/||' \
             | grep -v -x "$KEEP_TAG" \
             | while read -r tag; do
                 if [ -z "$tag" ]; then continue; fi
                 echo "pruning old tag: $tag"
-                git push --delete origin "$tag" || true
+                gh api -X DELETE "repos/$PUBLIC_REPO/git/refs/tags/$tag" || true
               done
           echo "remaining tags:"
-          git ls-remote --tags --refs origin | sed 's|.*refs/tags/||' || true
+          gh api "repos/$PUBLIC_REPO/git/matching-refs/tags/" --jq '.[].ref' || true

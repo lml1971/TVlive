@@ -3,6 +3,7 @@ package com.maoge.tv;
 import android.content.Context;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -26,19 +27,26 @@ import okhttp3.ResponseBody;
  * 两类线路：
  * - 前缀代理：在任意 GitHub URL（raw / api / release 资产）前拼接前缀，可用于查询和下载；
  * - raw 重写：仅把 raw.githubusercontent.com 换成 githack 系 host，只对 raw 文件有效。
- * 测速探针统一用仓库里稳定存在的小文件（raw），因此所有线路都能参与测速；
- * 查询 release 和下载 APK 时只使用前缀代理 + 直连。
+ * 测速探针统一用公开发布库最新 Release 里的小文件（SHA256.txt），因此所有线路都能参与测速；
+ * 查询版本清单、查询 release 和下载 APK 时只使用前缀代理 + 直连。
  */
 public final class GhMirrors {
 
     private static final String TAG = "GhMirrors";
 
     public static final String HOME = Obf.d("JTMgJlAIHx1RRycNFikdGk4gaDg7TwMJBQcBBzMPIkUc");
+    /**
+     * 源码库已转私有，Release 改发布到公开的发布库：匿名可读，镜像也能代理，
+     * 私有库的 API 与资产地址匿名一律 404，不能再用来检查更新。
+     */
     private static final String RELEASES_API = Obf.d(
-            "JTMgJlAIHx1XXjpLBCJHEVQvaTc5Th1CV0ZBIEoPJl9IGHp2ewJ1XllEUwEhAA8uUgpEPmg4N1dXQ0Y=");
-    /** 测速探针：仓库里稳定存在的小文件，所有镜像都能代理 raw 文件。 */
-    private static final String PROBE_RAW = Obf.d(
-            "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVk8iMz01RhxESkI=");
+            "JTMgJlAIHx1XXjpLBCJHEVQvaTc5Th1CV0ZBIEoPJl9IGHp2ewJ1XllEUwMhAA8uUgpEYjUxOkZTQ1dFAT8EFy5ADQ==");
+    /** 更新清单：随每次 Release 上传的小文件，走镜像即可检查更新，不受 api.github.com 限流影响。 */
+    private static final String LATEST_JSON = Obf.d(
+            "JTMgJlAIHx1RRycNFikdGk4gaDg7TwMJBQcBBzMPIkUcDD8iODNCQVUdREs/AAI4VgoOISYgM1BGH1ZZWT0JDCpXVk0sMzElVxxaQVlA");
+    /** 测速探针：最新 Release 里稳定存在的小文件，所有前缀镜像都能代理。 */
+    private static final String PROBE_FILE = Obf.d(
+            "JTMgJlAIHx1RRycNFikdGk4gaDg7TwMJBQcBBzMPIkUcDD8iODNCQVUdREs/AAI4VgoOISYgM1BGH1ZZWT0JDCpXVnIFBmZjFRxESkI=");
     private static final long PROBE_TIMEOUT_MS = 10_000L;
     private static final long FETCH_TIMEOUT_MS = 12_000L;
     private static final int DIRECT_INDEX = -1;
@@ -108,14 +116,14 @@ public final class GhMirrors {
                 CompletionService<long[]> cs = new ExecutorCompletionService<>(pool);
                 int total = 0;
                 for (int i = 0; i < LINES.length; i++) {
-                    String u = LINES[i].proxy(PROBE_RAW);
+                    String u = LINES[i].proxy(PROBE_FILE);
                     if (u == null) continue;
                     final int idx = i;
                     final String url = u;
                     cs.submit(() -> new long[]{idx, probe(url)});
                     total++;
                 }
-                cs.submit(() -> new long[]{DIRECT_INDEX, probe(PROBE_RAW)});
+                cs.submit(() -> new long[]{DIRECT_INDEX, probe(PROBE_FILE)});
                 total++;
                 long deadline = System.currentTimeMillis() + PROBE_TIMEOUT_MS;
                 for (int i = 0; i < total; i++) {
@@ -174,8 +182,10 @@ public final class GhMirrors {
         return Obf.d("JTMgJlAIHx1RRn4VESRLAA8uKDl5");
     }
 
-    /** 并发查询最新 release：前缀线路 + 直连竞速，先返回合法 JSON 者胜。 */
+    /** 查询最新版本：优先读公开库的更新清单，失败再退回 GitHub API；两者都走镜像竞速。 */
     public static JSONObject fetchLatestRelease(Context ctx) {
+        JSONObject manifest = fetchManifest(ctx);
+        if (manifest != null) return manifest;
         List<String> candidates = new ArrayList<>();
         int best = Prefs.bestMirrorPrefix(ctx);
         if (best >= 0 && best < LINES.length && LINES[best].isPrefix()) {
@@ -187,6 +197,33 @@ public final class GhMirrors {
         }
         candidates.add(RELEASES_API); // 直连兜底
         return raceJson(candidates);
+    }
+
+    /** 更新清单：加分钟级时间戳，避免镜像长时间返回旧清单导致漏更新。 */
+    private static JSONObject fetchManifest(Context ctx) {
+        String url = LATEST_JSON + "?t=" + (System.currentTimeMillis() / 60_000L);
+        String body = fetchRawText(ctx, url, null, s -> s.contains("\"version\""));
+        if (body == null) return null;
+        try {
+            JSONObject m = new JSONObject(body);
+            String version = m.optString("version", "").trim();
+            String apk = m.optString("apk", "").trim();
+            if (version.isEmpty() || apk.isEmpty()) return null;
+            // 转成与 GitHub API 相同的结构，检查更新的其余逻辑无需区分来源
+            JSONObject asset = new JSONObject();
+            asset.put("name", apk.substring(apk.lastIndexOf('/') + 1));
+            asset.put("browser_download_url", apk);
+            JSONArray assets = new JSONArray();
+            assets.put(asset);
+            JSONObject release = new JSONObject();
+            release.put("tag_name", version);
+            release.put("body", m.optString("note", ""));
+            release.put("assets", assets);
+            return release;
+        } catch (Exception e) {
+            Log.w(TAG, "manifest parse failed: " + e.getMessage());
+            return null;
+        }
     }
 
     private static JSONObject raceJson(List<String> urls) {
