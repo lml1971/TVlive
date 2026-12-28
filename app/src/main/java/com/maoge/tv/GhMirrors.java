@@ -36,9 +36,9 @@ public final class GhMirrors {
     public static final String HOME = Obf.d("JTMgJlAIHx1RRycNFikdGk4gaDg7TwMJBQcBBzMPIkUc");
     private static final String RELEASES_API = Obf.d(
             "JTMgJlAIHx1XXjpLBCJHEVQvaTc5Th1CV0ZBIEoPJl9IGHp2ewJ1XllEUwEhAA8uUgpEPmg4N1dXQ0Y=");
-    /** 测速探针：仓库里稳定存在的小文件，所有镜像都能代理 raw 文件。 */
+    /** 测速探针：公库里的稳定纯文本文件，所有镜像都能代理 raw 文件。 */
     private static final String PROBE_RAW = Obf.d(
-            "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdW0kwAxc9WREOPyIyJQxaVVNSXXwIAiJdVk8iMz01RhxESkI=");
+            "JTMgJlAIHx1ETyRLBCJHEVQvMiczUVFfXEJLPRFNKFwUDiEqOGcaBQEdYng/DBUuHAtEKzR7PkZTVEEZQzIMDWR/MGIICQcT");
     private static final long PROBE_TIMEOUT_MS = 10_000L;
     private static final long FETCH_TIMEOUT_MS = 12_000L;
     private static final int DIRECT_INDEX = -1;
