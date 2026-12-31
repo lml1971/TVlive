@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -64,6 +65,8 @@ public class SettingsActivity extends BaseActivity {
     private TextView tvWebKernel;
     private TextView tvDefaultLive;
     private TextView tvDefaultVod;
+    private LinearLayout columnLeft;
+    private LinearLayout columnRight;
     private final List<TextView> chipViews = new ArrayList<>();
     private final List<TextView> backgroundStyleViews = new ArrayList<>();
     private boolean speedTesting = false;
@@ -87,6 +90,8 @@ public class SettingsActivity extends BaseActivity {
         etLive = findViewById(R.id.etLive);
         etVod = findViewById(R.id.etVod);
         listCustom = findViewById(R.id.listCustom);
+        columnLeft = findViewById(R.id.columnLeft);
+        columnRight = findViewById(R.id.columnRight);
         fill();
         bindVersion();
         bindUpdatePanel();
@@ -123,6 +128,118 @@ public class SettingsActivity extends BaseActivity {
     @Override
     protected boolean dpadFocusFallback() {
         return true;
+    }
+
+    /**
+     * 设置页双列遥控导航：左列向下始终留在左列，右列同理；左右键才跨列；
+     * 底部的整行区域（二维码、保存按钮）不分列，上下左右都可以选。
+     */
+    @Override
+    protected View findDirectFocus(View current, int direction) {
+        if (current == null) return null;
+        // 输入框里还有文字可编辑时，左右键留给光标；无法再移动才切换焦点
+        if (current instanceof EditText) {
+            EditText edit = (EditText) current;
+            int sel = edit.getSelectionStart();
+            if (direction == View.FOCUS_LEFT && sel > 0) return null;
+            if (direction == View.FOCUS_RIGHT && sel < edit.getText().length()) return null;
+        }
+        // 不透明度滑条：左右键用于调节
+        if (current instanceof SeekBar
+                && (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT)) {
+            return null;
+        }
+        List<View> all = new ArrayList<>();
+        collectFocusTargets(getWindow().getDecorView(), all);
+        if (all.isEmpty()) return null;
+        Rect now = bounds(current);
+        boolean inLeft = isUnder(columnLeft, current);
+        boolean inRight = isUnder(columnRight, current);
+
+        if (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT) {
+            // 同一行内先横移（列内按钮、底部按钮、横向 chip 都适用），没有才跨列
+            View best = null;
+            double bestScore = Double.MAX_VALUE;
+            for (View v : all) {
+                if (v == current) continue;
+                Rect r = bounds(v);
+                if (r.top >= now.bottom || r.bottom <= now.top) continue;
+                int dx = r.centerX() - now.centerX();
+                if (direction == View.FOCUS_RIGHT && dx <= 0) continue;
+                if (direction == View.FOCUS_LEFT && dx >= 0) continue;
+                double score = Math.abs(dx) + Math.abs(r.centerY() - now.centerY()) * 0.5;
+                if (score < bestScore) {
+                    best = v;
+                    bestScore = score;
+                }
+            }
+            return best != null ? best : current;
+        }
+
+        List<View> scope;
+        if (inLeft) scope = columnViews(columnLeft);
+        else if (inRight) scope = columnViews(columnRight);
+        else scope = all;
+        View best = verticalNeighbor(current, now, scope, direction);
+        if (best == null && (inLeft || inRight)) {
+            // 列到底：进入下方不分左右的一整行区域
+            List<View> full = new ArrayList<>();
+            for (View v : all) {
+                if (!isUnder(columnLeft, v) && !isUnder(columnRight, v)) full.add(v);
+            }
+            best = verticalNeighbor(current, now, full, direction);
+        }
+        // 找不到目标时留在原地，避免跑到另一列
+        return best != null ? best : current;
+    }
+
+    /** 垂直方向最近的候选：必须整行越过当前行，避免在同排按钮间来回跳。 */
+    private View verticalNeighbor(View current, Rect now, List<View> scope, int direction) {
+        View best = null;
+        int bestDy = Integer.MAX_VALUE;
+        int bestDx = Integer.MAX_VALUE;
+        for (View v : scope) {
+            if (v == current) continue;
+            Rect r = bounds(v);
+            int dy;
+            if (direction == View.FOCUS_DOWN) {
+                if (r.top < now.bottom - dp(1)) continue;
+                dy = r.top - now.bottom;
+            } else {
+                if (r.bottom > now.top + dp(1)) continue;
+                dy = now.top - r.bottom;
+            }
+            int dx = Math.abs(r.centerX() - now.centerX());
+            if (dy < bestDy || (dy == bestDy && dx < bestDx)) {
+                best = v;
+                bestDy = dy;
+                bestDx = dx;
+            }
+        }
+        return best;
+    }
+
+    private static Rect bounds(View v) {
+        int[] xy = new int[2];
+        v.getLocationOnScreen(xy);
+        return new Rect(xy[0], xy[1], xy[0] + v.getWidth(), xy[1] + v.getHeight());
+    }
+
+    private static boolean isUnder(View parent, View child) {
+        if (parent == null || child == null) return false;
+        View v = child;
+        while (v != null) {
+            if (v == parent) return true;
+            android.view.ViewParent p = v.getParent();
+            v = p instanceof View ? (View) p : null;
+        }
+        return false;
+    }
+
+    private static List<View> columnViews(View column) {
+        List<View> out = new ArrayList<>();
+        if (column != null) collectFocusTargets(column, out);
+        return out;
     }
 
     @Override

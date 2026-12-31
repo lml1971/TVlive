@@ -55,7 +55,7 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
-    private static final int SCHEMA = 9;
+    private static final int SCHEMA = 10;
     private static final String LINES_FILE = "vod_lines.json";
     private static final String SITES_PREFIX = "vod_sites_v2_";
 
@@ -168,9 +168,9 @@ public final class VodCatalog {
         for (BuiltinConfig.LiveSource web : BuiltinConfig.vodWebSources()) {
             String url = web.url == null ? "" : web.url.trim();
             if (url.isEmpty() || !seen.add(url)) continue;
-            String name = web.name == null || web.name.trim().isEmpty()
-                    ? WebPage.name(app, Prefs.SLOT_VOD, url, "网页点播")
-                    : web.name.trim();
+            String name = Prefs.sourceName(app, Prefs.SLOT_VOD, url);
+            if (name.isEmpty() && web.name != null) name = web.name.trim();
+            if (name.isEmpty()) name = WebPage.name(app, Prefs.SLOT_VOD, url, "网页点播");
             out.add(new Line(name, url, true));
         }
         // 3. 自定义脚本

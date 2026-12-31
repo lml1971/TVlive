@@ -1164,6 +1164,7 @@ public class LiveActivity extends BaseActivity {
             lastModeFallbackAt = now;
             pendingChannelName = current.name;
             pendingChannelGroup = current.group;
+            pendingManualSourceSwitch = false;
             failedChannels.clear();
             failedUrls.clear();
             sameSourceRetries = 0;
@@ -1553,6 +1554,12 @@ public class LiveActivity extends BaseActivity {
                     failedChannels.clear();
                     failedUrls.clear();
                     triedModes.clear();
+                    // 手动换源：加载完继续播放当前同名节目，而不是停在频道墙
+                    if (current != null) {
+                        pendingChannelName = current.name;
+                        pendingChannelGroup = current.group;
+                        pendingManualSourceSwitch = true;
+                    }
                     loadSource(false, r.mode, r.index);
                 })
                 .setNegativeButton("取消", null)

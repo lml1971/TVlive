@@ -41,6 +41,11 @@ public abstract class BaseActivity extends AppCompatActivity {
         return false;
     }
 
+    /** 子类可返回明确的目标焦点（如设置页的双列导航）；返回 null 时走系统 / 几何查找。 */
+    protected View findDirectFocus(View current, int direction) {
+        return null;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (!dpadFocusFallback() || event.getAction() != KeyEvent.ACTION_DOWN) {
@@ -50,6 +55,11 @@ public abstract class BaseActivity extends AppCompatActivity {
         if (direction == 0) return super.dispatchKeyEvent(event);
 
         View before = getCurrentFocus();
+        View direct = findDirectFocus(before, direction);
+        if (direct != null) {
+            if (direct == before) return true;
+            if (direct.requestFocus()) return true;
+        }
         boolean handled = super.dispatchKeyEvent(event);
         if (getCurrentFocus() != before) return true;
         // 系统焦点搜索在双列、横向滚动和列表边缘偶尔会原地不动，再按屏幕位置找一次。
@@ -114,7 +124,7 @@ public abstract class BaseActivity extends AppCompatActivity {
         return best;
     }
 
-    private static void collectFocusTargets(View view, List<View> out) {
+    protected static void collectFocusTargets(View view, List<View> out) {
         if (!view.isShown()) return;
         if (view.isFocusable() && view.isEnabled() && view.getWidth() > 0 && view.getHeight() > 0
                 && (view.isClickable() || view instanceof EditText || view instanceof SeekBar)) {

@@ -65,7 +65,7 @@ public class PlayerActivity extends BaseActivity {
     private boolean seekStartedPlaying = false;
     private final Runnable autoCommitSeek = () -> commitSeek();
 
-    /** 常驻倍速：0.5x ~ 3x 循环切换，切集后沿用。 */
+    /** 常驻倍速：点击选择 0.5x ~ 3x，切集后沿用。 */
     private TextView btnSpeed;
     private float playSpeed = 1f;
     private static final float[] SPEED_STEPS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f};
@@ -143,6 +143,7 @@ public class PlayerActivity extends BaseActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hud = new Hud(this);
 
+        if (VodSession.detail == null) VodSession.restore(this);
         detail = VodSession.detail;
         sourceIndex = VodSession.sourceIndex;
         episodeIndex = VodSession.episodeIndex;
@@ -169,7 +170,7 @@ public class PlayerActivity extends BaseActivity {
         btnSpeed = findViewById(R.id.btnSpeed);
         playSpeed = Prefs.speed(this);
         updateSpeedButton();
-        btnSpeed.setOnClickListener(v -> cycleSpeed());
+        btnSpeed.setOnClickListener(v -> showSpeedPicker());
 
         adapter = new EpisodeAdapter();
         rvEpisodes.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
@@ -373,16 +374,26 @@ public class PlayerActivity extends BaseActivity {
         Util.toast(this, "已取消定位");
     }
 
-    /** 循环切换常驻倍速：0.5x → 0.75x → 1x → 1.25x → 1.5x → 2x → 3x。 */
-    private void cycleSpeed() {
-        int idx = 0;
+    /** 倍速选择：弹窗直接选，避免反复点击循环错过目标倍速。 */
+    private void showSpeedPicker() {
+        final String[] labels = new String[SPEED_STEPS.length];
+        int checked = 0;
         for (int i = 0; i < SPEED_STEPS.length; i++) {
-            if (Math.abs(SPEED_STEPS[i] - playSpeed) < 0.01f) {
-                idx = i;
-                break;
-            }
+            labels[i] = formatSpeed(SPEED_STEPS[i]);
+            if (Math.abs(SPEED_STEPS[i] - playSpeed) < 0.01f) checked = i;
         }
-        playSpeed = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("选择播放倍速")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    d.dismiss();
+                    applySpeed(SPEED_STEPS[which]);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void applySpeed(float speed) {
+        playSpeed = speed;
         Prefs.setSpeed(this, playSpeed);
         updateSpeedButton();
         if (player != null && !holdingSpeed) {
@@ -641,6 +652,7 @@ public class PlayerActivity extends BaseActivity {
         rvEpisodes.scrollToPosition(episodeIndex);
         VodSession.sourceIndex = sourceIndex;
         VodSession.episodeIndex = episodeIndex;
+        VodSession.save(this);
         VodSite srcSite = detail.site != null ? detail.site : VodSession.site;
         if (srcSite != null) Prefs.setLastVodSource(this, srcSite.key, src.name);
         showControls();
@@ -915,6 +927,7 @@ public class PlayerActivity extends BaseActivity {
         VodSession.item = item;
         VodSession.sourceIndex = sourceIndex;
         VodSession.episodeIndex = episodeIndex;
+        VodSession.save(this);
         VodDetail.VodSource autoSrc = detail.source(sourceIndex);
         if (autoSrc != null) {
             Prefs.setLastVodSource(this, site == null ? "" : site.key, autoSrc.name);
@@ -992,6 +1005,7 @@ public class PlayerActivity extends BaseActivity {
         } catch (Exception ignored) {
         }
         VodHistory.save(this, detail, VodSession.site, sourceIndex, episodeIndex, pos);
+        VodSession.save(this);
     }
 
     @Override

@@ -61,6 +61,12 @@ public class VodDetailActivity extends BaseActivity {
         site = VodSession.site;
         item = VodSession.item;
         if (site == null || item == null) {
+            // 页面被系统回收 / 进程重启：先从上次会话快照恢复
+            VodSession.restore(this);
+            site = VodSession.site;
+            item = VodSession.item;
+        }
+        if (site == null || item == null) {
             Util.toast(this, "详情已失效，请返回重选");
             finish();
             return;
@@ -94,7 +100,26 @@ public class VodDetailActivity extends BaseActivity {
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
                 .into(imgPoster);
 
+        // 同一影片已加载过详情：先直接显示缓存内容，再后台刷新，避免重新请求失败后详情页空白
+        detail = VodSession.detail;
+        if (detail != null && sameItem(detail)) {
+            bindDetail();
+        } else {
+            detail = null;
+        }
         loadDetail();
+    }
+
+    /** 缓存的详情是否属于当前影片（同一站点、同一详情 ID / 片名）。 */
+    private boolean sameItem(VodDetail d) {
+        if (d == null || item == null) return false;
+        VodSite ds = d.site != null ? d.site : site;
+        if (ds != null && site != null && ds.key != null && site.key != null
+                && !ds.key.equals(site.key)) return false;
+        String want = item.id == null ? "" : item.id.trim();
+        String got = d.id == null ? "" : d.id.trim();
+        if (!want.isEmpty() && !got.isEmpty()) return want.equals(got);
+        return item.name != null && item.name.equals(d.name);
     }
 
     /**
@@ -228,6 +253,11 @@ public class VodDetailActivity extends BaseActivity {
             runOnUiThread(() -> {
                 if (result == null || (result.sources.isEmpty() && result.name.isEmpty())) {
                     lastError = error == null ? "详情接口没有返回可解析内容" : error;
+                    // 已有缓存详情时不把整页替换成失败提示，先保证选集可用
+                    if (detail != null && !detail.sources.isEmpty()) {
+                        tvStatus.setText("详情刷新失败，沿用已缓存内容（点我诊断）");
+                        return;
+                    }
                     tvStatus.setText("详情加载失败：" + lastError + "（点我查看诊断）");
                     tvDesc.setText("没有取到播放地址，可返回换一个站点试试。");
                     return;
@@ -332,6 +362,8 @@ public class VodDetailActivity extends BaseActivity {
 
     private void bindDetail() {
         VodSession.detail = detail;
+        VodSession.site = detail.site != null ? detail.site : site;
+        VodSession.save(this);
         String name = detail.name.isEmpty() ? item.name : detail.name;
         tvTitle.setText(name);
         String pic = detail.pic.isEmpty() ? item.pic : detail.pic;
@@ -456,6 +488,7 @@ public class VodDetailActivity extends BaseActivity {
         VodSession.site = detail.site == null ? site : detail.site;
         VodSession.sourceIndex = sourceIndex;
         VodSession.episodeIndex = index;
+        VodSession.save(this);
         startActivity(new Intent(this, PlayerActivity.class));
     }
 

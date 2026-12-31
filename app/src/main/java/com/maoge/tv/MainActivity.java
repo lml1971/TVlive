@@ -22,7 +22,7 @@ public class MainActivity extends BaseActivity {
         HomeBackground.apply(this, findViewById(R.id.homeRoot));
         fitLaunchContent();
         // 回到首页时释放上次点播会话，避免静态持有整份详情
-        VodSession.clear();
+        VodSession.clear(this);
         // 启动即清掉旧版直播列表缓存，避免用过期频道地址起播
         LiveCache.clearLegacy(this);
 

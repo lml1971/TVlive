@@ -82,6 +82,7 @@
             android:weightSum="2">
 
             <LinearLayout
+                android:id="@+id/columnLeft"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="7dp"
@@ -299,6 +300,7 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/columnRight"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="7dp"
