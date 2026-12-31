@@ -38,6 +38,23 @@ final class WebPage {
                 || low.endsWith(".shtml") || low.endsWith("/");
     }
 
+    /** 裸域名地址（如 https://xxx.top 或 https://xxx.top/）：远程配置网页接口时最常见。 */
+    static boolean looksLikeBareHost(String url) {
+        if (url == null) return false;
+        String low = url.trim().toLowerCase(Locale.US);
+        int scheme;
+        if (low.startsWith("https://")) scheme = 8;
+        else if (low.startsWith("http://")) scheme = 7;
+        else return false;
+        String rest = low.substring(scheme);
+        int cut = rest.indexOf('?');
+        if (cut >= 0) rest = rest.substring(0, cut);
+        cut = rest.indexOf('#');
+        if (cut >= 0) rest = rest.substring(0, cut);
+        int slash = rest.indexOf('/');
+        return slash < 0 || slash == rest.length() - 1;
+    }
+
     /** 明确的媒体直链；其余已声明为网页的频道线路交给 WebView。 */
     static boolean isMediaUrl(String url) {
         if (url == null) return false;

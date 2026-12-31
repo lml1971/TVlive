@@ -135,6 +135,8 @@ public class LiveActivity extends BaseActivity {
     /** 跨直播源回退：换到其它模式后要回到同名节目。 */
     private String pendingChannelName;
     private String pendingChannelGroup;
+    /** 手动切换直播源：新源有同名节目就继续播，没有就停在新源频道墙让用户选。 */
+    private boolean pendingManualSourceSwitch;
     private final Set<String> triedModes = new HashSet<>();
     private long lastModeFallbackAt = 0;
     /** 脚本直播地址有时效，出图后在后台提前刷新，避免 5-7 分钟后断源。 */
@@ -392,13 +394,15 @@ public class LiveActivity extends BaseActivity {
                 channelAdapter.notifyDataSetChanged();
                 scrollOverlayToCurrent();
             }
-            // 失败后自动切换了直播源模式：优先回到切换前的同名节目
+            // 失败后自动切换了直播源 / 手动换源：优先回到切换前的同名节目
             if (pendingChannelName != null) {
                 int[] want = findChannel(pendingChannelGroup, pendingChannelName);
                 if (want == null) want = findChannelByProgram(pendingChannelName);
                 String name = pendingChannelName;
+                boolean manual = pendingManualSourceSwitch;
                 pendingChannelName = null;
                 pendingChannelGroup = null;
+                pendingManualSourceSwitch = false;
                 if (want != null) {
                     failedChannels.clear();
                     failedUrls.clear();
@@ -406,9 +410,16 @@ public class LiveActivity extends BaseActivity {
                     int si = Math.min(Math.max(0, sourceIndex),
                             Math.max(0, ch.urls.size() - 1));
                     playAt(want[0], want[1], si, false);
-                    Util.toast(LiveActivity.this, "已切换到"
+                    Util.toast(LiveActivity.this, (manual ? "已切换直播源，继续播放：" : "已切换到"
                             + LiveRepository.sourceLabel(LiveActivity.this, currentMode, currentSourceIndex)
-                            + "同名节目：" + name);
+                            + "同名节目：") + name);
+                    return;
+                }
+                if (manual) {
+                    // 新源没有同名节目：留在该源的频道墙，由用户自己挑
+                    showOverlay();
+                    Util.toast(LiveActivity.this,
+                            "该直播源没有「" + name + "」，请在频道墙选择");
                     return;
                 }
             }
@@ -2106,6 +2117,12 @@ public class LiveActivity extends BaseActivity {
         failedChannels.clear();
         failedUrls.clear();
         triedModes.clear();
+        // 换源后继续播放当前节目：记住频道名，加载完在新源里找同名节目
+        if (current != null) {
+            pendingChannelName = current.name;
+            pendingChannelGroup = current.group;
+            pendingManualSourceSwitch = true;
+        }
         loadSource(false, r.mode, r.index);
         refreshOverlaySources();
         focusOverlaySource();

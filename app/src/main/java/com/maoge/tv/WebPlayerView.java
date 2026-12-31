@@ -9,7 +9,9 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.widget.FrameLayout;
@@ -114,8 +116,40 @@ public class WebPlayerView extends FrameLayout {
         if (engineView != null) engineView.setOnTouchListener(touchListener);
     }
 
-    public void loadUrl(String url) {
-        if (destroyed) return;
+    /** 电视遥控虚拟光标点击：把一次按下 / 抬起派发给网页，网页按触点完成点击。 */
+    public void tapAt(float x, float y) {
+        if (destroyed || engineView == null) return;
+        long now = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+        down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            engineView.dispatchTouchEvent(down);
+        } catch (Throwable ignored) {
+        }
+        MotionEvent up = MotionEvent.obtain(now, now + 60, MotionEvent.ACTION_UP, x, y, 0);
+        up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            engineView.dispatchTouchEvent(up);
+        } catch (Throwable ignored) {
+        }
+        down.recycle();
+        up.recycle();
+    }
+
+    /** 设置网页里视频的倍速（HTML5 video.playbackRate）。 */
+    public void setPlaybackRate(float rate) {
+        float safe = rate <= 0 ? 1f : rate;
+        evaluate("(function(){var vs=document.querySelectorAll('video');"
+                + "for(var i=0;i<vs.length;i++){try{vs[i].playbackRate=" + safe + ";}catch(e){}}"
+                + "return vs.length;})();");
+    }
+
+    /** 网页内容上下滚动（电视遥控翻页用）。 */
+    public void scrollContent(int dy) {
+        evaluate("(function(){window.scrollBy(0," + dy + ");})();");
+    }
+
+    public void loadUrl(String url) {        if (destroyed) return;
         final String target = url == null ? "" : url.trim();
         if (target.isEmpty()) throw new IllegalStateException("网页地址为空");
         cancelFullscreenAttempts();

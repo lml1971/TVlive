@@ -15,9 +15,10 @@ import java.util.List;
  * 文档格式（每行一条，键=值，# 或 // 开头为注释）：
  *   live=名称|https://...        # 内置直播源
  *   vod=名称|https://...         # 内置点播接口（聚合 / 仓库 / 配置）
+ *   vod_web=名称|https://...     # 内置网页点播（地址本身就是网页，直接全屏打开）
  *   live_script=名称|https://... # 内置直播脚本
  *   vod_script=名称|https://...  # 内置点播脚本
- * 四类键都可以写多行，数量不限制；名称与地址用 | 或 ｜ 分隔，省略名称则只写地址。
+ * 各类键都可以写多行，数量不限制；名称与地址用 | 或 ｜ 分隔，省略名称则只写地址。
  * 名称会显示在直播 / 点播的接口列表里，用户选中哪一个，软件就只让哪一个工作。
  */
 final class BuiltinConfig {
@@ -42,6 +43,7 @@ final class BuiltinConfig {
     // 内置接口列表（整体替换，读写线程安全），缓存里按行存成 名称|地址。
     private static volatile List<LiveSource> lives = new ArrayList<>();
     private static volatile List<LiveSource> vods = new ArrayList<>();
+    private static volatile List<LiveSource> vodWebs = new ArrayList<>();
     private static volatile List<LiveSource> liveScripts = new ArrayList<>();
     private static volatile List<LiveSource> vodScripts = new ArrayList<>();
 
@@ -71,6 +73,11 @@ final class BuiltinConfig {
     /** 全部内置点播接口地址（可无限多）。 */
     static List<String> vodUrls() {
         return urls(vods);
+    }
+
+    /** 远程配置的网页点播接口：地址本身就是网页，点播线路里直接全屏打开。 */
+    static List<LiveSource> vodWebSources() {
+        return vodWebs;
     }
 
     /** 内置点播接口的名称；未命名或非内置源返回空串。 */
@@ -116,6 +123,7 @@ final class BuiltinConfig {
         // 远程配置是明文，本地缓存一律按密文保存，读出来再解封
         lives = parseLives(Obf.unseal(sp.getString("live", "")));
         vods = parseLives(Obf.unseal(sp.getString("vod", "")));
+        vodWebs = parseLives(Obf.unseal(sp.getString("vod_web", "")));
         liveScripts = parseLives(Obf.unseal(sp.getString("live_script", "")));
         vodScripts = parseLives(Obf.unseal(sp.getString("vod_script", "")));
         synchronized (BuiltinConfig.class) {
@@ -177,6 +185,7 @@ final class BuiltinConfig {
             String key = s.substring(0, eq).trim().toLowerCase();
             if (!key.equals("live") && !key.equals("直播")
                     && !key.equals("vod") && !key.equals("点播")
+                    && !key.equals("vod_web") && !key.equals("点播网页")
                     && !key.equals("live_script") && !key.equals("直播脚本")
                     && !key.equals("vod_script") && !key.equals("点播脚本")) {
                 continue;
@@ -195,10 +204,12 @@ final class BuiltinConfig {
         }
         List<LiveSource> newLives = new ArrayList<>();
         List<LiveSource> newVods = new ArrayList<>();
+        List<LiveSource> newVodWebs = new ArrayList<>();
         List<LiveSource> newLiveScripts = new ArrayList<>();
         List<LiveSource> newVodScripts = new ArrayList<>();
         // 文档里没写的类型沿用上次缓存，避免改一类配置把其它类清空
-        boolean hasLives = false, hasVods = false, hasLiveScripts = false, hasVodScripts = false;
+        boolean hasLives = false, hasVods = false, hasVodWebs = false;
+        boolean hasLiveScripts = false, hasVodScripts = false;
         boolean any = false;
         for (String line : raw.split("\\r?\\n")) {
             String s = line.trim();
@@ -230,6 +241,16 @@ final class BuiltinConfig {
                     }
                     break;
                 }
+                case "vod_web":
+                case "点播网页": {
+                    LiveSource src = parseLiveLine(val);
+                    if (src != null) {
+                        newVodWebs.add(src);
+                        hasVodWebs = true;
+                        any = true;
+                    }
+                    break;
+                }
                 case "live_script":
                 case "直播脚本": {
                     LiveSource src = parseLiveLine(val);
@@ -257,14 +278,33 @@ final class BuiltinConfig {
         if (!any) return false;
         if (hasLives) lives = newLives;
         if (hasVods) vods = newVods;
+        if (hasVodWebs) vodWebs = newVodWebs;
         if (hasLiveScripts) liveScripts = newLiveScripts;
         if (hasVodScripts) vodScripts = newVodScripts;
-        app.getSharedPreferences(SP, Context.MODE_PRIVATE).edit()
-                .putString("live", Obf.seal(joinSources(lives)))
-                .putString("vod", Obf.seal(joinSources(vods)))
-                .putString("live_script", Obf.seal(joinSources(liveScripts)))
-                .putString("vod_script", Obf.seal(joinSources(vodScripts)))
+        SharedPreferences sp = app.getSharedPreferences(SP, Context.MODE_PRIVATE);
+        String nextLive = Obf.seal(joinSources(lives));
+        String nextVod = Obf.seal(joinSources(vods));
+        String nextVodWeb = Obf.seal(joinSources(vodWebs));
+        String nextLiveScript = Obf.seal(joinSources(liveScripts));
+        String nextVodScript = Obf.seal(joinSources(vodScripts));
+        // 远程配置内容变化时清掉点播线路 / 脚本缓存，否则新加的网页接口要等缓存过期才出现
+        boolean changed = (hasLives && !nextLive.equals(sp.getString("live", "")))
+                || (hasVods && !nextVod.equals(sp.getString("vod", "")))
+                || (hasVodWebs && !nextVodWeb.equals(sp.getString("vod_web", "")))
+                || (hasLiveScripts && !nextLiveScript.equals(sp.getString("live_script", "")))
+                || (hasVodScripts && !nextVodScript.equals(sp.getString("vod_script", "")));
+        sp.edit()
+                .putString("live", nextLive)
+                .putString("vod", nextVod)
+                .putString("vod_web", nextVodWeb)
+                .putString("live_script", nextLiveScript)
+                .putString("vod_script", nextVodScript)
                 .apply();
+        if (changed) {
+            VodCatalog.clear(app);
+            LiveCache.clear(app);
+            Prefs.clearBadSites(app);
+        }
         return true;
     }
 

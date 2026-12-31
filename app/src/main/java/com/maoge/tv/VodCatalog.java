@@ -164,6 +164,15 @@ public final class VodCatalog {
         } catch (Exception e) {
             lastError = e;
         }
+        // 2.1 远程配置里的网页点播（vod_web）：地址本身就是网页，直接作为独立网页线路
+        for (BuiltinConfig.LiveSource web : BuiltinConfig.vodWebSources()) {
+            String url = web.url == null ? "" : web.url.trim();
+            if (url.isEmpty() || !seen.add(url)) continue;
+            String name = web.name == null || web.name.trim().isEmpty()
+                    ? WebPage.name(app, Prefs.SLOT_VOD, url, "网页点播")
+                    : web.name.trim();
+            out.add(new Line(name, url, true));
+        }
         // 3. 自定义脚本
         List<String> customScripts = new ArrayList<>();
         addSource(customScripts, Prefs.customVodScript(app));
@@ -241,12 +250,17 @@ public final class VodCatalog {
                 // 线路名优先用户自定义名称；未命名时统一显示“点播自定义N”
                 String displayName = Prefs.sourceName(app, Prefs.SLOT_VOD, source);
                 if (displayName.isEmpty()) displayName = Prefs.customLabel(app, source, false);
-                for (Line line : parseConfigText(text, source, displayName)) {
+                List<Line> parsed = parseConfigText(text, source, displayName);
+                // 裸域名接口解析不出配置时按网页点播处理（远程配置常见写法）
+                if (parsed.isEmpty() && WebPage.looksLikeBareHost(source)) {
+                    parsed = Collections.singletonList(webLine(app, source));
+                }
+                for (Line line : parsed) {
                     if (seen.add(line.url)) out.add(line);
                 }
             } catch (Exception e) {
                 // 网页可能有防抓取/需要 JS，直连失败时只要地址形态像网页就走网页点播
-                if (WebPage.looksLikeUrl(source)) {
+                if (WebPage.looksLikeUrl(source) || WebPage.looksLikeBareHost(source)) {
                     if (seen.add(source)) out.add(webLine(app, source));
                     continue;
                 }
