@@ -345,10 +345,10 @@ public class LiveActivity extends BaseActivity {
                 return;
             }
         }
-        // 未指定默认接口时固定回到内置茂哥直播，避免沿用上次不稳定的源。
-        currentMode = Prefs.LIVE_MODE_BUILTIN;
-        currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode,
-                LiveRepository.defaultLiveIndex(this));
+        // 未指定默认接口时，用远程配置文件里排在最前面的直播源
+        LiveRepository.SourceRef first = LiveRepository.defaultSource(this);
+        currentMode = first.mode;
+        currentSourceIndex = LiveRepository.clampSourceIndex(this, currentMode, first.index);
     }
 
     private void loadSource(boolean keep) {

@@ -1198,7 +1198,7 @@ public class SettingsActivity extends BaseActivity {
                     if (which == 0) {
                         Prefs.setDefaultLiveSource(this, "", "");
                         refreshDefaultLive();
-                        Util.toast(this, "进入直播时使用内置默认（茂哥直播）");
+                        Util.toast(this, "进入直播时使用配置文件里的第一个直播源");
                         return;
                     }
                     Prefs.setDefaultLiveSource(this, modes.get(which), urls.get(which));
@@ -1247,7 +1247,7 @@ public class SettingsActivity extends BaseActivity {
                     if (which == 0) {
                         Prefs.setDefaultVodLine(this, "");
                         refreshDefaultVod();
-                        Util.toast(this, "进入点播时使用内置默认（大师兄）");
+                        Util.toast(this, "进入点播时使用配置文件里的第一个点播接口");
                         return;
                     }
                     VodCatalog.Line l = list.get(which - 1);
