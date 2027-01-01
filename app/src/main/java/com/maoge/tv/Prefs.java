@@ -379,7 +379,7 @@ public final class Prefs {
         sp(c).edit().putString("last_vod_line", url == null ? "" : url).apply();
     }
 
-    /** 进入直播时默认加载的接口；未设置时沿用内置默认（茂哥直播）。 */
+    /** 进入直播时默认加载的接口；未设置时用远程配置文件里的第一个直播源。 */
     public static String defaultLiveMode(Context c) {
         String v = sp(c).getString("default_live_mode", "");
         return normalizeLiveMode(v);
@@ -403,7 +403,7 @@ public final class Prefs {
                 .apply();
     }
 
-    /** 进入点播时默认加载的线路地址；未设置时沿用内置默认（大师兄）。 */
+    /** 进入点播时默认加载的线路地址；未设置时用远程配置文件里的第一个点播接口。 */
     public static String defaultVodLine(Context c) {
         String v = sp(c).getString("default_vod_line", "");
         return v == null ? "" : v.trim();

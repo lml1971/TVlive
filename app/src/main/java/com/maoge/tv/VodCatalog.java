@@ -55,7 +55,7 @@ public final class VodCatalog {
     }
 
     private static final long TTL = 6 * 60 * 60 * 1000L;
-    private static final int SCHEMA = 10;
+    private static final int SCHEMA = 11;
     private static final String LINES_FILE = "vod_lines.json";
     private static final String SITES_PREFIX = "vod_sites_v2_";
 
@@ -113,7 +113,7 @@ public final class VodCatalog {
                         out = stale;
                         error = "本次没有拿到线路，已使用缓存";
                     } else {
-                        error = BuiltinConfig.vodUrls().isEmpty()
+                        error = BuiltinConfig.order().isEmpty()
                                 ? "内置接口配置未加载，请联网后点刷新"
                                 : "点播聚合里没有可用的线路";
                     }
@@ -143,44 +143,42 @@ public final class VodCatalog {
         }, "vod-lines").start();
     }
 
-    /** 点播线路顺序：大师兄等内置脚本 → 茂哥聚合等内置接口 → 自定义脚本 → 自定义接口。 */
+    /**
+     * 点播线路顺序完全由远程配置文件的书写顺序决定：点播接口、点播脚本、网页点播按配置里
+     * 出现的先后交替排列；用户自己添加的接口按添加顺序排在后面。
+     */
     private static List<Line> fetchLines(Context app) throws Exception {
         // 新装设备本地还没有内置接口缓存：等首次远程配置落地（最多几秒），
         // 否则这里会因为内置列表为空而误报“没有可用的线路”。
-        if (BuiltinConfig.vodUrls().isEmpty() && BuiltinConfig.vodScriptUrls().isEmpty()) {
+        if (BuiltinConfig.order().isEmpty()) {
             BuiltinConfig.awaitFirstLoad(2500L);
         }
         List<Line> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         Exception lastError = null;
 
-        // 1. 内置点播脚本（大师兄）
-        for (String script : BuiltinConfig.vodScriptUrls()) {
-            addScriptLine(app, out, seen, script);
+        // 1. 远程配置文件里的点播接口：严格按书写顺序
+        for (BuiltinConfig.OrderEntry e : BuiltinConfig.order()) {
+            if (BuiltinConfig.KIND_VOD_SCRIPT.equals(e.kind)) {
+                addScriptLine(app, out, seen, e.url);
+            } else if (BuiltinConfig.KIND_VOD_WEB.equals(e.kind)) {
+                addWebLine(app, out, seen, e.url, e.name);
+            } else if (BuiltinConfig.KIND_VOD.equals(e.kind)) {
+                try {
+                    out.addAll(fetchConfigLines(app, Collections.singletonList(e.url), seen));
+                } catch (Exception ex) {
+                    lastError = ex;
+                }
+            }
         }
-        // 2. 内置点播聚合（茂哥聚合）
-        try {
-            out.addAll(fetchConfigLines(app, BuiltinConfig.vodUrls(), seen));
-        } catch (Exception e) {
-            lastError = e;
-        }
-        // 2.1 远程配置里的网页点播（vod_web）：地址本身就是网页，直接作为独立网页线路
-        for (BuiltinConfig.LiveSource web : BuiltinConfig.vodWebSources()) {
-            String url = web.url == null ? "" : web.url.trim();
-            if (url.isEmpty() || !seen.add(url)) continue;
-            String name = Prefs.sourceName(app, Prefs.SLOT_VOD, url);
-            if (name.isEmpty() && web.name != null) name = web.name.trim();
-            if (name.isEmpty()) name = WebPage.name(app, Prefs.SLOT_VOD, url, "网页点播");
-            out.add(new Line(name, url, true));
-        }
-        // 3. 自定义脚本
+        // 2. 自定义脚本
         List<String> customScripts = new ArrayList<>();
         addSource(customScripts, Prefs.customVodScript(app));
         customScripts.addAll(Prefs.extraVodScripts(app));
         for (String script : customScripts) {
             addScriptLine(app, out, seen, script);
         }
-        // 4. 自定义接口
+        // 3. 自定义接口
         List<String> customSources = new ArrayList<>();
         addSource(customSources, Prefs.customVodUrl(app));
         customSources.addAll(Prefs.extraVods(app));
@@ -207,6 +205,17 @@ public final class VodCatalog {
         if (label.isEmpty()) label = Prefs.customLabel(app, s, false);
         if (label.isEmpty()) label = "点播脚本";
         out.add(new Line(label, s));
+    }
+
+    /** 网页点播线路：地址本身就是网页，名称优先用远程配置里写的名称。 */
+    private static void addWebLine(Context app, List<Line> out, Set<String> seen,
+                                   String url, String builtinName) {
+        String s = url == null ? "" : url.trim();
+        if (s.isEmpty() || !seen.add(s)) return;
+        String label = Prefs.sourceName(app, Prefs.SLOT_VOD, s);
+        if (label.isEmpty() && builtinName != null) label = builtinName.trim();
+        if (label.isEmpty()) label = WebPage.name(app, Prefs.SLOT_VOD, s, "网页点播");
+        out.add(new Line(label, s, true));
     }
 
     private static List<Line> fetchConfigLines(Context app, List<String> sources, Set<String> seen)
@@ -861,6 +870,8 @@ public final class VodCatalog {
         try {
             JSONObject root = new JSONObject(readText(linesFile(c)));
             if (root.optInt("schema", 0) < SCHEMA) return null;
+            // 远程配置里的接口顺序变了，缓存里的顺序就不算数了，立即按新顺序重排
+            if (!orderStamp().equals(root.optString("order", ""))) return null;
             JSONArray arr = root.optJSONArray("lines");
             if (arr == null) return null;
             List<Line> out = new ArrayList<>();
@@ -879,11 +890,17 @@ public final class VodCatalog {
         }
     }
 
+    /** 接口顺序的指纹：远程配置改过排序，本地线路缓存就作废。 */
+    private static String orderStamp() {
+        return Util.md5(BuiltinConfig.orderKey());
+    }
+
     private static void saveLines(Context c, List<Line> lines) {
         try {
             JSONObject root = new JSONObject();
             root.put("schema", SCHEMA);
             root.put("time", System.currentTimeMillis());
+            root.put("order", orderStamp());
             JSONArray arr = new JSONArray();
             for (Line l : lines) {
                 JSONObject o = new JSONObject();

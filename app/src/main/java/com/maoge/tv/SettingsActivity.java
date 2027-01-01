@@ -1125,7 +1125,7 @@ public class SettingsActivity extends BaseActivity {
         if (tvDefaultLive == null) return;
         String url = Prefs.defaultLiveSource(this);
         if (url.isEmpty()) {
-            tvDefaultLive.setText("未设置（跟随上次）");
+            tvDefaultLive.setText("未设置（配置文件里的第一个直播源）");
             return;
         }
         String mode = Prefs.defaultLiveMode(this);
@@ -1137,7 +1137,7 @@ public class SettingsActivity extends BaseActivity {
                 ? Prefs.liveScripts(this) : Prefs.liveUrls(this);
         int i = list.indexOf(url);
         if (i < 0) {
-            tvDefaultLive.setText("未设置（跟随上次）");
+            tvDefaultLive.setText("未设置（配置文件里的第一个直播源）");
             return;
         }
         tvDefaultLive.setText(LiveRepository.sourceLabel(this, mode, i));
@@ -1174,7 +1174,7 @@ public class SettingsActivity extends BaseActivity {
         final List<String> names = new ArrayList<>();
         final List<String> urls = new ArrayList<>();
         final List<String> modes = new ArrayList<>();
-        names.add("未设置（跟随上次）");
+        names.add("未设置（配置文件里的第一个直播源）");
         urls.add("");
         modes.add("");
         String current = Prefs.defaultLiveSource(this);
@@ -1198,7 +1198,7 @@ public class SettingsActivity extends BaseActivity {
                     if (which == 0) {
                         Prefs.setDefaultLiveSource(this, "", "");
                         refreshDefaultLive();
-                        Util.toast(this, "进入直播时使用内置默认（茂哥直播）");
+                        Util.toast(this, "进入直播时使用配置文件里的第一个直播源");
                         return;
                     }
                     Prefs.setDefaultLiveSource(this, modes.get(which), urls.get(which));
@@ -1247,7 +1247,7 @@ public class SettingsActivity extends BaseActivity {
                     if (which == 0) {
                         Prefs.setDefaultVodLine(this, "");
                         refreshDefaultVod();
-                        Util.toast(this, "进入点播时使用内置默认（大师兄）");
+                        Util.toast(this, "进入点播时使用配置文件里的第一个点播接口");
                         return;
                     }
                     VodCatalog.Line l = list.get(which - 1);

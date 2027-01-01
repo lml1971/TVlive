@@ -20,6 +20,7 @@ import java.util.List;
  *   vod_script=名称|https://...  # 内置点播脚本
  * 各类键都可以写多行，数量不限制；名称与地址用 | 或 ｜ 分隔，省略名称则只写地址。
  * 名称会显示在直播 / 点播的接口列表里，用户选中哪一个，软件就只让哪一个工作。
+ * 接口的显示顺序同样由这份文档决定：哪一行写在前面，软件里就排在前面，不分类型混排。
  */
 final class BuiltinConfig {
 
@@ -39,6 +40,28 @@ final class BuiltinConfig {
         }
     }
 
+    // 配置项类型：与配置文件里的键一一对应，用于还原跨类型的书写顺序
+    static final String KIND_LIVE = "live";
+    static final String KIND_VOD = "vod";
+    static final String KIND_VOD_WEB = "vod_web";
+    static final String KIND_LIVE_SCRIPT = "live_script";
+    static final String KIND_VOD_SCRIPT = "vod_script";
+
+    /** 配置文件里的一行接口：类型 + 名称 + 地址，列表顺序即配置文件的书写顺序。 */
+    static final class OrderEntry {
+        final String kind;
+        final String name;
+        final String url;
+
+        OrderEntry(String kind, String name, String url) {
+            this.kind = kind;
+            this.name = name == null ? "" : name;
+            this.url = url == null ? "" : url;
+        }
+    }
+
+    private static final String KEY_ORDER = "order";
+
     private static volatile boolean loading;
     // 内置接口列表（整体替换，读写线程安全），缓存里按行存成 名称|地址。
     private static volatile List<LiveSource> lives = new ArrayList<>();
@@ -46,16 +69,31 @@ final class BuiltinConfig {
     private static volatile List<LiveSource> vodWebs = new ArrayList<>();
     private static volatile List<LiveSource> liveScripts = new ArrayList<>();
     private static volatile List<LiveSource> vodScripts = new ArrayList<>();
+    // 接口显示顺序：配置文件里的书写顺序（跨类型），直播源 / 点播线路都只按它排序。
+    private static volatile List<OrderEntry> order = new ArrayList<>();
 
     private BuiltinConfig() {
     }
 
-    /** 默认直播源使用茂哥直播。 */
+    /**
+     * 远程配置文件里的接口顺序：哪一行写在前面就排在前面，直播接口、直播脚本、
+     * 点播接口、点播脚本、网页点播统一按这份顺序混排。
+     */
+    static List<OrderEntry> order() {
+        return order;
+    }
+
+    /** 当前接口顺序的原始文本，用于判断本地线路缓存里的排序是否已经过期。 */
+    static String orderKey() {
+        return joinOrder(order);
+    }
+
+    /** 兼容旧调用：第一个内置直播源。 */
     static String live() {
         return remoteLive();
     }
 
-    /** 远程下发的第一个直播源（茂哥直播）；作为每次进入直播的默认源。 */
+    /** 配置文件里的第一行直播接口；同时用于识别内置默认直播源。 */
     static String remoteLive() {
         return first(lives);
     }
@@ -73,11 +111,6 @@ final class BuiltinConfig {
     /** 全部内置点播接口地址（可无限多）。 */
     static List<String> vodUrls() {
         return urls(vods);
-    }
-
-    /** 远程配置的网页点播接口：地址本身就是网页，点播线路里直接全屏打开。 */
-    static List<LiveSource> vodWebSources() {
-        return vodWebs;
     }
 
     /** 内置点播接口的名称；未命名或非内置源返回空串。 */
@@ -126,6 +159,7 @@ final class BuiltinConfig {
         vodWebs = parseLives(Obf.unseal(sp.getString("vod_web", "")));
         liveScripts = parseLives(Obf.unseal(sp.getString("live_script", "")));
         vodScripts = parseLives(Obf.unseal(sp.getString("vod_script", "")));
+        order = cachedOrder(sp);
         synchronized (BuiltinConfig.class) {
             if (loading) return;
             loading = true;
@@ -207,6 +241,8 @@ final class BuiltinConfig {
         List<LiveSource> newVodWebs = new ArrayList<>();
         List<LiveSource> newLiveScripts = new ArrayList<>();
         List<LiveSource> newVodScripts = new ArrayList<>();
+        // 本次文档里的书写顺序：软件里直播源 / 点播接口的排序完全照它来
+        List<OrderEntry> docOrder = new ArrayList<>();
         // 文档里没写的类型沿用上次缓存，避免改一类配置把其它类清空
         boolean hasLives = false, hasVods = false, hasVodWebs = false;
         boolean hasLiveScripts = false, hasVodScripts = false;
@@ -226,6 +262,7 @@ final class BuiltinConfig {
                     LiveSource src = parseLiveLine(val);
                     if (src != null) {
                         newLives.add(src);
+                        docOrder.add(new OrderEntry(KIND_LIVE, src.name, src.url));
                         hasLives = true;
                         any = true;
                     }
@@ -236,6 +273,7 @@ final class BuiltinConfig {
                     LiveSource src = parseLiveLine(val);
                     if (src != null) {
                         newVods.add(src);
+                        docOrder.add(new OrderEntry(KIND_VOD, src.name, src.url));
                         hasVods = true;
                         any = true;
                     }
@@ -246,6 +284,7 @@ final class BuiltinConfig {
                     LiveSource src = parseLiveLine(val);
                     if (src != null) {
                         newVodWebs.add(src);
+                        docOrder.add(new OrderEntry(KIND_VOD_WEB, src.name, src.url));
                         hasVodWebs = true;
                         any = true;
                     }
@@ -256,6 +295,7 @@ final class BuiltinConfig {
                     LiveSource src = parseLiveLine(val);
                     if (src != null) {
                         newLiveScripts.add(src);
+                        docOrder.add(new OrderEntry(KIND_LIVE_SCRIPT, src.name, src.url));
                         hasLiveScripts = true;
                         any = true;
                     }
@@ -266,6 +306,7 @@ final class BuiltinConfig {
                     LiveSource src = parseLiveLine(val);
                     if (src != null) {
                         newVodScripts.add(src);
+                        docOrder.add(new OrderEntry(KIND_VOD_SCRIPT, src.name, src.url));
                         hasVodScripts = true;
                         any = true;
                     }
@@ -281,24 +322,36 @@ final class BuiltinConfig {
         if (hasVodWebs) vodWebs = newVodWebs;
         if (hasLiveScripts) liveScripts = newLiveScripts;
         if (hasVodScripts) vodScripts = newVodScripts;
+        // 顺序：本次文档里的接口按书写顺序排；文档里没写的类型沿用上次顺序接在后面
+        java.util.Set<String> docKinds = new java.util.HashSet<>();
+        for (OrderEntry e : docOrder) docKinds.add(e.kind);
+        List<OrderEntry> nextOrderList = new ArrayList<>(docOrder);
+        for (OrderEntry e : order) {
+            if (!docKinds.contains(e.kind)) nextOrderList.add(e);
+        }
+        order = nextOrderList;
         SharedPreferences sp = app.getSharedPreferences(SP, Context.MODE_PRIVATE);
         String nextLive = Obf.seal(joinSources(lives));
         String nextVod = Obf.seal(joinSources(vods));
         String nextVodWeb = Obf.seal(joinSources(vodWebs));
         String nextLiveScript = Obf.seal(joinSources(liveScripts));
         String nextVodScript = Obf.seal(joinSources(vodScripts));
-        // 远程配置内容变化时清掉点播线路 / 脚本缓存，否则新加的网页接口要等缓存过期才出现
+        String nextOrder = Obf.seal(joinOrder(nextOrderList));
+        // 远程配置内容变化时清掉点播线路 / 脚本缓存，否则新加的网页接口要等缓存过期才出现；
+        // 只改了书写顺序时同样要清，否则界面里还是旧排序。
         boolean changed = (hasLives && !nextLive.equals(sp.getString("live", "")))
                 || (hasVods && !nextVod.equals(sp.getString("vod", "")))
                 || (hasVodWebs && !nextVodWeb.equals(sp.getString("vod_web", "")))
                 || (hasLiveScripts && !nextLiveScript.equals(sp.getString("live_script", "")))
-                || (hasVodScripts && !nextVodScript.equals(sp.getString("vod_script", "")));
+                || (hasVodScripts && !nextVodScript.equals(sp.getString("vod_script", "")))
+                || !nextOrder.equals(sp.getString(KEY_ORDER, ""));
         sp.edit()
                 .putString("live", nextLive)
                 .putString("vod", nextVod)
                 .putString("vod_web", nextVodWeb)
                 .putString("live_script", nextLiveScript)
                 .putString("vod_script", nextVodScript)
+                .putString(KEY_ORDER, nextOrder)
                 .apply();
         if (changed) {
             VodCatalog.clear(app);
@@ -351,6 +404,50 @@ final class BuiltinConfig {
             if (sb.length() > 0) sb.append('\n');
             if (s.name.isEmpty()) sb.append(s.url);
             else sb.append(s.name).append('|').append(s.url);
+        }
+        return sb.toString();
+    }
+
+    /** 缓存的接口顺序；旧版本没有存过顺序时，按历史默认的类型顺序拼一份。 */
+    private static List<OrderEntry> cachedOrder(SharedPreferences sp) {
+        List<OrderEntry> out = parseOrder(Obf.unseal(sp.getString(KEY_ORDER, "")));
+        if (!out.isEmpty()) return out;
+        out = new ArrayList<>();
+        appendOrder(out, KIND_LIVE, lives);
+        appendOrder(out, KIND_LIVE_SCRIPT, liveScripts);
+        appendOrder(out, KIND_VOD, vods);
+        appendOrder(out, KIND_VOD_SCRIPT, vodScripts);
+        appendOrder(out, KIND_VOD_WEB, vodWebs);
+        return out;
+    }
+
+    private static void appendOrder(List<OrderEntry> out, String kind, List<LiveSource> list) {
+        for (LiveSource s : list) out.add(new OrderEntry(kind, s.name, s.url));
+    }
+
+    private static List<OrderEntry> parseOrder(String raw) {
+        List<OrderEntry> out = new ArrayList<>();
+        if (raw == null) return out;
+        for (String line : raw.split("\\r?\\n")) {
+            String s = line.trim();
+            if (s.isEmpty()) continue;
+            int kindEnd = s.indexOf('\t');
+            if (kindEnd <= 0) continue;
+            int nameEnd = s.indexOf('\t', kindEnd + 1);
+            String kind = s.substring(0, kindEnd).trim();
+            String name = nameEnd < 0 ? "" : s.substring(kindEnd + 1, nameEnd).trim();
+            String url = (nameEnd < 0 ? s.substring(kindEnd + 1) : s.substring(nameEnd + 1)).trim();
+            if (kind.isEmpty() || url.isEmpty()) continue;
+            out.add(new OrderEntry(kind, name, url));
+        }
+        return out;
+    }
+
+    private static String joinOrder(List<OrderEntry> list) {
+        StringBuilder sb = new StringBuilder();
+        for (OrderEntry e : list) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(e.kind).append('\t').append(e.name).append('\t').append(e.url);
         }
         return sb.toString();
     }

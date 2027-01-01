@@ -54,18 +54,6 @@ public final class LiveRepository {
         return urlAt(context.getApplicationContext(), mode, index);
     }
 
-    /** 每次进入直播的默认源：茂哥直播；没有则退回第一个内置源。 */
-    public static int defaultLiveIndex(Context context) {
-        Context app = context.getApplicationContext();
-        List<String> urls = Prefs.liveUrls(app);
-        for (int i = 0; i < urls.size(); i++) {
-            String name = Prefs.sourceName(app, Prefs.SLOT_LIVE, urls.get(i));
-            if (name != null && name.contains("茂哥直播")) return i;
-        }
-        int i = urls.indexOf(BuiltinConfig.remoteLive());
-        return i < 0 ? 0 : i;
-    }
-
     /** 直播源顺序里的一个条目：模式（内置 / 脚本）与对应列表下标。 */
     static final class SourceRef {
         final String mode;
@@ -78,8 +66,9 @@ public final class LiveRepository {
     }
 
     /**
-     * 直播源显示顺序：内置直播源（茂哥直播在最前，聚合直播紧跟其后）→ 自定义直播源 →
-     * 脚本源（内置 + 自定义）→ WebViewTV 网页源 → 点播配置源（质量更差，放最后）。
+     * 直播源显示顺序完全由远程配置文件的书写顺序决定：直播接口与直播脚本按配置里
+     * 出现的先后交替排列；用户自己添加的接口按添加顺序排在后面；软件内部派生的
+     * 两条源（本机聚合直播、点播配置自带的直播）排在最后。
      */
     static List<SourceRef> orderedSources(Context context) {
         Context app = context.getApplicationContext();
@@ -89,27 +78,29 @@ public final class LiveRepository {
         java.util.Set<String> builtinScripts =
                 new java.util.HashSet<>(BuiltinConfig.liveScriptUrls());
         List<SourceRef> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
 
-        // 1. 内置直播源（茂哥直播保持原位置；WebViewTV 网页源留到最后）
-        int maogePos = -1;
-        for (int i = 0; i < lives.size(); i++) {
-            String url = lives.get(i);
-            if (!builtinLives.contains(url) || isWebViewTv(app, url)) continue;
-            out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
-            if (maogePos < 0 && isMaogeLive(app, url)) maogePos = out.size();
+        // 1. 远程配置文件里的接口：严格按书写顺序
+        for (BuiltinConfig.OrderEntry e : BuiltinConfig.order()) {
+            String mode;
+            List<String> list;
+            if (BuiltinConfig.KIND_LIVE.equals(e.kind)) {
+                mode = Prefs.LIVE_MODE_BUILTIN;
+                list = lives;
+            } else if (BuiltinConfig.KIND_LIVE_SCRIPT.equals(e.kind)) {
+                mode = Prefs.LIVE_MODE_SCRIPT;
+                list = scripts;
+            } else {
+                continue;
+            }
+            int index = list.indexOf(e.url);
+            if (index < 0 || !seen.add(mode + ":" + index)) continue;
+            out.add(new SourceRef(mode, index));
         }
-        // 2. 聚合直播紧跟在茂哥直播下面；找不到茂哥直播时放在内置源之后
-        out.add(maogePos < 0 ? out.size() : maogePos, new SourceRef(IptvServer.MODE, 0));
-        // 3. 自定义直播源
+        // 2. 用户自己添加的直播接口 / 直播脚本：按添加顺序追加
         for (int i = 0; i < lives.size(); i++) {
             if (!builtinLives.contains(lives.get(i))) {
                 out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
-            }
-        }
-        // 4. 脚本源：内置脚本 → 自定义脚本
-        for (int i = 0; i < scripts.size(); i++) {
-            if (builtinScripts.contains(scripts.get(i))) {
-                out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
             }
         }
         for (int i = 0; i < scripts.size(); i++) {
@@ -117,28 +108,20 @@ public final class LiveRepository {
                 out.add(new SourceRef(Prefs.LIVE_MODE_SCRIPT, i));
             }
         }
-        // 5. WebViewTV 网页直播源最不稳定、部分设备不支持，排在靠后
-        for (int i = 0; i < lives.size(); i++) {
-            String url = lives.get(i);
-            if (builtinLives.contains(url) && isWebViewTv(app, url)) {
-                out.add(new SourceRef(Prefs.LIVE_MODE_BUILTIN, i));
-            }
-        }
-        // 6. 点播配置里自带的直播频道：质量更差，单独作为一条直播源放到最后
+        // 3. 软件内部派生的源：本机聚合直播、点播配置自带的直播频道
+        out.add(new SourceRef(IptvServer.MODE, 0));
         out.add(new SourceRef(Prefs.LIVE_MODE_CONFIG, 0));
         return out;
     }
 
-    private static boolean isMaogeLive(Context app, String url) {
-        if (url == null) return false;
-        if (url.equals(BuiltinConfig.remoteLive())) return true;
-        String name = Prefs.sourceName(app, Prefs.SLOT_LIVE, url);
-        return name != null && name.contains("茂哥直播");
-    }
-
-    private static boolean isWebViewTv(Context app, String url) {
-        String name = Prefs.sourceName(app, Prefs.SLOT_LIVE, url);
-        return name != null && name.toLowerCase(java.util.Locale.US).contains("webviewtv");
+    /** 进入直播时默认加载的接口：远程配置文件里排在最前面的直播源。 */
+    static SourceRef defaultSource(Context context) {
+        for (SourceRef r : orderedSources(context)) {
+            if (IptvServer.MODE.equals(r.mode)) continue;
+            if (Prefs.LIVE_MODE_CONFIG.equals(r.mode)) continue;
+            return r;
+        }
+        return new SourceRef(Prefs.LIVE_MODE_BUILTIN, 0);
     }
 
     private static String defaultLabel(Context context, String mode, int index) {
